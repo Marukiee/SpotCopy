@@ -152,7 +152,7 @@ private fun ArtistHeader(c: Collection, top: androidx.compose.ui.unit.Dp, gone: 
 
 @Composable
 private fun TrackRow(c: Collection, i: Int, item: Item) {
-    val current = Now.from == c.ref && Now.index == i
+    val current = Now.from == c.ref && Now.item.key == item.key
     Row(
         Modifier.fillMaxWidth().press(0.98f) { Now.play(c, i) }.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

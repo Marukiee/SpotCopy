@@ -96,16 +96,23 @@ private fun Filtered(local: Boolean, open: (Ref) -> Unit) {
     val albums = Lib.albums.filter { it.local == local }
     val jump = Picks.jumpBackIn.map(Lib::by).filter { it.local == local }
     LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 190.dp)) {
-        item { ShortcutGrid(albums.take(8).map { Ref.AlbumBy(it.artist) }, open) }
+        if (albums.isEmpty()) item {
+            Column(Modifier.fillMaxWidth().padding(top = 96.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Txt(if (local) "Nothing on this phone yet" else "Nothing on Navidrome yet", 18f, weight = Bold)
+                Spacer(Modifier.height(8.dp))
+                Txt(if (local) "Music you keep on this phone shows up here." else "Albums on your server show up here.", 14f, color = C.sub, lines = 2, align = TextAlign.Center)
+            }
+        }
+        if (albums.isNotEmpty()) item { ShortcutGrid(albums.take(8).map { Ref.AlbumBy(it.artist) }, open) }
         if (jump.isNotEmpty()) item {
             SectionTitle("Jump back in")
             CardRow(jump, open)
         }
-        item {
+        if (albums.isNotEmpty()) item {
             SectionTitle(if (local) "Albums on this phone" else "Albums on Navidrome")
             CardRow(albums, open)
         }
-        item {
+        if (albums.isNotEmpty()) item {
             SectionTitle("Artists")
             ArtistRow(albums.map { it.artist }.distinct(), open)
         }

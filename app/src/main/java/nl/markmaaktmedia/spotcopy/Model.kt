@@ -87,7 +87,7 @@ object Lib {
         TilePick("Navidrome", 0xFF2D46B9, albums.filter { !it.local }.map { it.artist }),
         TilePick("Recently added", 0xFF477D95, Picks.recentlyAdded),
         TilePick("Liked Songs", 0xFF5038A0, emptyList()),
-    )
+    ).filter { it.artists.isNotEmpty() || it.title == "Liked Songs" }
 
     fun open(ref: Ref): Collection = when (ref) {
         Ref.Liked -> {
@@ -112,7 +112,7 @@ object Lib {
         }
         is Ref.Tile -> {
             val t = (startTiles + Picks.genres).first { it.title == ref.title }
-            if (t.artists.isEmpty()) open(Ref.Liked)
+            if (t.title == "Liked Songs") open(Ref.Liked)
             else Collection(
                 ref, Kind.Playlist, t.title, "Playlist • SpotCopy", "SpotCopy",
                 Art.Four(t.artists.distinct().take(4).map(::cover).let { if (it.size < 4) List(4) { i -> it[i % it.size] } else it }),

@@ -32,6 +32,7 @@ object Now {
     }
 
     fun play(c: Collection, at: Int) {
+        if (c.items.isEmpty()) return
         from = c.ref; queue = c.items; index = at; position = 0f; playing = true
     }
 
