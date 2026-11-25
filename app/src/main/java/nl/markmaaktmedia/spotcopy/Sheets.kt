@@ -1,0 +1,118 @@
+package nl.markmaaktmedia.spotcopy
+
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+
+/** Connect to a device: the speaker that plays on top with its volume, then everything else this phone can play on. */
+@Composable
+fun DevicesSheet(onDone: () -> Unit) {
+    var volume by remember { mutableFloatStateOf(0.42f) }
+    val current = Now.device
+    Sheet {
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(C.green.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(if (Now.onPhone) G.Phone else G.Speaker, 26.dp, C.green)
+            }
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Txt("Current device", 12.5f, color = C.sub)
+                Txt(current, 18f, color = C.green, weight = Bold)
+                Txt(if (Now.onPhone) Build.MODEL else "Sonos" + if (current == SPEAKERS.first()) " • with Kitchen" else "", 13f, color = C.sub)
+            }
+        }
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(G.Speaker, 16.dp, C.sub)
+            Spacer(Modifier.width(14.dp))
+            Box(
+                Modifier.weight(1f).height(24.dp)
+                    .pointerInput(Unit) { detectTapGestures { volume = (it.x / size.width).coerceIn(0f, 1f) } }
+                    .pointerInput(Unit) { detectHorizontalDragGestures { c, _ -> volume = (c.position.x / size.width).coerceIn(0f, 1f) } },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
+                Box(Modifier.fillMaxWidth(volume.coerceAtLeast(0.01f)).height(4.dp).clip(CircleShape).background(Color.White))
+                Box(Modifier.fillMaxWidth(volume.coerceAtLeast(0.03f)), contentAlignment = Alignment.CenterEnd) {
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(Color.White))
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Txt("${(volume * 100).toInt()}", 13f, Modifier.width(24.dp), color = C.sub)
+        }
+        Txt("Select a device", 16f, Modifier.padding(start = 20.dp, top = 26.dp, bottom = 6.dp), weight = Bold)
+        (listOf(PHONE) + SPEAKERS).filter { it != current }.forEach { name ->
+            val grouped = current == SPEAKERS.first() && name == "Kitchen"
+            DeviceRow(
+                if (name == PHONE) G.Phone else G.Speaker, name,
+                when { name == PHONE -> Build.MODEL; grouped -> "Sonos • in this group"; else -> "Sonos" },
+                grouped,
+            ) { Now.device = name; onDone() }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Icon(G.Speaker, 24.dp, C.sub)
+                Box(Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(C.sheet), contentAlignment = Alignment.Center) {
+                    Icon(G.Plus, 10.dp, C.sub)
+                }
+            }
+            Txt("Group speakers", 16f, Modifier.padding(start = 14.dp), color = C.sub)
+        }
+    }
+}
+
+@Composable
+private fun DeviceRow(icon: G, name: String, sub: String, grouped: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().press(0.98f, onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, 24.dp, if (grouped) C.green else C.text) }
+        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+            Txt(name, 16f, color = if (grouped) C.green else C.text, weight = Medium)
+            Txt(sub, 13f, color = C.sub)
+        }
+    }
+}
+
+/** Create: what you can start from scratch. */
+@Composable
+fun CreateSheet(onDone: () -> Unit) {
+    Sheet {
+        Spacer(Modifier.height(14.dp))
+        CreateRow(G.Note, "Playlist", "Build a playlist with songs from this phone and Navidrome", onDone)
+        CreateRow(G.Shuffle, "Mix", "A mix of songs from artists you pick", onDone)
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun CreateRow(icon: G, title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().press(0.98f, onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(56.dp).clip(CircleShape).background(Color(0xFF3E3E3E)), contentAlignment = Alignment.Center) { Icon(icon, 24.dp) }
+        Column(Modifier.padding(start = 16.dp).weight(1f)) {
+            Txt(title, 16f, weight = Bold)
+            Spacer(Modifier.height(2.dp))
+            Txt(sub, 13.5f, color = C.sub, lines = 2)
+        }
+    }
+}

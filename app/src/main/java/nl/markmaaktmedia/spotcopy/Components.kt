@@ -1,0 +1,254 @@
+package nl.markmaaktmedia.spotcopy
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Tap with Spotify's press: the thing shrinks a touch and dims while the finger is on it. */
+fun Modifier.press(scale: Float = 0.97f, onClick: () -> Unit): Modifier = composed {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) scale else 1f, tween(if (pressed) 90 else 160), label = "press")
+    graphicsLayer { scaleX = s; scaleY = s; alpha = if (pressed) 0.7f else 1f }
+        .clickable(interactionSource = source, indication = null, onClick = onClick)
+}
+
+@Composable
+fun Cover(res: Int, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier) {
+    Image(painterResource(res), null, modifier.size(size).clip(RoundedCornerShape(radius)), contentScale = ContentScale.Crop)
+}
+
+@Composable
+fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier) {
+    when (art) {
+        is Art.One -> Cover(art.res, size, radius, modifier)
+        is Art.Round -> Cover(art.res, size, size / 2, modifier)
+        is Art.Four -> Column(modifier.size(size).clip(RoundedCornerShape(radius))) {
+            for (row in 0..1) Row {
+                for (col in 0..1) Cover(art.res[row * 2 + col], size / 2, 0.dp)
+            }
+        }
+        Art.Liked -> Box(
+            modifier.size(size).clip(RoundedCornerShape(radius))
+                .background(Brush.linearGradient(listOf(Color(0xFF3B21D6), Color(0xFF8E7BEF), Color(0xFFC9C2F5)))),
+            contentAlignment = Alignment.Center,
+        ) { Icon(G.Heart, size * 0.36f, Color.White) }
+        is Art.Mix -> Box(modifier.size(size).clip(RoundedCornerShape(radius))) {
+            Cover(art.res, size, 0.dp)
+            // Our own mix mark: a band in the cover's colour along the bottom with the number.
+            Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(size * 0.3f).background(tintColor(art.tint, 0.5f, 0.55f)),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Txt("Mix ${art.n}", (size.value * 0.11f).coerceAtLeast(9f), Modifier.padding(start = size * 0.08f), weight = Black)
+            }
+        }
+    }
+}
+
+/** The round letter for the person whose library this is. */
+@Composable
+fun Avatar(size: Dp = 32.dp, letter: String = Lib.user.take(1)) {
+    Box(Modifier.size(size).clip(CircleShape).background(Color(0xFFF59B4C)), contentAlignment = Alignment.Center) {
+        Txt(letter, size.value * 0.45f, color = Color(0xFF121212), weight = Bold)
+    }
+}
+
+@Composable
+fun Chip(label: String, selected: Boolean = false, onClick: () -> Unit = {}) {
+    val back by animateColorAsState(if (selected) C.green else C.chip, tween(200), label = "chip")
+    Box(
+        Modifier.height(32.dp).clip(CircleShape).background(back).press(0.95f, onClick).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { Txt(label, 13.5f, color = if (selected) Color.Black else C.text, weight = Medium) }
+}
+
+/** The round cross in front of a chosen chip that takes the choice away again. */
+@Composable
+fun ClearChip(onClick: () -> Unit) {
+    Box(Modifier.size(32.dp).clip(CircleShape).background(C.chip).press(0.95f, onClick), contentAlignment = Alignment.Center) {
+        Icon(G.Close, 12.dp, C.text)
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, small: String? = null) {
+    Column(modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp)) {
+        if (small != null) Txt(small, 13f, color = C.sub)
+        Txt(text, 22f, weight = Bold)
+    }
+}
+
+/** The big round play in the accent green with a black triangle. */
+@Composable
+fun GreenPlay(size: Dp = 56.dp, playing: Boolean = false, onClick: () -> Unit = {}) {
+    Box(Modifier.size(size).clip(CircleShape).background(C.green).press(0.94f, onClick), contentAlignment = Alignment.Center) {
+        if (playing) Icon(G.Pause, size * 0.36f, Color.Black)
+        else Icon(G.Play, size * 0.38f, Color.Black, Modifier.padding(start = size * 0.04f))
+    }
+}
+
+/** The like button: an outlined plus, or the green tick once the song is in Liked Songs. */
+@Composable
+fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier) {
+    val liked = Now.liked(item)
+    Box(modifier.size(size + 20.dp).press(0.9f) { Now.toggleLike(item) }, contentAlignment = Alignment.Center) {
+        if (liked) Icon(G.Check, size, C.green, back = back) else Icon(G.AddCircle, size, C.text)
+    }
+}
+
+/** The player above the tabs: in the colour of the cover, a thin line for the position along its bottom. Swipe for the next song. */
+@Composable
+fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit) {
+    val item = Now.item
+    val back by animateColorAsState(tintColor(item.album.tint, 0.3f, 0.5f), tween(400), label = "mini")
+    val slide = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    Box(
+        Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(56.dp).clip(RoundedCornerShape(6.dp))
+            .background(back).press(0.98f, onOpen)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            val v = slide.value
+                            if (v < -120f) Now.next() else if (v > 120f) Now.previous()
+                            slide.animateTo(0f, tween(200))
+                        }
+                    },
+                ) { _, dx -> scope.launch { slide.snapTo(slide.value + dx) } }
+            },
+    ) {
+        Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(item.album.cover, 40.dp, 4.dp)
+            Column(
+                Modifier.weight(1f).padding(horizontal = 10.dp)
+                    .offset { IntOffset(slide.value.roundToInt(), 0) }
+                    .graphicsLayer { alpha = 1f - (kotlin.math.abs(slide.value) / 400f).coerceAtMost(0.8f) },
+            ) {
+                if (Now.onPhone) {
+                    Txt(item.track.title, 13.5f, weight = Bold)
+                    Txt(item.track.artistLine(), 13f, color = C.sub)
+                } else {
+                    Txt("${item.track.title} • ${item.track.artistLine()}", 13.5f, weight = Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(G.Speaker, 12.dp, C.green)
+                        Spacer(Modifier.width(5.dp))
+                        Txt(Now.device, 12.5f, color = C.green, weight = Semi)
+                    }
+                }
+            }
+            Box(Modifier.size(42.dp).press(0.9f, onDevices), contentAlignment = Alignment.Center) {
+                Icon(G.Connect, 21.dp, if (Now.onPhone) C.text else C.green)
+            }
+            LikeButton(item, 22.dp, back, Modifier.offset(x = (-2).dp))
+            Box(Modifier.size(42.dp).press(0.9f) { Now.playing = !Now.playing }, contentAlignment = Alignment.Center) {
+                Icon(if (Now.playing) G.Pause else G.Play, 20.dp, C.text)
+            }
+        }
+        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
+        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth(Now.position.coerceIn(0.01f, 1f)).height(2.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+@Composable
+fun BottomBar(tab: Int, onTab: (Int) -> Unit, onOpenPlayer: () -> Unit, onDevices: () -> Unit, onCreate: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().background(
+            Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black.copy(alpha = 0.6f), 0.42f to Color.Black.copy(alpha = 0.93f), 0.52f to Color.Black.copy(alpha = 0.98f), 1f to Color.Black),
+        ),
+    ) {
+        Spacer(Modifier.height(18.dp))
+        MiniPlayer(onOpenPlayer, onDevices)
+        Row(
+            Modifier.fillMaxWidth().height(58.dp).padding(top = 9.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            NavItem(if (tab == 0) G.HomeOn else G.Home, "Home", tab == 0) { onTab(0) }
+            NavItem(if (tab == 1) G.SearchOn else G.Search, "Search", tab == 1) { onTab(1) }
+            NavItem(if (tab == 2) G.LibraryOn else G.Library, "Your Library", tab == 2) { onTab(2) }
+            NavItem(G.Create, "Create", false, onCreate)
+        }
+        Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
+    }
+}
+
+@Composable
+private fun NavItem(icon: G, label: String, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.width(88.dp).fillMaxHeight().press(0.92f, onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, 23.dp, if (selected) C.text else C.sub)
+        Spacer(Modifier.height(5.dp))
+        Txt(label, 10.5f, color = if (selected) C.text else C.sub, weight = if (selected) Semi else Medium)
+    }
+}
+
+/** A sheet from the bottom: rounded top, a grip, and it keeps taps to itself. */
+@Composable
+fun Sheet(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(C.sheet).tap()
+            .windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 12.dp),
+    ) {
+        Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(Color(0xFF5A5A5A)))
+        content()
+    }
+}
+
+/** An outlined pill, as Spotify's Follow button. */
+@Composable
+fun OutlinePill(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.height(32.dp).clip(CircleShape).border(1.dp, C.sub, CircleShape).press(0.95f, onClick).padding(horizontal = 15.dp),
+        contentAlignment = Alignment.Center,
+    ) { Txt(label, 13f, weight = Bold) }
+}

@@ -1,0 +1,35 @@
+# SpotCopy
+
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Android-3DDC84)](#build)
+
+English | [Nederlands](README.nl.md)
+
+**A music player for Android that looks and feels like Spotify, for your own music.** It plays what is on your phone and on your Navidrome server, and sends it to your Sonos speakers. No Spotify account and no Spotify content: your own library in a familiar coat.
+
+SpotCopy is a working name, and this is an early design build: every screen opens and responds, but no sound plays yet.
+
+## What it does
+
+- **Spotify's layout.** Home with shortcuts and rows, Search with browse tiles, Your Library with filters and a grid, pages for albums, playlists, mixes and artists, Now Playing and the device picker.
+- **Your own sources.** Music on this phone and on a Navidrome (Subsonic) server side by side, with a filter for each.
+- **Sonos.** Pick a speaker or a group in the device sheet, as PixelPlayer does.
+- **Not Spotify.** No Spotify name, logo or files: its own app icon, its own icons and drawn sample covers.
+
+## Install
+
+There is no release yet. Build a debug APK yourself (see below) and install it with `adb install`.
+
+## Build
+
+You need JDK 21 and the Android SDK with platform 37.
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+The APK lands in `app/build/outputs/apk/debug/`. It shows a drawn sample library from `app/src/sample`. To see your own music instead, see [docs/PERSONAL.md](docs/PERSONAL.md). What comes next is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## License
+
+AGPL-3.0, see [LICENSE](LICENSE). The typeface is Google Sans Flex under the SIL Open Font License 1.1, see [docs/licenses](docs/licenses). Made by Mark Maakt Media.
