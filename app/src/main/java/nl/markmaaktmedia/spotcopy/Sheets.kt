@@ -116,3 +116,55 @@ private fun CreateRow(icon: G, title: String, sub: String, onClick: () -> Unit) 
         }
     }
 }
+
+/** What the three dots open: one song, or a whole list. */
+data class Menu(val item: Item? = null, val list: Collection? = null)
+
+object Menus {
+    var open by androidx.compose.runtime.mutableStateOf<Menu?>(null)
+}
+
+fun share(context: android.content.Context, text: String) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+    context.startActivity(android.content.Intent.createChooser(send, null))
+}
+
+@Composable
+fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val item = menu.item
+    val list = menu.list
+    Sheet {
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (item != null) Cover(item.album.cover, 48.dp, 3.dp) else if (list != null) ArtView(list.art, 48.dp, 3.dp)
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Txt(item?.track?.title ?: list?.title.orEmpty(), 16f, weight = Bold)
+                Txt(item?.track?.artistLine() ?: list?.subtitle.orEmpty(), 13.5f, color = C.sub)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+        Spacer(Modifier.height(6.dp))
+        if (item != null) {
+            val liked = Now.liked(item)
+            MenuRow(if (liked) G.Check else G.AddCircle, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) C.green else C.text) {
+                Now.toggleLike(item); done()
+            }
+            MenuRow(G.Queue, "Add to queue") { Now.queue = Now.queue.toMutableList().apply { add(Now.index + 1, item) }; done() }
+            MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumBy(item.album.artist)) }
+            MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(item.album.artist)) }
+            MenuRow(G.Share, "Share") { done(); share(context, "${item.track.title} by ${item.track.artistLine()}") }
+        } else if (list != null) {
+            if (list.kind == Kind.Album) MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(list.owner)) }
+            MenuRow(G.Queue, "Add to queue") { Now.queue = Now.queue.toMutableList().apply { addAll(Now.index + 1, list.items) }; done() }
+            MenuRow(G.Share, "Share") { done(); share(context, if (list.kind == Kind.Album) "${list.title} by ${list.owner}" else list.title) }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(icon: G, label: String, tint: Color = C.text, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f, onClick).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(icon, 22.dp, tint, back = C.sheet) }
+        Txt(label, 16f, Modifier.padding(start = 16.dp), weight = Medium)
+    }
+}

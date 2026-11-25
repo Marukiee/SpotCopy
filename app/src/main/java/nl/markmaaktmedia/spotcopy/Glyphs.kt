@@ -28,7 +28,7 @@ enum class G(val aspect: Float = 1f) {
     Home, HomeOn, Search, SearchOn, Library, LibraryOn, Create,
     Shuffle(160f / 146f), Loop(160f / 148f), Prev, Next, Queue, Connect(160f / 150f),
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
-    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note,
+    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc,
 }
 
 @Composable
@@ -184,6 +184,16 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawLine(c, n(0.62f, 0.1f), n(0.62f, 0.74f), lw, StrokeCap.Round)
             stroke(Path().apply { moveTo(0.62f * w, 0.1f * h); quadraticTo(0.7f * w, 0.3f * h, 0.88f * w, 0.32f * h) }, c, lw)
             drawOval(c, n(0.2f, 0.62f), Size(0.44f * w, 0.32f * h))
+        }
+        G.Person -> {
+            val lw = line(0.09f)
+            drawCircle(c, w * 0.2f, n(0.5f, 0.3f), style = Stroke(lw))
+            drawArc(c, 180f, 180f, false, n(0.14f, 0.62f), Size(0.72f * w, 0.62f * h), style = Stroke(lw, cap = StrokeCap.Round))
+        }
+        G.Disc -> {
+            val lw = line(0.09f)
+            drawCircle(c, w * 0.45f, center, style = Stroke(lw))
+            drawCircle(c, w * 0.12f, center, style = Stroke(lw))
         }
         G.More -> for (x in listOf(0.15f, 0.5f, 0.85f)) drawCircle(c, w * 0.09f, n(x, 0.5f))
         G.MoreVert -> for (y in listOf(0.15f, 0.5f, 0.85f)) drawCircle(c, w * 0.09f, n(0.5f, y))

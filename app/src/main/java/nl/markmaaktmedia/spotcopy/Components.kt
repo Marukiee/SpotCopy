@@ -2,6 +2,7 @@ package nl.markmaaktmedia.spotcopy
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -251,4 +252,53 @@ fun OutlinePill(label: String, onClick: () -> Unit) {
         Modifier.height(32.dp).clip(CircleShape).border(1.dp, C.sub, CircleShape).press(0.95f, onClick).padding(horizontal = 15.dp),
         contentAlignment = Alignment.Center,
     ) { Txt(label, 13f, weight = Bold) }
+}
+
+/** The equaliser beside what plays: it moves while the music plays and stands still when paused. */
+@Composable
+fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier) {
+    if (!Now.playing) { Icon(G.Bars, size, color, modifier); return }
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "bars")
+    val phase by t.animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(tween(1200, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "phase",
+    )
+    androidx.compose.foundation.Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        for (i in 0..3) {
+            val f = 0.25f + 0.75f * kotlin.math.abs(kotlin.math.sin(phase * (1f + i * 0.35f) + i * 1.3f))
+            val x = (0.04f + i * 0.25f) * w
+            drawRect(color, androidx.compose.ui.geometry.Offset(x, (1f - f) * h), androidx.compose.ui.geometry.Size(0.17f * w, f * h))
+        }
+    }
+}
+
+/** The app's own mark, where Spotify shows its logo: on mixes and tiles the app makes itself. */
+@Composable
+fun AppMark(size: Dp) {
+    Box(Modifier.size(size).clip(CircleShape).background(C.bg)) {
+        Image(painterResource(R.drawable.ic_fg), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.7f; scaleY = 1.7f })
+    }
+}
+
+/** Who a list is by: the artist's picture, the app's mark, or the person's letter. */
+@Composable
+fun OwnerMark(c: Collection, size: Dp) {
+    when {
+        c.album != null -> Cover(c.album.cover, size, size / 2)
+        c.owner == "SpotCopy" -> AppMark(size)
+        else -> Avatar(size, c.owner.take(1))
+    }
+}
+
+/** A chip that folds open or shut sideways, so the chips beside it slide instead of jump. */
+@Composable
+fun Fold(visible: Boolean, content: @Composable () -> Unit) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible,
+        enter = androidx.compose.animation.fadeIn(Motion.fadeIn) + androidx.compose.animation.expandHorizontally(tween(280)),
+        exit = androidx.compose.animation.fadeOut(Motion.fadeOut) + androidx.compose.animation.shrinkHorizontally(tween(220)),
+    ) { content() }
 }

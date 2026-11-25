@@ -78,10 +78,14 @@ fun App(start: String) {
     var devices by remember { mutableStateOf(start == "devices") }
     var create by remember { mutableStateOf(start == "create") }
     var query by rememberSaveable { mutableStateOf("") }
+    val menu = Menus.open
+    var lastMenu by remember { mutableStateOf<Menu?>(null) }
+    if (menu != null) lastMenu = menu
     val stack = stacks[tab]
 
     fun back() {
         when {
+            menu != null -> Menus.open = null
             devices -> devices = false
             create -> create = false
             player -> player = false
@@ -90,7 +94,7 @@ fun App(start: String) {
         }
     }
     // Back closes the top layer first: a sheet, the player, a page, then the tab goes back to Home.
-    BackHandler(enabled = devices || create || player || stack.isNotEmpty() || tab != 0) { back() }
+    BackHandler(enabled = menu != null || devices || create || player || stack.isNotEmpty() || tab != 0) { back() }
 
     // No sound yet, but time runs: the line moves and the next song comes, so the screens can be tried as if it played.
     LaunchedEffect(Now.playing, Now.index, Now.queue) {
@@ -153,8 +157,8 @@ fun App(start: String) {
         ) {
             PlayerScreen(onClose = { player = false }, onDevices = { devices = true })
         }
-        AnimatedVisibility(devices || create, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tap { devices = false; create = false })
+        AnimatedVisibility(devices || create || menu != null, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tap { devices = false; create = false; Menus.open = null })
         }
         AnimatedVisibility(
             devices,
@@ -171,6 +175,14 @@ fun App(start: String) {
             exit = slideOutVertically(Motion.exit) { it },
         ) {
             CreateSheet(onDone = { create = false })
+        }
+        AnimatedVisibility(
+            menu != null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(Motion.enter) { it },
+            exit = slideOutVertically(Motion.exit) { it },
+        ) {
+            lastMenu?.let { m -> MenuSheet(m, open = { player = false; open(it) }, done = { Menus.open = null }) }
         }
     }
 }

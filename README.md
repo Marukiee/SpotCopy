@@ -9,6 +9,15 @@ English | [Nederlands](README.nl.md)
 
 SpotCopy is a working name, and this is an early design build: every screen opens and responds, but no sound plays yet.
 
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/home.png" width="200" alt="home">
+  <img src="docs/screenshots/library.png" width="200" alt="library">
+  <img src="docs/screenshots/album.png" width="200" alt="album">
+  <img src="docs/screenshots/player.png" width="200" alt="player">
+</p>
+
 ## What it does
 
 - **Spotify's layout.** Home with shortcuts and rows, Search with browse tiles, Your Library with filters and a grid, pages for albums, playlists, mixes and artists, Now Playing and the device picker.

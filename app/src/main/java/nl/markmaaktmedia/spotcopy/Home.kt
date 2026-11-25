@@ -48,9 +48,9 @@ fun HomeScreen(list: LazyListState, open: (Ref) -> Unit) {
         ) {
             Avatar()
             Spacer(Modifier.width(2.dp))
-            if (filter != 0) ClearChip { filter = 0 }
+            Fold(filter != 0) { ClearChip { filter = 0 } }
             FILTERS.forEachIndexed { i, label ->
-                if (filter == 0 || filter == i) Chip(label, selected = filter == i && i != 0) { filter = if (i == 0) 0 else i }
+                Fold(filter == 0 || filter == i) { Chip(label, selected = filter == i && i != 0) { filter = if (i == 0) 0 else i } }
             }
         }
         AnimatedContent(filter, transitionSpec = { fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut) }, label = "filter") { f ->
@@ -133,7 +133,7 @@ private fun Shortcut(c: Collection, modifier: Modifier, onClick: () -> Unit) {
     ) {
         ArtView(c.art, 56.dp, 0.dp)
         Txt(c.title, 12.5f, Modifier.weight(1f).padding(horizontal = 8.dp), weight = Bold, lines = 2)
-        if (playing) Icon(G.Bars, 13.dp, C.green, Modifier.padding(end = 10.dp))
+        if (playing) PlayingBars(13.dp, modifier = Modifier.padding(end = 10.dp))
     }
 }
 

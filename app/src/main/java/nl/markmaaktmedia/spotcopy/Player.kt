@@ -1,6 +1,5 @@
 package nl.markmaaktmedia.spotcopy
 
-import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -107,7 +106,7 @@ fun PlayerScreen(onClose: () -> Unit, onDevices: () -> Unit) {
                     Txt("PLAYING FROM ${from.kind.name.uppercase()}", 10.5f, spacing = 1f, align = TextAlign.Center, weight = Medium)
                     Txt(from.title, 13f, weight = Bold, align = TextAlign.Center)
                 }
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.CenterEnd) { Icon(G.MoreVert, 20.dp) }
+                Box(Modifier.size(40.dp).press(0.9f) { Menus.open = Menu(item = Now.item) }, contentAlignment = Alignment.CenterEnd) { Icon(G.MoreVert, 20.dp) }
             }
             Spacer(Modifier.height(36.dp))
             androidx.compose.foundation.Image(
@@ -153,8 +152,7 @@ fun PlayerScreen(onClose: () -> Unit, onDevices: () -> Unit) {
                 }
                 Box(
                     Modifier.size(44.dp).press(0.9f) {
-                        val text = "${item.track.title} by ${item.track.artistLine()}"
-                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+                        share(context, "${item.track.title} by ${item.track.artistLine()}")
                     },
                     contentAlignment = Alignment.Center,
                 ) { Icon(G.Share, 20.dp, back = deep) }

@@ -63,7 +63,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
                 else Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to header, 1f to C.bg))) {
                     Box(
                         Modifier.fillMaxWidth().padding(top = top + 56.dp, bottom = 20.dp)
-                            .graphicsLayer { val s = 1f - gone * 0.25f; scaleX = s; scaleY = s; alpha = 1f - gone; translationY = gone * headerPx * 0.35f },
+                            .graphicsLayer { val s = 1f - gone * 0.25f; scaleX = s; scaleY = s; alpha = (1f - gone * 1.6f).coerceAtLeast(0f); translationY = gone * headerPx * 0.2f },
                         contentAlignment = Alignment.Center,
                     ) {
                         ArtView(c.art, 250.dp, 4.dp, Modifier.shadow(24.dp, RoundedCornerShape(4.dp)))
@@ -72,11 +72,12 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
             }
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
+                    if (c.kind == Kind.Artist) Spacer(Modifier.height(14.dp))
                     if (c.kind != Kind.Artist) {
                         Txt(c.title, 24f, weight = Bold, lines = 2)
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.press(0.97f) { if (c.kind == Kind.Album) open(Ref.Artist(c.owner)) }, verticalAlignment = Alignment.CenterVertically) {
-                            if (c.kind == Kind.Album) Cover(c.album!!.cover, 24.dp, 12.dp) else Avatar(24.dp, c.owner.take(1))
+                            OwnerMark(c, 24.dp)
                             Spacer(Modifier.width(8.dp))
                             Txt(c.owner, 13.5f, weight = Bold)
                         }
@@ -101,8 +102,8 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
                             Spacer(Modifier.width(14.dp))
                             Icon(G.Download, 26.dp, if (c.local) C.green else C.sub)
                         }
-                        Spacer(Modifier.width(18.dp))
-                        Icon(G.More, 22.dp, C.sub)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.size(40.dp).press(0.9f) { Menus.open = Menu(list = c) }, contentAlignment = Alignment.Center) { Icon(G.More, 22.dp, C.sub) }
                         Spacer(Modifier.weight(1f))
                         Box(Modifier.size(44.dp).press(0.9f) { Now.shuffle = !Now.shuffle }, contentAlignment = Alignment.Center) {
                             Icon(G.Shuffle, 24.dp, if (Now.shuffle && playingHere) C.green else C.sub)
@@ -144,7 +145,7 @@ private fun ArtistHeader(c: Collection, top: androidx.compose.ui.unit.Dp, gone: 
             Modifier.fillMaxSize().graphicsLayer { alpha = 1f - gone * 0.8f },
             contentScale = ContentScale.Crop,
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 0.22f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
         Txt(c.title, 46f, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 14.dp), weight = Black, lines = 2)
     }
 }
@@ -165,7 +166,7 @@ private fun TrackRow(c: Collection, i: Int, item: Item) {
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (current && Now.playing) { Icon(G.Bars, 12.dp, C.green); Spacer(Modifier.width(8.dp)) }
+                if (current) { PlayingBars(12.dp); Spacer(Modifier.width(8.dp)) }
                 Txt(item.track.title, 16f, color = if (current) C.green else C.text, weight = Medium)
             }
             Spacer(Modifier.height(3.dp))
@@ -174,6 +175,6 @@ private fun TrackRow(c: Collection, i: Int, item: Item) {
                 Txt(if (c.kind == Kind.Artist) item.album.title else item.track.artistLine(), 13.5f, color = C.sub)
             }
         }
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(G.MoreVert, 18.dp, C.sub) }
+        Box(Modifier.size(40.dp).press(0.9f) { Menus.open = Menu(item = item) }, contentAlignment = Alignment.Center) { Icon(G.MoreVert, 18.dp, C.sub) }
     }
 }

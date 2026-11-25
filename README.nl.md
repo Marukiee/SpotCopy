@@ -9,6 +9,15 @@
 
 SpotCopy is een werknaam, en dit is een vroege ontwerpversie: elk scherm opent en reageert, maar er klinkt nog geen geluid.
 
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/home.png" width="200" alt="home">
+  <img src="docs/screenshots/library.png" width="200" alt="library">
+  <img src="docs/screenshots/album.png" width="200" alt="album">
+  <img src="docs/screenshots/player.png" width="200" alt="player">
+</p>
+
 ## Wat hij doet
 
 - **De opbouw van Spotify.** Home met snelkoppelingen en rijen, Zoeken met tegels, Je bibliotheek met filters en een raster, pagina's voor albums, playlists, mixen en artiesten, de speler en de apparatenkeuze.

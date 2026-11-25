@@ -62,9 +62,9 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (filter >= 0) ClearChip { filter = -1 }
+                Fold(filter >= 0) { ClearChip { filter = -1 } }
                 KINDS.forEachIndexed { i, label ->
-                    if (filter < 0 || filter == i) Chip(label, selected = filter == i) { filter = if (filter == i) -1 else i }
+                    Fold(filter < 0 || filter == i) { Chip(label, selected = filter == i) { filter = if (filter == i) -1 else i } }
                 }
             }
         }
