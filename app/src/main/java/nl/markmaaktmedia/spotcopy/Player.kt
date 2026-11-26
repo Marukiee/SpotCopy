@@ -296,8 +296,11 @@ private fun CoverSwipe(side: androidx.compose.ui.unit.Dp) {
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var w by remember { androidx.compose.runtime.mutableIntStateOf(1) }
     val gap = with(LocalDensity.current) { (side * 2 - 8.dp).coerceAtLeast(16.dp).toPx() }
-    // A new song (by a swipe or otherwise): the cover in the middle is the new one.
-    LaunchedEffect(item.key) { job?.cancel(); dx = 0f }
+    // The song the offset belongs to: once another song plays, the covers stand still in the same frame (else the
+    // song after the new one showed in the middle for a frame, and the cover seemed to jump).
+    var owner by remember { mutableStateOf(item.key) }
+    val shift = if (owner == item.key) dx else 0f
+    LaunchedEffect(item.key) { job?.cancel(); dx = 0f; owner = item.key }
     fun settle(v: Float) {
         val step = w + gap
         job?.cancel()
@@ -311,6 +314,7 @@ private fun CoverSwipe(side: androidx.compose.ui.unit.Dp) {
     }
     val drag = androidx.compose.foundation.gestures.rememberDraggableState { d ->
         job?.cancel()
+        owner = Now.item?.key ?: owner
         val toward = dx + d
         dx += if ((toward < 0 && hasNext) || (toward > 0 && hasPrev)) d else d * 0.3f
     }
@@ -318,17 +322,21 @@ private fun CoverSwipe(side: androidx.compose.ui.unit.Dp) {
         Modifier.fillMaxWidth().padding(horizontal = side).aspectRatio(1f).onSizeChanged { w = it.width }
             .draggable(drag, androidx.compose.foundation.gestures.Orientation.Horizontal, onDragStopped = { v -> settle(v) }),
     ) {
-        @Composable fun cover(i: Item?, shift: Float) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        // Each cover keeps its own image as it moves from beside to the middle (keyed by song), and without crossfade.
+        @Composable fun cover(i: Item?, at: Float) {
             if (i == null) return
-            coil.compose.AsyncImage(
-                i.album.cover, null,
-                Modifier.fillMaxSize().graphicsLayer { translationX = shift }.clip(RoundedCornerShape(8.dp)).background(C.tile), contentScale = ContentScale.Crop,
-            )
+            androidx.compose.runtime.key(i.key) {
+                coil.compose.AsyncImage(
+                    remember(i.album.cover) { coil.request.ImageRequest.Builder(context).data(i.album.cover).crossfade(false).build() }, null,
+                    Modifier.fillMaxSize().graphicsLayer { translationX = at }.clip(RoundedCornerShape(8.dp)).background(C.tile), contentScale = ContentScale.Crop,
+                )
+            }
         }
         val step = w + gap
-        if (dx > 0f) cover(prev, dx - step)
-        if (dx < 0f) cover(next, dx + step)
-        cover(item, dx)
+        if (shift > 0f) cover(prev, shift - step)
+        if (shift < 0f) cover(next, shift + step)
+        cover(item, shift)
     }
 }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spotify's mark on a song you added to the queue yourself: a green tile with the queue sign cut out (Oppo, 420 dpi). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="11.4dp" android:height="11.4dp" android:viewportWidth="30" android:viewportHeight="30">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M3,0 H27 A3,3 0 0 1 30,3 V27 A3,3 0 0 1 27,30 H3 A3,3 0 0 1 0,27 V3 A3,3 0 0 1 3,0 Z M8.1,3 H21.9 A4.4,4.4 0 0 1 21.9,11.8 H8.1 A4.4,4.4 0 0 1 8.1,3 Z M8.1,5 H21.9 A2.4,2.4 0 0 1 21.9,9.8 H8.1 A2.4,2.4 0 0 1 8.1,5 Z M4.3,16 H25.7 V19 H4.3 Z M4.3,22.7 H25.7 V25.8 H4.3 Z" />
+</vector>

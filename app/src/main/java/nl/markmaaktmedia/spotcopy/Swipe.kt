@@ -37,8 +37,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-/** What a swipe to one side does: the strip's colour, its icon, and whether the row goes away. */
-class SwipeAction(val color: Color, val icon: G, val removes: Boolean = false, val reach: Float = 1f / 3f, val run: () -> Unit)
+/**
+ * What a swipe to one side does: the strip's colour, its icon, and whether the row goes away. [pixel]: PixelPlayer's
+ * feel (removing from the queue): the first 60 dp only gives 20 dp, then a tick and the row catches up with the finger.
+ */
+class SwipeAction(val color: Color, val icon: G, val removes: Boolean = false, val reach: Float = 1f / 3f, val pixel: Boolean = false, val run: () -> Unit)
 
 /** Swipe right on a song: add it to the queue (Spotify's green strip). */
 fun queueSwipe(item: Item) = SwipeAction(C.green, G.SwipeQueue) { Now.addToQueue(listOf(item)); Toast.show("Added to queue") }
@@ -62,14 +65,27 @@ fun Swipe(back: Color, right: SwipeAction? = null, left: SwipeAction? = null, en
     val r = rememberUpdatedState(right)
     val l = rememberUpdatedState(left)
     var dx by remember { mutableFloatStateOf(0f) }
+    /** How far the finger went (the row can lag behind it, see [SwipeAction.pixel]). */
+    var travel by remember { mutableFloatStateOf(0f) }
+    var loose by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val tension = with(density) { 60.dp.toPx() }
+    val give = with(density) { 20.dp.toPx() }
     var width by remember { mutableIntStateOf(1) }
     var job by remember { mutableStateOf<Job?>(null) }
     fun action(d: Float) = if (d > 0f) r.value else if (d < 0f) l.value else null
     fun past(d: Float) = action(d)?.let { abs(d) > width * it.reach } == true
-    fun settle(to: Float, then: () -> Unit = {}) {
+    fun haptic(constant: Int) { if (android.os.Build.VERSION.SDK_INT >= 30) view.performHapticFeedback(constant) }
+    fun settle(to: Float, bounce: Boolean = false, fast: Boolean = false, then: () -> Unit = {}) {
         job?.cancel()
         job = scope.launch {
-            animate(dx, to, animationSpec = if (to == 0f) spring(dampingRatio = 0.8f, stiffness = 500f) else tween(200)) { v, _ -> dx = v }
+            val spec: androidx.compose.animation.core.AnimationSpec<Float> = when {
+                to != 0f && fast -> tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                to != 0f -> tween(200)
+                bounce -> spring(dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium)
+                else -> spring(dampingRatio = 0.8f, stiffness = 500f)
+            }
+            animate(dx, to, animationSpec = spec) { v, _ -> dx = v }
             then()
         }
     }
@@ -78,7 +94,7 @@ fun Swipe(back: Color, right: SwipeAction? = null, left: SwipeAction? = null, en
             if (!enabled || (right == null && left == null)) Modifier else Modifier.pointerInput(Unit) {
                 var first = true
                 detectHorizontalDragGestures(
-                    onDragStart = { job?.cancel(); first = true },
+                    onDragStart = { job?.cancel(); first = true; travel = dx; loose = false },
                     onHorizontalDrag = { change, amount ->
                         // The touch slop counts too, so the row is under the finger from where it was touched.
                         val step = if (first) amount + sign(amount) * viewConfiguration.touchSlop else amount
@@ -86,15 +102,25 @@ fun Swipe(back: Color, right: SwipeAction? = null, left: SwipeAction? = null, en
                         val was = past(dx)
                         val max = if (r.value != null) width * 0.75f else 0f
                         val min = if (l.value != null) -width * 0.75f else 0f
-                        dx = (dx + step).coerceIn(min, max)
+                        travel = (travel + step).coerceIn(min, max)
+                        val a = action(travel)
+                        if (a?.pixel == true && !loose) {
+                            // PixelPlayer: tension first, then a tick and the row catches up.
+                            if (abs(travel) < tension) dx = sign(travel) * give * abs(travel) / tension
+                            else { loose = true; haptic(android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE) }
+                        }
+                        if (a?.pixel != true || loose) dx += (travel - dx) * if (a?.pixel == true && abs(travel - dx) > 4f) 0.45f else 1f
                         if (was != past(dx)) threshold(!was)
                         change.consume()
                     },
                     onDragEnd = {
                         val a = action(dx)
                         when {
-                            a == null || !past(dx) -> settle(0f)
-                            a.removes -> settle(sign(dx) * width) { a.run() }
+                            a == null || !past(dx) -> settle(0f, bounce = a?.pixel == true)
+                            a.removes -> {
+                                if (a.pixel) haptic(android.view.HapticFeedbackConstants.GESTURE_END)
+                                settle(sign(dx) * width, fast = a.pixel) { a.run() }
+                            }
                             else -> { a.run(); settle(0f) }
                         }
                     },

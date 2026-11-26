@@ -38,6 +38,8 @@ object Now {
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     /** The queue positions that play after this one, in the order they will play (shuffle included). */
     var upNext by mutableStateOf<List<Int>>(emptyList())
+    /** Queue positions of songs you added yourself (Add to queue, swipe right): Spotify marks those. */
+    var queued by mutableStateOf<Set<Int>>(emptySet())
     /** The queue position that plays before this one (shuffle counted), or -1. */
     var prevIndex by mutableIntStateOf(-1)
     var from by mutableStateOf<Ref?>(null)
@@ -96,6 +98,7 @@ object Now {
         repeat = c.repeatMode
         upNext = order(c)
         prevIndex = c.previousMediaItemIndex
+        queued = media.indices.filter { media[it].mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true }.toSet()
         autoplay(c)
         measureAhead()
         tick()

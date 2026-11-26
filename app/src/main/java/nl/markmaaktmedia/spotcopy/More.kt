@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -90,7 +92,7 @@ fun shade(back: Color, light: Float): Color {
  * while the lyrics are looked up it shows Spotify's grey bars.
  */
 @Composable
-fun LyricsScreen(onClose: () -> Unit) {
+fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
     val item = Now.item ?: return
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -105,7 +107,10 @@ fun LyricsScreen(onClose: () -> Unit) {
     var sharing by remember { mutableStateOf(false) }
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
     androidx.activity.compose.BackHandler(enabled = picking && !sharing) { picking = false; chosen.clear() }
-    Box(Modifier.fillMaxSize().background(back).tap()) {
+    // While growing out of the card: the card's colour turns into the page's, and what's on it shows from a third of the way.
+    val ground = if (reveal < 1f && LyricsOpen.color != Color.Unspecified) androidx.compose.ui.graphics.lerp(LyricsOpen.color, back, reveal) else back
+    val shown = ((reveal - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    Box(Modifier.fillMaxSize().background(ground).tap().graphicsLayer { alpha = shown }) {
         Box(Modifier.padding(top = top).fillMaxWidth().height(67.8.dp)) {
             Box(
                 Modifier.padding(start = 15.2.dp, top = 16.4.dp).size(42.dp).label("Close").press(0.9f) { if (picking) { picking = false; chosen.clear() } else onClose() },
@@ -244,13 +249,25 @@ private fun LyricBars() {
     }
 }
 
+/** Where the lyrics page grows from: the card in the player, and its colour. */
+object LyricsOpen {
+    var from by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var color by mutableStateOf(Color.Unspecified)
+}
+
 /** A few lines around the one being sung, in a card under the player's controls; tap it for all of them. */
 @Composable
-fun LyricsCard(item: Item, color: Color, onOpen: () -> Unit) {
+fun LyricsCard(item: Item, color: Color, open: () -> Unit) {
     val state = Lyrics.of(item) as? Lyrics.State.Found ?: return
     val words = state.words
     val at = if (words.synced) words.lines.indexOfLast { it.ms <= Now.millis + 300 }.coerceAtLeast(0) else 0
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(12.dp)).background(color).press(0.98f, onOpen).padding(16.dp)) {
+    // The full page grows out of this card (Mark's wish; Spotify just opens it): remember where the card is.
+    var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val onOpen = { LyricsOpen.from = bounds; LyricsOpen.color = color; open() }
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 16.dp).onGloballyPositioned { bounds = it.boundsInRoot() }
+            .clip(RoundedCornerShape(12.dp)).background(color).press(0.98f, onOpen).padding(16.dp),
+    ) {
         // As Spotify's card: share and full screen on two dark rounds of 32 dp, 48 dp apart.
         val context = androidx.compose.ui.platform.LocalContext.current
         Row(verticalAlignment = Alignment.CenterVertically) {

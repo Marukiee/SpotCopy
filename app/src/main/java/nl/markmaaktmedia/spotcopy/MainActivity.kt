@@ -52,6 +52,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -355,8 +356,11 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
         Connect.settings = { s -> closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(s)) }
         ConnectSheet(open = devices, onClose = { devices = false })
-        // Spotify's lyrics page is there in one frame, no slide.
-        if (lyrics && Now.item != null) LyricsScreen(onClose = { lyrics = false })
+        // The lyrics page grows out of the lyrics card in the player and shrinks back into it (Mark prefers that to
+        // Spotify's page that is simply there).
+        val grow = remember { Animatable(0f) }
+        LaunchedEffect(lyrics) { grow.animateTo(if (lyrics) 1f else 0f, androidx.compose.animation.core.tween(if (lyrics) 380 else 300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+        if ((lyrics || grow.value > 0f) && Now.item != null) Grow(grow.value, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = grow.value) }
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             // Lighter as a sheet is dragged down, as Spotify's.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
@@ -373,6 +377,23 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }
     }
     }
+}
+
+/** Shows [content] clipped to a rounded box that grows from [from] (or the lower part of the screen) to the whole screen. */
+@Composable
+private fun Grow(progress: Float, from: androidx.compose.ui.geometry.Rect?, content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val corner = with(density) { 12.dp.toPx() }
+    Box(
+        Modifier.fillMaxSize().drawWithContent {
+            val full = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
+            val start = from ?: androidx.compose.ui.geometry.Rect(0f, size.height * 0.6f, size.width, size.height)
+            fun mix(a: Float, b: Float) = a + (b - a) * progress
+            val r = androidx.compose.ui.geometry.Rect(mix(start.left, full.left), mix(start.top, full.top), mix(start.right, full.right), mix(start.bottom, full.bottom))
+            val path = androidx.compose.ui.graphics.Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(r, androidx.compose.ui.geometry.CornerRadius(corner * (1f - progress)))) }
+            clipPath(path) { this@drawWithContent.drawContent() }
+        },
+    ) { content() }
 }
 
 /** How far the open sheet is dragged down (0 to 1), so the dark behind it lightens along. */

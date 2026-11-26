@@ -209,11 +209,14 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                         if (next.isEmpty()) item(key = "empty") {
                             Txt("Nothing after this song.", 14f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = C.sub)
                         }
-                        // A drop is waiting for the player to report the new order; once it does, rows land without sliding.
-                        val landed = drag.dropped != null && drag.dropped != keys
-                        itemsIndexed(next, key = { p, _ -> keys[p] }) { p, i ->
+                        // After a drop the new order shows at once (the player reports it a moment later); rows jump, not slide.
+                        val waiting = drag.pending
+                        val order = waiting?.takeIf { w -> w.size == keys.size && w.toSet() == keys.toSet() } ?: keys
+                        val at = keys.withIndex().associate { (p, k) -> k to p }
+                        itemsIndexed(order, key = { _, k -> k }) { p, k ->
+                            val i = next.getOrNull(at[k] ?: -1) ?: return@itemsIndexed
                             val q = queue.getOrNull(i) ?: return@itemsIndexed
-                            val k = keys[p]
+                            val landed = waiting != null
                             // While a song is held, the rows between where it was and where it would land move aside by one row.
                             val room = when {
                                 landed || drag.from < 0 || p == drag.from -> 0f
@@ -221,19 +224,22 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                                 drag.gap <= drag.from && p >= drag.gap && p < drag.from -> drag.height.toFloat()
                                 else -> 0f
                             }
-                            val aside by animateFloatAsState(room, if (landed) snap() else tween(250, easing = FastOutSlowInEasing), label = "room")
+                            val aside by animateFloatAsState(room, tween(250, easing = FastOutSlowInEasing), label = "room")
                             Box(
                                 // As Android's list animator in Spotify's queue: skipped songs fade in 120 ms, then the rest slides up in 250 ms.
-                                Modifier.animateItem(fadeInSpec = tween(120), placementSpec = if (landed || drag.dropped != null) null else tween(250, delayMillis = 120, easing = EaseInOut), fadeOutSpec = tween(120))
-                                    .graphicsLayer { translationY = aside },
+                                Modifier.animateItem(fadeInSpec = tween(120), placementSpec = if (landed) null else tween(250, delayMillis = 120, easing = EaseInOut), fadeOutSpec = tween(120))
+                                    // Not holding anything: no row is moved aside, whatever the animation still says. The held
+                                    // song's own row is hidden whole (its swipe background too), else it covered the row that
+                                    // moved into its place.
+                                    .graphicsLayer { translationY = if (drag.from < 0) 0f else aside; alpha = if (drag.from == p && !landed) 0f else 1f },
                             ) {
                                 // Right adds the song to the queue (again), left takes it out, as in Spotify's queue.
                                 Swipe(
                                     back = SheetColor, enabled = !editing, right = queueSwipe(q),
-                                    left = SwipeAction(Remove, G.Trash, removes = true, reach = 0.5f) { Now.upNext.getOrNull(keysNow.value.indexOf(k))?.let(Now::remove) },
+                                    left = SwipeAction(Remove, G.Trash, removes = true, reach = 0.4f, pixel = true) { Now.upNext.getOrNull(keysNow.value.indexOf(k))?.let(Now::remove) },
                                 ) {
                                     QueueRow(
-                                        q, editing, k in selected, Modifier.graphicsLayer { alpha = if (drag.from == p && !landed) 0f else 1f },
+                                        q, editing, k in selected, Modifier, queued = i in Now.queued,
                                         onClick = { if (editing) selected = if (k in selected) selected - k else selected + k else Now.jump(i) },
                                     )
                                 }
@@ -242,10 +248,14 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                     }
                 }
                 // The song under your finger, lifted; on letting go it glides into its place.
-                if (drag.dropped == null || !landedNow(drag, keys)) Now.upNext.getOrNull(drag.from)?.let(Now.queue::getOrNull)?.let { q ->
+                Now.upNext.getOrNull(drag.from)?.let(Now.queue::getOrNull)?.let { q ->
                     QueueRow(q, editing, keys.getOrNull(drag.from) in selected, Modifier.offset { IntOffset(0, (drag.y - drag.grab).roundToInt()) }.background(androidx.compose.ui.graphics.lerp(SheetColor, C.lift, drag.lift)), onClick = {})
                 }
-                LaunchedEffect(keys) { if (drag.dropped != null && drag.dropped != keys) drag.clear() }
+                // The player has the new order (or it never came): back to the list as the player has it.
+                LaunchedEffect(keys, drag.pending) {
+                    val w = drag.pending ?: return@LaunchedEffect
+                    if (w == keys) drag.pending = null else { kotlinx.coroutines.delay(1500); drag.pending = null }
+                }
             }
             // The top: grapple, title, Edit, and the song playing now. Dragging here moves the sheet.
             Box(Modifier.fillMaxWidth().height(listTop).background(SheetColor).draggable(headDrag, Orientation.Vertical, onDragStopped = { v -> settle(v) })) {
@@ -261,10 +271,19 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                     }
                 }
                 Crossfade(editing, Modifier.align(Alignment.TopEnd), animationSpec = tween(200), label = "edit") { e ->
-                    if (!e) Box(
-                        Modifier.padding(top = 24.dp, end = 16.dp).height(34.dp).clip(CircleShape).background(Raised).label("Edit queue").press(0.94f) { editing = true }.padding(horizontal = 15.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Txt("Edit", 13.5f, weight = Bold) }
+                    if (!e) Row(Modifier.padding(top = 24.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // With songs you added yourself, Spotify's Clear takes them all out again.
+                        if (Now.upNext.any { it in Now.queued }) Box(
+                            Modifier.height(34.dp).clip(CircleShape).background(Raised).label("Clear queue").press(0.94f) {
+                                Now.upNext.filter { it in Now.queued }.sortedDescending().forEach(Now::remove)
+                            }.padding(horizontal = 15.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Txt("Clear", 13.5f, weight = Bold) }
+                        Box(
+                            Modifier.height(34.dp).clip(CircleShape).background(Raised).label("Edit queue").press(0.94f) { editing = true }.padding(horizontal = 15.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Txt("Edit", 13.5f, weight = Bold) }
+                    }
                     else Box(Modifier.padding(top = 15.8.dp, end = 8.dp).size(48.dp).label("Close edit mode").press(0.9f) { editing = false; selected = emptySet() }, contentAlignment = Alignment.Center) {
                         Icon(G.CloseSmall, 11.8.dp)
                     }
@@ -328,7 +347,7 @@ private fun CurrentRow(item: Item) {
 
 /** A song in the queue: a box to tick in Edit, the cover, title and artist, and the handle to drag it. */
 @Composable
-private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Modifier = Modifier, queued: Boolean = false, onClick: () -> Unit) {
     val shift by animateDpAsState(if (editing) 32.dp else 0.dp, tween(250, easing = FastOutSlowInEasing), label = "tick")
     Row(modifier.fillMaxWidth().height(64.dp).press(0.98f, onClick).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(shift).graphicsLayer { alpha = shift / 32.dp; clip = true }) {
@@ -340,7 +359,11 @@ private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Mo
         Column(Modifier.weight(1f).padding(start = 12.2.dp)) {
             Txt(item.track.title, 16f)
             Spacer(Modifier.height(3.8.dp))
-            Txt(item.track.artistLine(), 14f, color = C.sub)
+            // A song you added yourself: Spotify's green queue mark in front of the artist.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (queued) { Icon(G.Queued, 11.4.dp, C.green, back = SheetColor); Spacer(Modifier.width(6.dp)) }
+                Txt(item.track.artistLine(), 14f, color = C.sub)
+            }
         }
         Box(Modifier.size(48.dp).label("Move ${item.track.title}"), contentAlignment = Alignment.Center) { Icon(G.Handle, 9.1.dp, back = SheetColor) }
     }
@@ -407,8 +430,8 @@ private class QueueDrag {
     private var slot = 0f
     /** How far the held row is lifted (its lighter colour), 0 to 1. */
     var lift by mutableFloatStateOf(0f)
-    /** After letting go: the order of the songs before the move, until the player reports the new one. */
-    var dropped by mutableStateOf<List<String>?>(null)
+    /** After letting go: the new order (row keys), shown at once until the player reports it. */
+    var pending by mutableStateOf<List<String>?>(null)
 
     fun measure(list: LazyListState, keys: List<String>) {
         val at = keys.withIndex().associate { (p, k) -> k to p }
@@ -429,18 +452,18 @@ private class QueueDrag {
             launch { animate(lift, 0f, animationSpec = tween(250)) { v, _ -> lift = v } }
         }
         val next = Now.upNext.toMutableList()
-        if (gap >= 0 && q != p && p in next.indices && q in next.indices) {
-            dropped = keys
+        if (gap >= 0 && q != p && p in next.indices && q in next.indices && p in keys.indices) {
+            // Show the new order right away (no hidden or shifted rows), then tell the player.
+            pending = keys.toMutableList().apply { add(q, removeAt(p)) }
+            from = -1; gap = -1
             next.add(q, next.removeAt(p))
             Now.reorder(next)
         } else clear()
     }
 
-    fun clear() { from = -1; gap = -1; dropped = null }
+    fun clear() { from = -1; gap = -1; pending = null }
 }
 
-/** The player has reported the order after a drop. */
-private fun landedNow(drag: QueueDrag, keys: List<String>) = drag.dropped != null && drag.dropped != keys
 
 /**
  * Drag a song up or down: grab its handle on the right, or press and hold anywhere on the row, as in Spotify.
