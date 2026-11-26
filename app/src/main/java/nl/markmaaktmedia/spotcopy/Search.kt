@@ -61,7 +61,7 @@ fun SearchScreen(list: LazyListState, open: (Ref) -> Unit, onFind: () -> Unit, o
             ) {
                 Icon(G.SearchField, 21.3.dp, Color(0xFF121212))
                 Spacer(Modifier.width(12.dp))
-                Txt("What do you want to listen to?", 15.5f, color = Color(0xFF535353), weight = Semi)
+                Txt("What do you want to listen to?", 15.5f, color = Color(0xFF535353), weight = Bold)
             }
         }
         item { Txt("Start browsing", 16f, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 12.dp), weight = Bold) }
@@ -216,7 +216,7 @@ private fun HitRow(h: Hit, open: (Ref) -> Unit, done: () -> Unit, onRemove: (() 
         ArtView(art, 52.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             val playing = h is Hit.Song && Now.item?.key == h.item.key
-            Txt(title, 16f, color = if (playing) C.green else C.text, weight = Medium)
+            Txt(title, 16f, color = if (playing) C.green else C.text)
             Spacer(Modifier.height(3.dp))
             Txt(sub, 13.5f, color = C.sub)
         }

@@ -237,8 +237,9 @@ fun LyricsCard(item: Item, color: Color, onOpen: () -> Unit) {
 
 /** The settings pages, as Spotify groups them: a list of subjects, each with its own page. */
 enum class Section(val title: String, val icon: G, val size: Float) {
-    Navidrome("Navidrome", G.SetContent, 16f),
-    Phone("Music on this phone", G.SetOffline, 22.5f),
+    Navidrome("Navidrome", G.SetOffline, 22.5f),
+    Phone("Music on this phone", G.DevicePhone, 21f),
+    Display("Content and display", G.SetContent, 16f),
     Playback("Playback", G.SetPlayback, 22.5f),
     Speakers("Speakers", G.SetDevices, 20.2f),
     Quality("Media quality", G.SetQuality, 22.1f),
@@ -269,6 +270,7 @@ fun SettingsScreen(onBack: () -> Unit, onAccount: () -> Unit, onSection: (Sectio
                 val sub = when (sec) {
                     Section.Navidrome -> if (Navidrome.connected) "Read the library again \u2022 Likes as stars" else "Not connected"
                     Section.Phone -> "Library \u2022 Access to music"
+                    Section.Display -> "Font \u2022 " + if (OwnFont.family != null) OwnFont.name else "Default"
                     Section.Playback -> "Lyrics under the cover \u2022 Lyrics online"
                     Section.Speakers -> "Sonos \u2022 Add a speaker"
                     Section.Quality -> "Streaming quality"
@@ -335,6 +337,7 @@ fun SettingsSection(section: Section, onBack: () -> Unit, onLogin: () -> Unit, o
                     if (starts.needsAccess) SettingRow("Allow access to music", "SpotCopy can't see the music on this phone yet.", onClick = starts.allow)
                     else SettingRow("Library", "${Lib.local.size} albums, ${Lib.local.sumOf { it.tracks.size }} songs" + if (Lib.scanning) " \u2022 reading" else "")
                 }
+                Section.Display -> FontSettings()
                 Section.Playback -> {
                     Group("Lyrics")
                     SettingRow("Lyrics under the cover", "Shows the line being sung under the cover in the player, as Spotify does.", toggle = LyricLine.on) { LyricLine.on = !LyricLine.on }
@@ -359,6 +362,36 @@ fun SettingsSection(section: Section, onBack: () -> Unit, onLogin: () -> Unit, o
             }
         }
     }
+}
+
+/**
+ * Your own typeface: import a zip as the browser saved it, a folder, or loose .ttf and .otf files (Spotify Mix, say);
+ * a link to where Mark gets Mix; and back to the default. It shows at once, without a restart.
+ */
+@Composable
+private fun FontSettings() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    fun run(block: suspend () -> String) { busy = true; scope.launch { val said = block(); busy = false; Toast.show(said) } }
+    val files = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) run { OwnFont.import(context, uris) }
+    }
+    val folder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) run { OwnFont.import(context, listOf(uri), tree = true) }
+    }
+    Group("Font")
+    SettingRow("Font", when {
+        busy -> "Reading the font"
+        OwnFont.family != null -> "${OwnFont.name}, ${OwnFont.styles} styles"
+        else -> "Default (Figtree)"
+    })
+    SettingRow("Import font\u2026", "A zip as you downloaded it, or .ttf and .otf files.", onClick = { if (!busy) files.launch(arrayOf("*/*")) })
+    SettingRow("Import a folder\u2026", "A folder with the font files, also in folders inside it.", onClick = { if (!busy) folder.launch(null) })
+    SettingRow("Get the font", "Opens the Spotify Mix page in your browser.", onClick = {
+        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(OwnFont.GET))) }
+    })
+    if (OwnFont.family != null) SettingRow("Use default", "Back to Figtree.", onClick = { OwnFont.reset(); Toast.show("Back to the default font") })
 }
 
 /** A group's title on a settings page: 20 sp bold, 16.8 dp in (measured). */
@@ -532,7 +565,7 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                 Txt("Add to playlist", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
                 Row(Modifier.fillMaxWidth().press(0.98f) { Ask.open = Ask.Kind.NewPlaylist(kind.songs) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(52.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF333333)), contentAlignment = Alignment.Center) { Icon(G.Plus, 20.dp, C.sub) }
-                    Txt("New playlist", 16f, Modifier.padding(start = 14.dp), weight = Medium)
+                    Txt("New playlist", 16f, Modifier.padding(start = 14.dp))
                 }
                 val yours = Lists.yours()
                 LazyColumn(Modifier.height((yours.size.coerceAtMost(5) * 68).dp)) {
@@ -541,7 +574,7 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                         Row(Modifier.fillMaxWidth().press(0.98f) { Lists.add(id, kind.songs.mapNotNull(Lib::item)); done() }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ArtView(c.art, 52.dp)
                             Column(Modifier.padding(start = 14.dp)) {
-                                Txt(name, 16f, weight = Medium)
+                                Txt(name, 16f)
                                 Txt(Lib.songs(Lists.size(id)) + if (id.startsWith("nd:")) " • Navidrome" else "", 13.5f, color = C.sub)
                             }
                         }

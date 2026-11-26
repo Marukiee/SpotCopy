@@ -87,7 +87,7 @@ fun RecentsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
                 Row(Modifier.fillMaxWidth().press(0.98f) { open(c.ref) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     ArtView(c.art, 64.dp, if (c.kind == Kind.Artist) 32.dp else 4.dp)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Txt(c.title, 16f, weight = Medium)
+                        Txt(c.title, 16f)
                         Txt(c.subtitle, 13.5f, color = C.sub)
                     }
                 }
@@ -117,7 +117,7 @@ fun StatsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
                 Row(Modifier.fillMaxWidth().press(0.98f) { open(Ref.Artist(name)) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Txt("${i + 1}", 15f, Modifier.width(28.dp), color = C.sub)
                     Cover(Lib.cover(name), 52.dp, 26.dp)
-                    Txt(name, 16f, Modifier.weight(1f).padding(start = 12.dp), weight = Medium)
+                    Txt(name, 16f, Modifier.weight(1f).padding(start = 12.dp))
                     Txt("${plays(n)} plays", 13.5f, color = C.sub)
                 }
             }
@@ -127,7 +127,7 @@ fun StatsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
                     Txt("${i + 1}", 15f, Modifier.width(28.dp), color = C.sub)
                     Cover(item.album.cover, 48.dp, 2.dp)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Txt(item.track.title, 16f, weight = Medium)
+                        Txt(item.track.title, 16f)
                         Txt(item.track.artistLine(), 13.5f, color = C.sub)
                     }
                     Txt(plays(n), 13.5f, color = C.sub)
@@ -175,7 +175,7 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit) {
 @Composable
 private fun Line(title: String, sub: String, onClick: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.press(0.98f, onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Txt(title, 16f, weight = Medium)
+        Txt(title, 16f)
         Txt(sub, 13.5f, Modifier.padding(top = 2.dp), color = C.sub, lines = 2)
     }
 }

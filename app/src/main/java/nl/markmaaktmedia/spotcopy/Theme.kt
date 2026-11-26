@@ -36,9 +36,12 @@ object C {
 @OptIn(ExperimentalTextApi::class)
 private fun figtree(weight: FontWeight) = Font(R.font.figtree_variable, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
 
-val Sans = FontFamily(figtree(FontWeight.Normal), figtree(FontWeight.Medium), figtree(FontWeight.SemiBold), figtree(FontWeight.Bold), figtree(FontWeight.ExtraBold))
+private val Figtree = FontFamily(figtree(FontWeight.Normal), figtree(FontWeight.Medium), figtree(FontWeight.SemiBold), figtree(FontWeight.Bold), figtree(FontWeight.ExtraBold))
 
-private val tight = TextStyle(
+/** The typeface: one you imported in Settings (Spotify Mix), else Figtree. Read in composition, so a switch shows at once. */
+val Sans: FontFamily get() = OwnFont.family ?: Figtree
+
+private val tight get() = TextStyle(
     fontFamily = Sans,
     platformStyle = PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
@@ -60,11 +63,14 @@ fun Txt(
         modifier,
         color = color,
         fontSize = size.sp,
-        fontWeight = if (size >= 20f && weight >= FontWeight.Bold) FontWeight.ExtraBold else weight,
+        // Measured with Spotify Mix on the Oppo: bold text up to 24 sp (sheet titles, page and section headers) is 700;
+        // only the big titles of lists, albums and artists are 800.
+        fontWeight = if (size >= 28f && weight >= FontWeight.Bold) FontWeight.ExtraBold else weight,
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
-        // Titles (big and bold): weight 800 and 0.019 em tighter, as Spotify's measured.
-        letterSpacing = (spacing ?: if (size >= 20f && weight >= FontWeight.Bold) -0.019f * size else 0f).sp,
+        // Titles (big and bold): weight 800, as Spotify's measured. Figtree also sits 0.019 em tighter to look like Spotify
+        // Mix; an imported Mix has its own spacing, so then nothing is changed.
+        letterSpacing = (spacing ?: if (OwnFont.family == null && size >= 20f && weight >= FontWeight.Bold) -0.019f * size else 0f).sp,
         textAlign = align,
         lineHeight = (size * 1.25f).sp,
         style = tight,

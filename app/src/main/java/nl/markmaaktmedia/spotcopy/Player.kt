@@ -211,7 +211,7 @@ fun PlayerScreen(
                         else Row(Modifier.fillMaxWidth().press(0.98f) { Now.jump(Now.upNext.first()) }, verticalAlignment = Alignment.CenterVertically) {
                             Cover(next.album.cover, 56.dp, 4.dp)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Txt(next.track.title, 16f, weight = Medium)
+                                Txt(next.track.title, 16f)
                                 Txt(next.track.artistLine(), 13.5f, color = Color.White.copy(alpha = 0.7f))
                             }
                         }

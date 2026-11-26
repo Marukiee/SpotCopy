@@ -167,6 +167,8 @@ object Store {
 
     fun number(key: String, default: Long) = prefs.getLong(key, default)
     fun setNumber(key: String, value: Long) = prefs.edit().putLong(key, value).apply()
+    fun text(key: String) = prefs.getString(key, "") ?: ""
+    fun setText(key: String, value: String) = prefs.edit().putString(key, value).apply()
     fun flag(key: String, default: Boolean) = prefs.getBoolean(key, default)
     fun setFlag(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 }

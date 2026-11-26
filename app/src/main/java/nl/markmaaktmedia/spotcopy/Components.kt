@@ -1,5 +1,7 @@
 package nl.markmaaktmedia.spotcopy
 
+import androidx.compose.ui.text.font.FontWeight
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
@@ -123,7 +125,7 @@ fun Chip(label: String, selected: Boolean = false, onClick: () -> Unit = {}) {
     Box(
         Modifier.height(32.dp).clip(CircleShape).background(back).press(0.95f, onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
-    ) { Txt(label, 13.5f, color = if (selected) Color.Black else C.text, weight = Medium) }
+    ) { Txt(label, 13.5f, color = if (selected) Color.Black else C.text) }
 }
 
 /** The round cross in front of a chosen chip that takes the choice away again. */
@@ -222,7 +224,7 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (Remote.active != null) G.DevicePhone else G.Speaker, 12.dp, C.green)
                         Spacer(Modifier.width(5.dp))
-                        Txt(Now.device, 12.5f, color = C.green, weight = Semi)
+                        Txt(Now.device, 12.5f, color = C.green, weight = Bold)
                     }
                 }
             }
@@ -268,7 +270,7 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(icon: G, label: 
         Box(Modifier.align(Alignment.TopCenter).padding(top = 5.3.dp).height(22.dp), contentAlignment = Alignment.TopCenter) {
             Icon(icon, iconHeight, if (selected) C.text else C.sub)
         }
-        Txt(label, 10.5f, Modifier.align(Alignment.TopCenter).padding(top = 30.dp), color = if (selected) C.text else C.sub, weight = if (selected) Semi else Medium)
+        Txt(label, 10.5f, Modifier.align(Alignment.TopCenter).padding(top = 30.dp), color = if (selected) C.text else C.sub, weight = if (selected) Medium else FontWeight.Normal)
     }
 }
 

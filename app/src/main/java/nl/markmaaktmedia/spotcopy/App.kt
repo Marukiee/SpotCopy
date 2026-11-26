@@ -12,6 +12,7 @@ class App : Application(), ImageLoaderFactory {
         Store.init(this)
         Navidrome.init(this)
         Tints.init(this, images)
+        OwnFont.init(this)
         Lyrics.init(this)
         Sonos.init(this)
         Remote.init(this)

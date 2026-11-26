@@ -83,7 +83,7 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
                 Row(Modifier.height(44.dp).label("Sort by").press(0.95f) { Ask.open = Ask.Kind.Sort }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(G.Sort, 16.dp)
                     Spacer(Modifier.width(8.dp))
-                    Txt(SORTS[sort], 13.5f, weight = Semi)
+                    Txt(SORTS[sort], 13.5f, weight = Bold)
                 }
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.size(40.dp).label(if (grid) "Show as list" else "Show as grid").press(0.9f) { grid = !grid }, contentAlignment = Alignment.Center) {
@@ -119,7 +119,7 @@ private fun LibraryRow(c: Collection, pinned: Boolean, onClick: () -> Unit) {
     ) {
         ArtView(c.art, 64.dp, if (c.kind == Kind.Artist) 32.dp else 4.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Txt(c.title, 16f, color = if (playing) C.green else C.text, weight = Medium)
+            Txt(c.title, 16f, color = if (playing) C.green else C.text)
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (pinned) { Icon(G.Pin, 12.2.dp, C.green); Spacer(Modifier.width(4.dp)) }
@@ -137,7 +137,7 @@ private fun GridTile(c: Collection, pinned: Boolean, modifier: Modifier, onClick
             ArtView(c.art, maxWidth)
         }
         Spacer(Modifier.height(8.dp))
-        Txt(c.title, 13f, weight = Medium, color = if (Now.from == c.ref) C.green else C.text, align = if (c.kind == Kind.Artist) TextAlign.Center else null)
+        Txt(c.title, 13f, color = if (Now.from == c.ref) C.green else C.text, align = if (c.kind == Kind.Artist) TextAlign.Center else null)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (pinned) { Icon(G.Pin, 10.dp, C.green); Spacer(Modifier.width(4.dp)) }
             Txt(c.subtitle.substringBefore(" • "), 12f, color = C.sub)

@@ -254,7 +254,7 @@ private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (current) { PlayingBars(12.dp); Spacer(Modifier.width(8.dp)) }
-                Txt(item.track.title, 16f, color = if (current) C.green else C.text, weight = Medium)
+                Txt(item.track.title, 16f, color = if (current) C.green else C.text)
             }
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

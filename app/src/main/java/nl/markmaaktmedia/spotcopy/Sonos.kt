@@ -66,7 +66,7 @@ object Sonos {
     fun init(context: Context) {
         app = context.applicationContext
         Files.start(app)
-        speakers.addAll(Store.savedSpeakers())
+        speakers.addAll(Store.savedSpeakers().map { it.copy(name = unescape(it.name), group = it.group.map(::unescape)) })
         discover()
     }
 
@@ -123,7 +123,8 @@ object Sonos {
             val coordinator = g.groupValues[1]
             val members = Regex("<ZoneGroupMember ([^>]*)/?>").findAll(g.groupValues[2]).mapNotNull { m ->
                 val a = m.groupValues[1]
-                fun attr(n: String) = Regex("$n=\"([^\"]*)\"").find(a)?.groupValues?.get(1)
+                // Values inside the group state are XML-escaped once more ("Thijs&apos; kamer").
+                fun attr(n: String) = Regex("$n=\"([^\"]*)\"").find(a)?.groupValues?.get(1)?.let(::unescape)
                 if (attr("Invisible") == "1") return@mapNotNull null
                 val uuid = attr("UUID") ?: return@mapNotNull null
                 val location = attr("Location") ?: return@mapNotNull null
@@ -138,7 +139,7 @@ object Sonos {
     /** A speaker that does not tell its group (or a pretend one): just itself. */
     private suspend fun single(host: String): Speaker? {
         val xml = withContext(Dispatchers.IO) { http.newCall(Request.Builder().url("http://$host/xml/device_description.xml").build()).execute().use { it.body.string() } }
-        val name = Regex("<roomName>([^<]*)</roomName>").find(xml)?.groupValues?.get(1) ?: return null
+        val name = Regex("<roomName>([^<]*)</roomName>").find(xml)?.groupValues?.get(1)?.let(::unescape) ?: return null
         val uuid = Regex("<UDN>uuid:([^<]*)</UDN>").find(xml)?.groupValues?.get(1) ?: host
         return Speaker(uuid, name, host, uuid, listOf(name), Regex("<modelName>([^<]*)</modelName>").find(xml)?.groupValues?.get(1).orEmpty())
     }

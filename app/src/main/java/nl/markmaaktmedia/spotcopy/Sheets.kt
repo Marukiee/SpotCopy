@@ -171,7 +171,7 @@ private fun ConnectTiles(context: android.content.Context) {
 private fun ConnectTile(icon: G, size: androidx.compose.ui.unit.Dp, label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(modifier.height(65.dp).clip(RoundedCornerShape(8.dp)).background(Card).label(label).press(0.96f, onClick)) {
         Box(Modifier.align(Alignment.TopCenter).padding(top = 10.7.dp).height(19.4.dp), contentAlignment = Alignment.Center) { Icon(icon, size, back = Card) }
-        Txt(label, 11f, Modifier.align(Alignment.TopCenter).padding(top = 39.dp), weight = Semi)
+        Txt(label, 11f, Modifier.align(Alignment.TopCenter).padding(top = 39.dp))
     }
 }
 
@@ -350,17 +350,17 @@ private fun SleepRow(onClick: () -> Unit) {
 fun SleepSheet(done: () -> Unit) {
     Txt("Sleep timer", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
     if (Sleep.on) Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Sleep.off(); done(); Toast.show("Sleep timer is off") }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt("Turn off timer", 16f, color = C.green, weight = Medium)
+        Txt("Turn off timer", 16f, color = C.green)
         Spacer(Modifier.weight(1f))
         Txt(Sleep.label().orEmpty(), 14f, color = C.sub)
     }
     listOf(5, 10, 15, 30, 45, 60).forEach { m ->
         Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Sleep.start(m); done(); Toast.show("Your sleep timer is set") }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(if (m == 60) "1 hour" else "$m minutes", 16f, weight = Medium)
+            Txt(if (m == 60) "1 hour" else "$m minutes", 16f)
         }
     }
     Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Sleep.endOfTrack(); done(); Toast.show("Stops at the end of this song") }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt("End of track", 16f, weight = Medium)
+        Txt("End of track", 16f)
     }
     Spacer(Modifier.height(8.dp))
 }

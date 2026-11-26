@@ -314,7 +314,7 @@ private fun CurrentRow(item: Item) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PlayingBars(12.2.dp)
                 Spacer(Modifier.width(4.2.dp))
-                Txt(item.track.title, 16f, color = C.green, weight = Medium)
+                Txt(item.track.title, 16f, color = C.green)
             }
             Spacer(Modifier.height(3.8.dp))
             Txt(item.track.artistLine(), 14f, color = C.sub)
@@ -338,7 +338,7 @@ private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Mo
         }
         Cover(item.album.cover, 48.dp, 4.dp)
         Column(Modifier.weight(1f).padding(start = 12.2.dp)) {
-            Txt(item.track.title, 16f, weight = Medium)
+            Txt(item.track.title, 16f)
             Spacer(Modifier.height(3.8.dp))
             Txt(item.track.artistLine(), 14f, color = C.sub)
         }
@@ -362,7 +362,7 @@ private fun Tile(icon: G, size: androidx.compose.ui.unit.Dp, label: String, on: 
     Box(modifier.height(59.4.dp).clip(RoundedCornerShape(8.dp)).background(Raised).label(label).press(0.96f, onClick)) {
         // Icons sit centred 19.2 dp from the top, whatever their height.
         Box(Modifier.align(Alignment.TopCenter).padding(top = 7.2.dp).height(24.dp), contentAlignment = Alignment.Center) { Icon(icon, size, color, back = Raised) }
-        Txt(label, 11f, Modifier.align(Alignment.TopCenter).padding(top = 36.dp), color = color, weight = Semi)
+        Txt(label, 11f, Modifier.align(Alignment.TopCenter).padding(top = 36.dp), color = color)
     }
 }
 
