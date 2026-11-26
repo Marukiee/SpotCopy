@@ -23,9 +23,9 @@
 Spotify's settings, page by page, looked at on the Oppo. Same pages, rows, switches and radio lists, only what works here.
 - [x] Top tiles: Data Saver mode, Offline mode (only music on this phone), Private session (no recents or play counts for 6 hours)
 - [x] Account: your name, Navidrome login
-- [ ] Content and display: Font (done), Reduce animations (to do)
+- [x] Content and display: Font, Reduce animations (the playing bars stand still, the lyric line and lyrics jump instead of gliding)
 - [x] Privacy and social: Private session
-- [ ] Playback (Equalizer and lyrics done; still to do): Autoplay (when the queue ends, carry on with a radio), Mono audio, Shuffle style (Fewer repeats, Standard), Volume normalisation (ReplayGain tags) with Volume level (Quiet, Normal, Loud), Equalizer (Android's), Lyrics under the cover, Look up lyrics online
+- [x] Playback: Autoplay (when the queue ends, carry on with a radio), Mono audio, Shuffle style (Fewer repeats, Standard), Volume normalisation (ReplayGain when there, else measured per song in LUFS before it plays) with Volume level (Quiet -23, Normal -14, Loud -11 LUFS), Equalizer (Android's), Lyrics under the cover, Look up lyrics online
 - [x] Apps and devices: Sonos speakers, Add a speaker, PixelPlayer remote player, Local audio files (show music on this phone)
 - [x] Data-saving and offline: Data Saver mode (Always on, Automatic, Always off), Offline mode, Storage breakdown (other apps, SpotCopy cache, free) with Clear cache
 - [x] Media quality: "This phone", Wi-Fi and cellular streaming quality (Automatic, Low 24, Normal 96, High 160, Very high 320 kbps, Original), with GB per hour as Spotify shows it

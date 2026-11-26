@@ -253,6 +253,8 @@ private fun LyricTicker(text: String?) {
     var highOut by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(text) {
         if (text == shown) return@LaunchedEffect
+        // Reduce animations: the new line is simply there.
+        if (Prefs.reduce) { leaving = null; shown = text; come.snapTo(0f); return@LaunchedEffect }
         leaving = shown
         shown = text
         out.snapTo(0f); come.snapTo(1f)

@@ -98,9 +98,9 @@ fun SettingsScreen(onBack: () -> Unit, onAccount: () -> Unit, onSection: (Sectio
             Section.entries.forEach { sec ->
                 val sub = when (sec) {
                     Section.Account -> Store.name.ifBlank { "Your name" } + " • Navidrome"
-                    Section.Content -> "Font • " + if (OwnFont.family != null) OwnFont.name else "Default"
+                    Section.Content -> "Font • Reduce animations"
                     Section.Privacy -> "Private session"
-                    Section.Playback -> "Equalizer • Lyrics under the cover"
+                    Section.Playback -> "Autoplay • Shuffle style • Equalizer"
                     Section.Apps -> "Local audio files • Sonos"
                     Section.Data -> "Data Saver mode • Offline mode"
                     Section.Quality -> "Wi-Fi streaming quality • Cellular streaming quality"
@@ -198,7 +198,24 @@ private fun AccountPage(onLogin: () -> Unit) {
 private fun PlaybackPage() {
     val context = LocalContext.current
     var lrclib by remember { mutableStateOf(Store.flag("lrclib", true)) }
+    Group("Listening controls")
+    SettingRow("Autoplay", "Similar songs will play when what you're listening to ends.", toggle = Prefs.autoplay) { Prefs.changeAutoplay(!Prefs.autoplay) }
+    SettingRow("Mono audio", "Left and right speakers play the same audio.", toggle = Prefs.mono) { Prefs.changeMono(!Prefs.mono) }
+    Txt("Shuffle", 16f, Modifier.padding(start = 16.8.dp, top = 4.dp))
+    Txt("Pick your preferred Shuffle style.", 13f, Modifier.padding(start = 16.8.dp, end = 16.8.dp, top = 4.1.dp, bottom = 9.3.dp), color = C.sub)
+    RadioRow("Fewer repeats", "Randomises while remembering recent plays, making songs you just heard less likely to repeat soon.", Prefs.shuffleStyle == 0) { Prefs.changeShuffleStyle(0) }
+    RadioRow("Standard", "Shuffles songs in a random order; every song has an equal chance, even if that means you hear some songs more often than others.", Prefs.shuffleStyle == 1) { Prefs.changeShuffleStyle(1) }
+    Line()
     Group("Volume controls")
+    SettingRow("Volume normalisation", "Sets the same loudness level for all songs.", toggle = Prefs.normalise) { Prefs.changeNormalise(!Prefs.normalise) }
+    if (Prefs.normalise) {
+        Txt("Volume level", 16f, Modifier.padding(start = 16.8.dp, top = 4.dp))
+        Txt("Adjust the volume for your environment.", 13f, Modifier.padding(start = 16.8.dp, end = 16.8.dp, top = 4.1.dp), color = C.sub)
+        Info("A loud volume level may diminish audio quality.")
+        RadioRow("Quiet", null, Prefs.level == 0) { Prefs.changeLevel(0) }
+        RadioRow("Normal", null, Prefs.level == 1) { Prefs.changeLevel(1) }
+        RadioRow("Loud", null, Prefs.level == 2) { Prefs.changeLevel(2) }
+    }
     val eq = remember { android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL) }
     SettingRow("Equalizer", "Adjust different frequencies to enhance your audio experience.", onClick = {
         eq.putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, PlaybackService.session)
@@ -359,7 +376,7 @@ private fun RadioRow(title: String, sub: String?, on: Boolean, onClick: () -> Un
     Row(Modifier.fillMaxWidth().press(0.98f, onClick).padding(start = 16.8.dp, end = 17.dp, top = 8.5.dp, bottom = 8.5.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Txt(title, 12.5f)
-            if (sub != null) Txt(sub, 12.5f, Modifier.padding(top = 4.dp), color = C.sub, lines = 2)
+            if (sub != null) Txt(sub, 12.5f, Modifier.padding(top = 4.dp), color = C.sub, lines = 3)
         }
         Spacer(Modifier.width(16.dp))
         Radio(on)
@@ -405,6 +422,7 @@ private fun FontSettings() {
         runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(OwnFont.GET))) }
     })
     if (OwnFont.family != null) SettingRow("Use default", "Back to Figtree.", onClick = { OwnFont.reset(); Toast.show("Back to the default font") })
+    SettingRow("Reduce animations", "Disables animations that play by themselves and can be distracting: the moving bars, the sliding lyric line and gliding lyrics.", toggle = Prefs.reduce) { Prefs.changeReduce(!Prefs.reduce) }
 }
 
 /** One setting that search can find: its name, the grey line, the page and the group on it, and other words for it. */
@@ -421,9 +439,15 @@ private val INDEX = listOf(
     Found("Log out", "Forgets the server and your login on this phone.", Section.Account, "Navidrome", "sign out logout"),
     Found("Content and display", "", null),
     Found("Font", "Import your own font, such as Spotify Mix, or use the default.", Section.Content, "Display preferences", "typeface letter mix figtree import"),
+    Found("Reduce animations", "Disables animations that play by themselves and can be distracting.", Section.Content, "Display preferences", "animation motion moving bars"),
     Found("Privacy and social", "", null),
     Found("Private session", "Temporarily hides what you open and play. Ends after 6 hours.", Section.Privacy, "Listening visibility", "privacy recents history"),
     Found("Playback", "", null),
+    Found("Autoplay", "Similar songs will play when what you're listening to ends.", Section.Playback, "Listening controls", "radio continue endless"),
+    Found("Mono audio", "Left and right speakers play the same audio.", Section.Playback, "Listening controls", "mono stereo hearing"),
+    Found("Shuffle", "Pick your preferred Shuffle style: Fewer repeats or Standard.", Section.Playback, "Listening controls", "shuffle random fewer repeats standard"),
+    Found("Volume normalisation", "Sets the same loudness level for all songs.", Section.Playback, "Volume controls", "loudness volume level replaygain normalize normalization"),
+    Found("Volume level", "Quiet, Normal or Loud, for your environment.", Section.Playback, "Volume controls", "quiet normal loud loudness"),
     Found("Equalizer", "Adjust different frequencies to enhance your audio experience.", Section.Playback, "Volume controls", "eq bass treble sound"),
     Found("Lyrics under the cover", "Shows the line being sung under the cover in the player.", Section.Playback, "Lyrics", "lyrics line"),
     Found("Look up lyrics online", "Asks LRCLIB for lyrics that aren't in the file or on your server.", Section.Playback, "Lyrics", "lyrics lrclib internet"),

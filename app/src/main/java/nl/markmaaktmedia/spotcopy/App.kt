@@ -14,6 +14,7 @@ class App : Application(), ImageLoaderFactory {
         Prefs.init(this)
         Tints.init(this, images)
         OwnFont.init(this)
+        Loudness.init(this)
         Lyrics.init(this)
         Sonos.init(this)
         Remote.init(this)

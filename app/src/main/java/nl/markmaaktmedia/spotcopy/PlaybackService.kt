@@ -24,15 +24,33 @@ import com.google.common.util.concurrent.ListenableFuture
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        // The audio goes through Mono (Settings > Playback > Mono audio) on its way out.
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(Mono()))
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+        }
+        val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         // The equalizer in Settings opens Android's own for this player's audio.
         Companion.session = player.audioSessionId
+        // Volume normalisation: each song's level is set when it starts, and again once its loudness is found.
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = level(player)
+        })
+        Loudness.ready = { key -> main.post { if (player.currentMediaItem?.mediaId == key) level(player) } }
+        relevel = { main.post { level(player) } }
+        level(player)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
@@ -86,7 +104,30 @@ class PlaybackService : MediaSessionService() {
         order(player, all.toIntArray())
     }
 
+    private var enhancer: android.media.audiofx.LoudnessEnhancer? = null
+
+    /**
+     * Sets the song's level for Volume normalisation: softer through the player's volume, louder through Android's
+     * LoudnessEnhancer on this player's audio (it limits the peaks). Both work on the sound going out, so the change
+     * lands where the song starts. Unknown loudness, or normalisation off: the song plays as it is.
+     */
+    private fun level(player: ExoPlayer) {
+        val key = player.currentMediaItem?.mediaId
+        val g = if (Prefs.normalise && key != null) Loudness.gain(key, Prefs.level) else null
+        val up = (g ?: 0f).coerceAtLeast(0f)
+        player.volume = if (g != null && g < 0f) Math.pow(10.0, g / 20.0).toFloat() else 1f
+        runCatching {
+            if (up > 0f) {
+                val e = enhancer ?: android.media.audiofx.LoudnessEnhancer(player.audioSessionId).also { enhancer = it }
+                e.setTargetGain((up * 100).toInt())
+                e.enabled = true
+            } else enhancer?.enabled = false
+        }
+    }
+
     companion object {
+        /** Sets the level of the song playing again (the normalisation settings changed). */
+        @Volatile var relevel: () -> Unit = {}
         /** The player's audio session, for Android's equalizer. */
         @Volatile var session = 0
         const val ORDER = "spotcopy.order"
@@ -101,6 +142,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        runCatching { enhancer?.release() }
+        enhancer = null
+        relevel = {}
+        Loudness.ready = {}
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()

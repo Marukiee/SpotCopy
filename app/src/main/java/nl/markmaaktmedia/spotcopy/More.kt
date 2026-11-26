@@ -168,7 +168,8 @@ private fun LyricList(words: Words, dim: Color) {
     LaunchedEffect(at) {
         if (at < 0) return@LaunchedEffect
         val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
-        if (info != null) list.animateScrollBy(info.offset - hold, tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        if (info != null && Prefs.reduce) list.scrollBy(info.offset - hold)
+        else if (info != null) list.animateScrollBy(info.offset - hold, tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         else list.scrollToItem(at, -hold.toInt())
     }
     LazyColumn(state = list, contentPadding = PaddingValues(start = 16.4.dp, end = 24.dp, top = 22.9.dp, bottom = 400.dp)) {

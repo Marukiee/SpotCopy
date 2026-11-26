@@ -37,6 +37,27 @@ object Prefs {
     /** Spotify's "Local audio files": the music on this phone in Your Library. */
     var local by mutableStateOf(true)
         private set
+    /** Spotify's Autoplay: when the queue ends, songs like the last one carry on. */
+    var autoplay by mutableStateOf(true)
+        private set
+    /** Spotify's Mono audio. */
+    var mono by mutableStateOf(false)
+        private set
+
+    /** Spotify's Volume normalisation, and its Volume level: 0 Quiet, 1 Normal, 2 Loud. */
+    var normalise by mutableStateOf(true)
+        private set
+    var level by mutableIntStateOf(1)
+        private set
+
+    /** Spotify's "Reduce animations": what moves by itself stands still (the playing bars, the lyric line, gliding lyrics). */
+    var reduce by mutableStateOf(false)
+        private set
+
+    /** Shuffle style: 0 "Fewer repeats" (Spotify's default), 1 "Standard". */
+    var shuffleStyle by mutableIntStateOf(0)
+        private set
+
     /** On mobile data (or another metered network) now, and whether Android's Data Saver is on. */
     var metered by mutableStateOf(false)
         private set
@@ -55,6 +76,13 @@ object Prefs {
         wifi = Store.number("q.wifi", Store.number("nd.quality", 0)).toInt()
         cell = Store.number("q.cell", -1).toInt()
         local = Store.flag("local", true)
+        shuffleStyle = Store.number("shuffleStyle", 0).toInt()
+        autoplay = Store.flag("autoplay", true)
+        mono = Store.flag("mono", false)
+        normalise = Store.flag("normalise", true)
+        reduce = Store.flag("reduce", false)
+        level = Store.number("level", 1).toInt()
+        Mono.on = mono
         cm = context.getSystemService(ConnectivityManager::class.java)
         read()
         cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -92,4 +120,10 @@ object Prefs {
     fun changeWifi(v: Int) { wifi = v; Store.setNumber("q.wifi", v.toLong()); Navidrome.requality() }
     fun changeCell(v: Int) { cell = v; Store.setNumber("q.cell", v.toLong()); Navidrome.requality() }
     fun changeLocal(on: Boolean) { local = on; Store.setFlag("local", on) }
+    fun changeAutoplay(on: Boolean) { autoplay = on; Store.setFlag("autoplay", on) }
+    fun changeMono(on: Boolean) { mono = on; Mono.on = on; Store.setFlag("mono", on) }
+    fun changeNormalise(on: Boolean) { normalise = on; Store.setFlag("normalise", on); PlaybackService.relevel(); if (on) Now.measureAhead() }
+    fun changeLevel(v: Int) { level = v; Store.setNumber("level", v.toLong()); PlaybackService.relevel() }
+    fun changeReduce(on: Boolean) { reduce = on; Store.setFlag("reduce", on) }
+    fun changeShuffleStyle(v: Int) { shuffleStyle = v; Store.setNumber("shuffleStyle", v.toLong()); Now.reshuffle() }
 }

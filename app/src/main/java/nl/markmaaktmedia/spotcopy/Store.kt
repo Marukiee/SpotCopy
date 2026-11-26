@@ -32,6 +32,8 @@ object Store {
     val plays = mutableStateMapOf<String, Int>()
     /** Plays per song key, counted here when a song starts. */
     val songPlays = mutableStateMapOf<String, Int>()
+    /** When each song last started playing (seconds), for Shuffle style "Fewer repeats". */
+    val lastPlayed = HashMap<String, Long>()
     var name by mutableStateOf("")
     /** How Your Library is sorted: 0 recents, 1 recently added, 2 alphabetical, 3 creator. */
     var sort by mutableStateOf(0)
@@ -48,6 +50,7 @@ object Store {
         lastFrom = prefs.getString("lastFrom", null)?.let(Ref::parse)
         JSONObject(prefs.getString("plays", "{}") ?: "{}").let { o -> o.keys().forEach { plays[it] = o.getInt(it) } }
         JSONObject(prefs.getString("songPlays", "{}") ?: "{}").let { o -> o.keys().forEach { songPlays[it] = o.getInt(it) } }
+        JSONObject(prefs.getString("lastPlayed", "{}") ?: "{}").let { o -> o.keys().forEach { lastPlayed[it] = o.getLong(it) } }
         JSONArray(prefs.getString("playlists", "[]") ?: "[]").let { a ->
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
@@ -89,7 +92,9 @@ object Store {
         if (Prefs.privateOn) return
         songPlays[key] = (songPlays[key] ?: 0) + 1
         plays[artist] = (plays[artist] ?: 0) + 1
-        prefs.edit().putString("songPlays", JSONObject(songPlays.toMap()).toString()).putString("plays", JSONObject(plays.toMap()).toString()).apply()
+        lastPlayed[key] = System.currentTimeMillis() / 1000
+        prefs.edit().putString("songPlays", JSONObject(songPlays.toMap()).toString()).putString("plays", JSONObject(plays.toMap()).toString())
+            .putString("lastPlayed", JSONObject(lastPlayed.toMap()).toString()).apply()
     }
 
     fun searched(code: String) { searches.remove(code); searches.add(0, code); while (searches.size > 30) searches.removeAt(searches.lastIndex); put("searches", searches) }

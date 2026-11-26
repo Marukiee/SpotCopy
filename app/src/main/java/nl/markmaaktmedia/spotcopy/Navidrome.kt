@@ -331,6 +331,16 @@ object Navidrome {
         }.getOrNull()
     }
 
+    /** ReplayGain the server knows for a song (OpenSubsonic), as loudness (LUFS) and peak; null when it has none. Reads only. */
+    suspend fun replayGain(item: Item): Pair<Float, Float>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            get(base, user, token, salt, "getSong", "id" to item.key.removePrefix("nd:"))?.optJSONObject("song")?.optJSONObject("replayGain")?.let { rg ->
+                if (!rg.has("trackGain")) null else (-18f - rg.optDouble("trackGain").toFloat()) to rg.optDouble("trackPeak", 1.0).toFloat()
+            }
+        }.getOrNull()
+    }
+
     /** Lyrics the server keeps for a song: synced (OpenSubsonic) when it has them, else plain. */
     suspend fun lyrics(item: Item): String? = withContext(Dispatchers.IO) {
         val base = server ?: return@withContext null

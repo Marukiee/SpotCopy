@@ -93,6 +93,8 @@ object Now {
         shuffle = c.shuffleModeEnabled
         repeat = c.repeatMode
         upNext = order(c)
+        autoplay(c)
+        measureAhead()
         tick()
         if (Sonos.active != null) Sonos.follow(item)
         Remote.follow()
@@ -157,6 +159,7 @@ object Now {
         ctl.shuffleModeEnabled = shuffled || (ctl.shuffleModeEnabled && at < 0)
         val start = if (at < 0) c.items.indices.random() else at
         ctl.setMediaItems(c.items.map(::media), start, 0)
+        if (ctl.shuffleModeEnabled) reshuffle()
         ctl.prepare()
         if (Remote.active != null) Remote.startPlaying() else if (Sonos.active == null) ctl.play() else Sonos.follow(c.items[start])
         from = c.ref
@@ -188,7 +191,59 @@ object Now {
     }
     fun seekMs(ms: Long) { if (Remote.active != null) Remote.seek(ms) else if (Sonos.active != null) Sonos.seek(ms) else controller?.seekTo(ms) }
     fun jump(i: Int) { controller?.let { it.seekTo(i, 0); if (Remote.active != null) Remote.startPlaying() else if (Sonos.active == null) it.play() } }
-    fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+    /** With Volume normalisation on: find the loudness of the song playing and the next two before they play. */
+    fun measureAhead() {
+        if (!Prefs.normalise) return
+        Loudness.ahead(listOfNotNull(item) + upNext.take(2).mapNotNull { queue.getOrNull(it) })
+    }
+
+    private var autoFor: String? = null
+
+    /**
+     * Spotify's Autoplay: when the song playing is the last one the queue will play (shuffle and repeat counted), songs
+     * like it (its radio, without what is already in the queue) are added after it, so the music doesn't stop.
+     */
+    private fun autoplay(c: MediaController) {
+        if (!Prefs.autoplay || c.mediaItemCount == 0 || c.hasNextMediaItem() || !c.playWhenReady) return
+        val key = c.currentMediaItem?.mediaId ?: return
+        if (autoFor == key) return
+        autoFor = key
+        val have = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }.toSet()
+        val more = Lib.open(Ref.Radio(key, song = true)).items.filter { it.key !in have }.take(20)
+        if (more.isEmpty()) return
+        val start = c.mediaItemCount
+        c.addMediaItems(more.map(::media))
+        if (c.shuffleModeEnabled) c.sendCustomCommand(SessionCommand(PlaybackService.FRONT, Bundle.EMPTY), Bundle().apply { putInt("start", start); putInt("count", more.size) })
+    }
+
+    fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled; if (it.shuffleModeEnabled) reshuffle() } }
+
+    /**
+     * A new shuffled order in the chosen Shuffle style, the song playing now first and songs added to the queue right
+     * after it. "Standard": every order as likely. "Fewer repeats": each song is drawn with a weight that grows with
+     * how long ago it last played (a song from the last hour 0.01, today about 0.05, two weeks or never 1) and shrinks
+     * with how often you play it, so what you just or often heard ends up late (weighted random order, Efraimidis and
+     * Spirakis).
+     */
+    fun reshuffle() {
+        val c = controller ?: return
+        if (!c.shuffleModeEnabled || c.mediaItemCount < 2) return
+        val cur = c.currentMediaItemIndex.coerceAtLeast(0)
+        val now = System.currentTimeMillis() / 1000
+        val rest = (0 until c.mediaItemCount).filter { it != cur }
+        val queued = rest.filter { c.getMediaItemAt(it).mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true }
+        val others = rest - queued.toSet()
+        val drawn = if (Prefs.shuffleStyle == 1) others.shuffled() else others.sortedByDescending { i ->
+            val key = c.getMediaItemAt(i).mediaId
+            val last = Store.lastPlayed[key]
+            val days = if (last == null) 99.0 else (now - last) / 86400.0
+            // Songs you play a lot count as heard recently too, so it works from the start.
+            val weight = (if (days < 1.0 / 24) 0.01 else 0.02 + 0.98 * (days / 14).coerceAtMost(1.0)) / (1 + 0.15 * (Store.songPlays[key] ?: 0))
+            Math.pow(Math.random(), 1 / weight)
+        }
+        val order = (listOf(cur) + queued + drawn).toIntArray()
+        c.sendCustomCommand(SessionCommand(PlaybackService.ORDER, Bundle.EMPTY), Bundle().apply { putIntArray("order", order) })
+    }
 
     /** Off, then the whole list, then this one song, as Spotify's repeat button goes round. */
     fun cycleRepeat() {

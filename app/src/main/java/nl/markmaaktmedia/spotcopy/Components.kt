@@ -307,6 +307,14 @@ fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier)
         }
         return
     }
+    // Reduce animations: the bars stand still at different heights.
+    if (Prefs.reduce) {
+        androidx.compose.foundation.Canvas(modifier.size(size)) {
+            val w = this.size.width
+            listOf(0.06f to 0.55f, 0.41f to 0.9f, 0.75f to 0.4f).forEach { (x, h) -> drawRect(color, androidx.compose.ui.geometry.Offset(x * w, w * (1f - h)), androidx.compose.ui.geometry.Size(0.19f * w, h * w)) }
+        }
+        return
+    }
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "bars")
     val phase by t.animateFloat(
         0f, (2 * Math.PI).toFloat(),
