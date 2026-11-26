@@ -26,7 +26,21 @@ object MixSync {
     /** The most songs written in one go: they go in the address, and some servers sit behind a proxy that caps it. */
     private const val MAX = 100
 
+    /** The Mac's Your Mix from before the mark ("PixelPlayer daily mix 2026-11-26"), read as [mix:your::2026-11-26]. */
+    private val legacy = Regex("^PixelPlayer daily mix (\\d{4}-\\d{2}-\\d{2})")
+
     fun markOf(p: NdPlaylist): Mark? = pattern.find(p.comment)?.let { Mark(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
+        ?: legacy.find(p.comment)?.takeIf { p.name == "Your Mix" }?.let { Mark("your", "", it.groupValues[1]) }
+
+    /**
+     * Mixes other apps make that this one only shows: Your Mix (the Mac's and PixelPlayer's) and PixelPlayer's one Daily
+     * Mix. The newest of each (the oldest playlist when there are two), Your Mix first.
+     */
+    val others: List<Pair<NdPlaylist, Mark>>
+        get() = Navidrome.playlists.filter { it.mine }.mapNotNull { p -> markOf(p)?.let { p to it } }
+            .filter { (_, m) -> m.kind == "your" || (m.kind == "daily" && m.key.isEmpty()) }
+            .groupBy { (_, m) -> m.kind + ":" + m.key }.values.map { g -> g.minBy { it.first.created } }
+            .sortedBy { (_, m) -> if (m.kind == "your") 0 else 1 }
     fun isMix(p: NdPlaylist) = markOf(p) != null
     private fun today(): String = java.time.LocalDate.now().toString()
 

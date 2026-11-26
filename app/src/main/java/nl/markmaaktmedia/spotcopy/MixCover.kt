@@ -48,7 +48,7 @@ fun MixCover(art: Art.Mix, size: Dp, radius: Dp, modifier: Modifier = Modifier) 
         )
         Box(Modifier.matchParentSize().graphicsLayer { alpha = show }.background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to deep.copy(alpha = 0.95f))))
         Txt(
-            "Daily Mix ${art.n}", size.value * 0.11f,
+            art.label ?: "Daily Mix ${art.n}", size.value * 0.11f,
             Modifier.align(Alignment.BottomStart).padding(start = size * 0.075f, bottom = size * 0.07f).graphicsLayer { alpha = show },
             color = Color.White, weight = Black,
         )

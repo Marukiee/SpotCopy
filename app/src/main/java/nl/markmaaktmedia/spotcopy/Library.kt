@@ -78,6 +78,16 @@ object Lib {
     private fun mixToday(m: MixPick): List<Item> =
         MixSync.ofToday("daily", m.n.toString())?.songs?.mapNotNull(::item)?.map(::here)?.takeIf { it.isNotEmpty() } ?: turns(m.artists)
 
+    /** The cover of a mix another app made: the same two-colour cover, Your Mix in navy and sky, PixelPlayer's Daily Mix in plum and pink. */
+    fun serverMixArt(p: NdPlaylist, m: MixSync.Mark): Art.Mix {
+        val first = p.songs.firstNotNullOfOrNull(::item)?.let(::here)
+        return if (m.kind == "your") Art.Mix(first?.album?.cover, 5, 0, "Your Mix") else Art.Mix(first?.album?.cover, 6, 0, "Daily Mix")
+    }
+
+    /** Who's in a mix another app made: its first artists. */
+    fun serverMixLine(p: NdPlaylist): String =
+        p.songs.asSequence().mapNotNull(::item).map { it.track.artist.substringBefore(";").trim() }.distinct().take(3).joinToString(", ")
+
     /** A Daily Mix's songs as worked out here. */
     fun mixSongs(m: MixPick): List<Item> = turns(m.artists)
 
@@ -193,7 +203,12 @@ object Lib {
             val nd = Navidrome.playlists.firstOrNull { "nd:" + it.id == ref.id }
             val p = Store.playlists.firstOrNull { it.id == ref.id } ?: nd?.let { Mine(ref.id, it.name, it.songs, it.changed * 1000) }
             val owner = nd?.owner ?: Store.name.ifBlank { "You" }
-            if (p == null) gone(ref) else {
+            val mark = nd?.let(MixSync::markOf)
+            if (p == null) gone(ref) else if (nd != null && mark != null) {
+                // A mix on the server (from this app or another): its own cover and colour, as the Daily Mixes.
+                val art = serverMixArt(nd, mark)
+                Collection(ref, Kind.Playlist, nd.name, "Playlist • Made for $user", me, art, mixTint(art.n), nd.songs.mapNotNull(::item).map(::here))
+            } else {
                 val items = p.songs.mapNotNull(::item).map(::here)
                 val covers = items.map { it.album }.distinctBy { it.id }
                 val art = when {

@@ -46,7 +46,7 @@ sealed interface Art {
     data class Four(val models: List<Any?>) : Art
     data object Liked : Art
     data class Round(val model: Any?) : Art
-    data class Mix(val model: Any?, val n: Int, val tint: Long) : Art
+    data class Mix(val model: Any?, val n: Int, val tint: Long, val label: String? = null) : Art
     /** A playlist with nothing in it yet. */
     data object Blank : Art
 }

@@ -105,9 +105,18 @@ private fun Feed(list: LazyListState, open: (Ref) -> Unit) {
             SectionTitle("Jump back in")
             CollectionRow(Lib.jumpBackIn, open)
         }
-        if (Lib.mixes.isNotEmpty()) item {
+        val others = MixSync.others
+        if (Lib.mixes.isNotEmpty() || others.isNotEmpty()) item {
             SectionTitle("Made for ${Lib.user}")
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                // First the mixes your other apps made (Your Mix, PixelPlayer's Daily Mix), as they are on the server.
+                items(others) { (p, mark) ->
+                    Column(Modifier.width(150.dp).press { open(Ref.Playlist("nd:" + p.id)) }) {
+                        ArtView(Lib.serverMixArt(p, mark), 150.dp)
+                        Spacer(Modifier.height(8.dp))
+                        Txt(Lib.serverMixLine(p), 13f, color = C.sub, lines = 2)
+                    }
+                }
                 items(Lib.mixes) { m ->
                     Column(Modifier.width(150.dp).press { open(Ref.Mix(m.n)) }) {
                         ArtView(Lib.mixArt(m), 150.dp)
