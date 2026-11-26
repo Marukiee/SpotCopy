@@ -72,6 +72,7 @@ object Store {
     }
 
     fun opened(ref: Ref) {
+        if (Prefs.privateOn) return
         recents.remove(ref)
         recents.add(0, ref)
         while (recents.size > 30) recents.removeAt(recents.lastIndex)
@@ -85,6 +86,7 @@ object Store {
 
     /** A song started playing: count it for the song and its artist. */
     fun countPlay(key: String, artist: String) {
+        if (Prefs.privateOn) return
         songPlays[key] = (songPlays[key] ?: 0) + 1
         plays[artist] = (plays[artist] ?: 0) + 1
         prefs.edit().putString("songPlays", JSONObject(songPlays.toMap()).toString()).putString("plays", JSONObject(plays.toMap()).toString()).apply()

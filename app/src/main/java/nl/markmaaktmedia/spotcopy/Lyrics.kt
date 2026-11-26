@@ -59,9 +59,9 @@ object Lyrics {
     }
 
     private suspend fun find(item: Item): String? {
-        if (item.key.startsWith("nd:")) Navidrome.lyrics(item)?.let { return it }
+        if (item.key.startsWith("nd:") && !Prefs.offline) Navidrome.lyrics(item)?.let { return it }
         if (item.key.startsWith("local:")) context?.let { embedded(it, item) }?.let { return it }
-        if (Store.flag("lrclib", true)) return lrclib(item)
+        if (Store.flag("lrclib", true) && !Prefs.offline) return lrclib(item)
         return null
     }
 

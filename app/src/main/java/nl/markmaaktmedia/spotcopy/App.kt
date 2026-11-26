@@ -11,6 +11,7 @@ class App : Application(), ImageLoaderFactory {
         super.onCreate()
         Store.init(this)
         Navidrome.init(this)
+        Prefs.init(this)
         Tints.init(this, images)
         OwnFont.init(this)
         Lyrics.init(this)

@@ -235,192 +235,6 @@ fun LyricsCard(item: Item, color: Color, onOpen: () -> Unit) {
     }
 }
 
-/** The settings pages, as Spotify groups them: a list of subjects, each with its own page. */
-enum class Section(val title: String, val icon: G, val size: Float) {
-    Navidrome("Navidrome", G.SetOffline, 22.5f),
-    Phone("Music on this phone", G.DevicePhone, 21f),
-    Display("Content and display", G.SetContent, 16f),
-    Playback("Playback", G.SetPlayback, 22.5f),
-    Speakers("Speakers", G.SetDevices, 20.2f),
-    Quality("Media quality", G.SetQuality, 22.1f),
-    About("About", G.SetAbout, 22.5f),
-}
-
-/** Spotify's top bar on settings pages: #282828 under the status bar, the back arrow and the title in the middle. */
-@Composable
-private fun SettingsTop(title: String, onBack: () -> Unit) {
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Box(Modifier.fillMaxWidth().background(Color(0xFF282828)).padding(top = top).height(55.6.dp)) {
-        Box(Modifier.align(Alignment.CenterStart).padding(start = 7.dp).size(44.dp).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
-        Txt(title, 16f, Modifier.align(Alignment.Center).padding(horizontal = 64.dp), weight = Bold, align = TextAlign.Center)
-    }
-}
-
-/**
- * Settings as Spotify's: subjects in rows of 60 dp, an icon centred 28 dp in, the name and a grey line of what is in it;
- * each opens its own page. Your account sits on top, and Log out under the list while Navidrome is connected.
- */
-@Composable
-fun SettingsScreen(onBack: () -> Unit, onAccount: () -> Unit, onSection: (Section) -> Unit) {
-    Column(Modifier.fillMaxSize().background(C.bg)) {
-        SettingsTop("Settings", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 200.dp)) {
-            Subject(G.SetAccount, 22.5f, "Account", Store.name.ifBlank { "Your name" } + " \u2022 Navidrome", onAccount)
-            Section.entries.forEach { sec ->
-                val sub = when (sec) {
-                    Section.Navidrome -> if (Navidrome.connected) "Read the library again \u2022 Likes as stars" else "Not connected"
-                    Section.Phone -> "Library \u2022 Access to music"
-                    Section.Display -> "Font \u2022 " + if (OwnFont.family != null) OwnFont.name else "Default"
-                    Section.Playback -> "Lyrics under the cover \u2022 Lyrics online"
-                    Section.Speakers -> "Sonos \u2022 Add a speaker"
-                    Section.Quality -> "Streaming quality"
-                    Section.About -> "Version \u2022 Licence"
-                }
-                Subject(sec.icon, sec.size, sec.title, sub) { onSection(sec) }
-            }
-            if (Navidrome.connected) Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.height(31.6.dp).clip(CircleShape).background(Color.White).press(0.96f) { Ask.open = Ask.Kind.LogOut }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                    Txt("Log out", 14f, color = Color.Black, weight = Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Subject(icon: G, size: Float, title: String, sub: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(60.4.dp).press(0.98f, onClick).padding(start = 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.4.dp), contentAlignment = Alignment.Center) { Icon(icon, size.dp, Color.White) }
-        Column(Modifier.padding(start = 12.2.dp)) {
-            Txt(title, 16f)
-            Txt(sub, 13f, Modifier.padding(top = 2.dp), color = C.sub)
-        }
-    }
-}
-
-/** One settings page: its own top bar, groups with a bold title, rows with a grey explanation and a switch. */
-@Composable
-fun SettingsSection(section: Section, onBack: () -> Unit, onLogin: () -> Unit, onAccount: () -> Unit, starts: Starts) {
-    val scope = rememberCoroutineScope()
-    var lrclib by remember { mutableStateOf(Store.flag("lrclib", true)) }
-    Column(Modifier.fillMaxSize().background(C.bg)) {
-        SettingsTop(section.title, onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 200.dp)) {
-            when (section) {
-                Section.Navidrome -> {
-                    Group("Server")
-                    if (!Navidrome.connected) SettingRow("Log in", "Not connected. Play the music on your own server.", onClick = onLogin)
-                    else {
-                        val host = Navidrome.server.orEmpty().substringAfter("://").trimEnd('/')
-                        val state = when {
-                            Navidrome.loading -> "Reading your library"
-                            Navidrome.problem != null -> "Can't reach the server right now. Tries again by itself."
-                            else -> "Connected"
-                        }
-                        SettingRow("Server", "${Navidrome.user} \u2022 $host\n$state", onClick = onAccount)
-                        val songs = Navidrome.albums.sumOf { it.tracks.size }
-                        val read = when {
-                            Navidrome.lastRead == 0L -> "Not read yet"
-                            System.currentTimeMillis() - Navidrome.lastRead < 60_000L -> "Read just now"
-                            else -> "Read " + android.text.format.DateUtils.getRelativeTimeSpanString(Navidrome.lastRead, System.currentTimeMillis(), 60_000L)
-                        }
-                        SettingRow("Read the library again", "$read \u2022 ${Navidrome.albums.size} albums, $songs songs, ${Navidrome.playlists.size} playlists", onClick = { if (!Navidrome.loading) scope.launch { Navidrome.refresh() } })
-                        Group("Library")
-                        SettingRow("Show in your library", "Off: server music only plays from playlists and search.", toggle = Navidrome.library) { Navidrome.showInLibrary(!Navidrome.library) }
-                        SettingRow("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs. ${Navidrome.starred.size} starred.", toggle = Navidrome.likes) { Navidrome.syncLikes(!Navidrome.likes) }
-                        Group("Login")
-                        SettingRow("Log out", "Forgets the server and your login on this phone.", onClick = { Ask.open = Ask.Kind.LogOut })
-                    }
-                }
-                Section.Phone -> {
-                    Group("Library")
-                    if (starts.needsAccess) SettingRow("Allow access to music", "SpotCopy can't see the music on this phone yet.", onClick = starts.allow)
-                    else SettingRow("Library", "${Lib.local.size} albums, ${Lib.local.sumOf { it.tracks.size }} songs" + if (Lib.scanning) " \u2022 reading" else "")
-                }
-                Section.Display -> FontSettings()
-                Section.Playback -> {
-                    Group("Lyrics")
-                    SettingRow("Lyrics under the cover", "Shows the line being sung under the cover in the player, as Spotify does.", toggle = LyricLine.on) { LyricLine.on = !LyricLine.on }
-                    SettingRow("Look up lyrics online", "Asks LRCLIB for lyrics that aren't in the file or on your server. Sends the song's title and artist.", toggle = lrclib) {
-                        lrclib = !lrclib; Store.setFlag("lrclib", lrclib)
-                    }
-                }
-                Section.Speakers -> {
-                    Group("Sonos")
-                    SettingRow("Speakers", if (Sonos.speakers.isEmpty()) "None found yet. They show up in Connect." else Sonos.speakers.joinToString(", ") { it.name })
-                    SettingRow("Add a speaker by address", "For a network where speakers can't be found by themselves.", onClick = { Ask.open = Ask.Kind.SonosHost })
-                }
-                Section.Quality -> {
-                    Group("Streaming")
-                    SettingRow("Streaming quality", if (Navidrome.connected) QUALITIES.first { it.first == Navidrome.quality }.second else "For music from Navidrome. Log in first.", onClick = { if (Navidrome.connected) Ask.open = Ask.Kind.Quality })
-                }
-                Section.About -> {
-                    Group("SpotCopy")
-                    SettingRow("Version", BuildInfo.version)
-                    SettingRow("SpotCopy", "Made by Mark Maakt Media. AGPL-3.0. Type: Figtree, SIL Open Font License.")
-                }
-            }
-        }
-    }
-}
-
-/**
- * Your own typeface: import a zip as the browser saved it, a folder, or loose .ttf and .otf files (Spotify Mix, say);
- * a link to where Mark gets Mix; and back to the default. It shows at once, without a restart.
- */
-@Composable
-private fun FontSettings() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    fun run(block: suspend () -> String) { busy = true; scope.launch { val said = block(); busy = false; Toast.show(said) } }
-    val files = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) run { OwnFont.import(context, uris) }
-    }
-    val folder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) run { OwnFont.import(context, listOf(uri), tree = true) }
-    }
-    Group("Font")
-    SettingRow("Font", when {
-        busy -> "Reading the font"
-        OwnFont.family != null -> "${OwnFont.name}, ${OwnFont.styles} styles"
-        else -> "Default (Figtree)"
-    })
-    SettingRow("Import font\u2026", "A zip as you downloaded it, or .ttf and .otf files.", onClick = { if (!busy) files.launch(arrayOf("*/*")) })
-    SettingRow("Import a folder\u2026", "A folder with the font files, also in folders inside it.", onClick = { if (!busy) folder.launch(null) })
-    SettingRow("Get the font", "Opens the Spotify Mix page in your browser.", onClick = {
-        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(OwnFont.GET))) }
-    })
-    if (OwnFont.family != null) SettingRow("Use default", "Back to Figtree.", onClick = { OwnFont.reset(); Toast.show("Back to the default font") })
-}
-
-/** A group's title on a settings page: 20 sp bold, 16.8 dp in (measured). */
-@Composable
-private fun Group(title: String) = Txt(title, 20f, Modifier.padding(start = 16.8.dp, top = 24.dp, bottom = 8.dp), weight = Bold)
-
-@Composable
-private fun SettingRow(title: String, sub: String? = null, toggle: Boolean? = null, onClick: (() -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.press(0.98f, onClick) else Modifier).padding(start = 16.8.dp, end = 16.8.dp, top = 10.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Txt(title, 16f)
-            if (sub != null) Txt(sub, 13f, Modifier.padding(top = 3.dp), color = C.sub, lines = 3)
-        }
-        if (toggle != null) Switch(toggle)
-    }
-}
-
-/** Spotify's switch: a green track with the knob right when on, grey when off. */
-@Composable
-private fun Switch(on: Boolean) {
-    val track by animateColorAsState(if (on) C.green else Color(0xFF727272), tween(180), label = "switch")
-    Box(Modifier.padding(start = 12.dp).size(46.dp, 26.dp).clip(CircleShape).background(track), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
-        Box(Modifier.padding(3.dp).size(20.dp).clip(CircleShape).background(Color.White))
-    }
-}
-
 /** Logging in to Navidrome. Nothing is written to the server; the password is turned into a token and forgotten. */
 @Composable
 fun LoginScreen(onBack: () -> Unit) {
@@ -532,9 +346,9 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
             Ask.Kind.Quality -> {
                 Txt("Streaming quality", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
                 QUALITIES.forEach { (kbps, label) ->
-                    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Navidrome.streamAt(kbps); done() }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Txt(label, 16f, Modifier.weight(1f), color = if (Navidrome.quality == kbps) C.green else C.text)
-                        if (Navidrome.quality == kbps) Icon(G.Tick, 14.dp, C.green)
+                    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Prefs.changeWifi(kbps); done() }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Txt(label.first, 16f, Modifier.weight(1f), color = if (Prefs.wifi == kbps) C.green else C.text)
+                        if (Prefs.wifi == kbps) Icon(G.Tick, 14.dp, C.green)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -629,9 +443,17 @@ val SORTS = listOf("Recents", "Recently added", "Alphabetical", "Creator")
 
 /** Navidrome streaming quality: the highest bitrate in kbps (transcoded to mp3), 0 for the files as they are. */
 /** The short names in the tag in Connect, as Spotify shows "Normal" or "Very high". */
-val QUALITY_TAGS = mapOf(0 to "Original", 320 to "Very high", 192 to "High", 128 to "Normal")
+val QUALITY_TAGS = mapOf(0 to "Original", 24 to "Low", 96 to "Normal", 160 to "High", 320 to "Very high")
 
-val QUALITIES = listOf(0 to "Original files", 320 to "Very high (320 kbps)", 192 to "High (192 kbps)", 128 to "Normal (128 kbps)")
+/** Spotify's streaming qualities with the line under each; 0 is the file as it is on the server, -1 automatic. */
+val QUALITIES = listOf(
+    -1 to ("Automatic" to "Adjusts your quality (not the original files) to suit your connection."),
+    24 to ("Low" to "24 kbps \u2022 0.01 GB/hr"),
+    96 to ("Normal" to "96 kbps \u2022 0.04 GB/hr"),
+    160 to ("High" to "160 kbps \u2022 0.07 GB/hr"),
+    320 to ("Very high" to "320 kbps \u2022 0.14 GB/hr"),
+    0 to ("Original" to "The files as they are on your server"),
+)
 
 /** Spotify's "Saved in": Liked Songs and your playlists, each with a tick or a plus; New playlist at the top right. */
 @Composable

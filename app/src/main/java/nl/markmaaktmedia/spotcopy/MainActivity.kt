@@ -159,6 +159,7 @@ sealed interface Dest {
     data object Find : Dest
     data object Settings : Dest
     data class SettingsPage(val section: Section) : Dest
+    data object SettingsSearch : Dest
     data object Login : Dest
     data object Recents : Dest
     data object Stats : Dest
@@ -314,12 +315,13 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                 when (val d = s.dest) {
                     is Dest.Page -> CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
                     Dest.Find -> FindScreen(query, { query = it }, onBack = ::back, open = open)
-                    Dest.Settings -> SettingsScreen(onBack = ::back, onAccount = { push(Dest.Account) }, onSection = { push(Dest.SettingsPage(it)) })
-                    is Dest.SettingsPage -> SettingsSection(d.section, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = { push(Dest.Account) }, starts = starts)
+                    Dest.Settings -> SettingsScreen(onBack = ::back, onAccount = { push(Dest.Account) }, onSection = { push(Dest.SettingsPage(it)) }, onSearch = { push(Dest.SettingsSearch) })
+                    is Dest.SettingsPage -> SettingsSection(d.section, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = { push(Dest.Account) }, starts = starts, onSearch = { push(Dest.SettingsSearch) })
+                    Dest.SettingsSearch -> SettingsSearch(onBack = ::back) { s -> push(if (s == null || s == Section.Account) Dest.Account else Dest.SettingsPage(s)) }
                     Dest.Login -> LoginScreen(onBack = ::back)
                     Dest.Recents -> RecentsScreen(onBack = ::back, open = open)
                     Dest.Stats -> StatsScreen(onBack = ::back, open = open)
-                    Dest.Account -> AccountScreen(onBack = ::back, onLogin = { push(Dest.Login) })
+                    Dest.Account -> SettingsSection(Section.Account, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = {}, starts = starts)
                     null -> when (s.tab) {
                         1 -> SearchScreen(searchList, open, onFind = { push(Dest.Find) }, onProfile = profile)
                         2 -> LibraryScreen(libraryList, open, onSearch = { tab = 1; stacks[1] = listOf(Dest.Find) }, onCreate = { Ask.open = Ask.Kind.NewPlaylist(emptyList()) }, onProfile = profile, start = withLogin)

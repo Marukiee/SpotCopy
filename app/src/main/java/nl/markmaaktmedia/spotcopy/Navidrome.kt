@@ -46,9 +46,10 @@ object Navidrome {
         private set
     var likes by mutableStateOf(true)
         private set
-    /** Highest bitrate to stream in kbps, transcoded to mp3 by the server; 0 plays the files as they are. */
-    var quality by mutableStateOf(0)
-        private set
+    /** Highest bitrate to stream in kbps, transcoded to mp3 by the server; 0 plays the files as they are (see [Prefs.kbps]). */
+    val quality: Int get() = Prefs.kbps()
+    /** The quality the songs' addresses were made for. */
+    private var applied = -2
     /** When the library was last read from the server (milliseconds), 0 when never. */
     var lastRead by mutableStateOf(0L)
         private set
@@ -63,7 +64,6 @@ object Navidrome {
     fun init(context: android.content.Context) {
         library = Store.flag("nd.library", true)
         likes = Store.flag("nd.likes", true)
-        quality = Store.number("nd.quality", 0).toInt()
         lastRead = Store.number("nd.read", 0)
         saved = java.io.File(context.filesDir, "navidrome.json")
         // When the server couldn't be reached, try again as soon as there is a network (wifi after 5G, the VPN coming up);
@@ -75,17 +75,18 @@ object Navidrome {
 
     /** Try again when the server couldn't be reached: on a new network and when the app comes to the front. */
     fun wake() {
-        if (connected && problem != null && !loading) main.launch { refresh() }
+        if (connected && problem != null && !loading && !Prefs.offline) main.launch { refresh() }
     }
 
     fun showInLibrary(on: Boolean) { library = on; Store.setFlag("nd.library", on) }
     fun syncLikes(on: Boolean) { likes = on; Store.setFlag("nd.likes", on) }
 
-    /** A new streaming quality: the songs get new addresses at once, no need to read the library again. */
-    fun streamAt(kbps: Int) {
-        quality = kbps
-        Store.setNumber("nd.quality", kbps.toLong())
-        if (server != null) albums = albums.map { a -> a.copy(tracks = a.tracks.map { t -> t.copy(uri = stream(t.key.removePrefix("nd:"))) }) }
+    /** A new streaming quality (the setting, Data Saver, Wi-Fi or mobile data): songs get new addresses, no new read. */
+    fun requality() {
+        val k = quality
+        if (k == applied || server == null) return
+        applied = k
+        if (albums.isNotEmpty()) albums = albums.map { a -> a.copy(tracks = a.tracks.map { t -> t.copy(uri = stream(t.key.removePrefix("nd:"))) }) }
     }
 
     fun restore(scope: CoroutineScope) {
@@ -129,6 +130,7 @@ object Navidrome {
     /** Read every song, 500 at a time, and group them into albums. Album dates and genres come from the album list. */
     suspend fun refresh() {
         val base = server ?: return
+        if (Prefs.offline) return
         loading = true
         problem = null
         val result = withContext(Dispatchers.IO) {
@@ -190,7 +192,7 @@ object Navidrome {
         }
         loading = false
         result.onSuccess {
-            albums = it; starred = starredFound; playlists = playlistsFound
+            albums = it; starred = starredFound; playlists = playlistsFound; applied = quality
             lastRead = System.currentTimeMillis(); Store.setNumber("nd.read", lastRead)
             again = false; tries = 0; retry?.cancel()
             Now.sync(); Now.restore()
@@ -260,6 +262,7 @@ object Navidrome {
                 val songs = p.getJSONArray("songs")
                 NdPlaylist(p.getString("id"), p.optString("name"), p.optString("owner"), List(songs.length()) { songs.getString(it) }, p.optLong("changed"), p.optBoolean("mine"))
             }
+            applied = quality
             Now.sync(); Now.restore()
         }
     }

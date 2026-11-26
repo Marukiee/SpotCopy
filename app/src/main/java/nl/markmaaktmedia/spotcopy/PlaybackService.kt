@@ -31,6 +31,8 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        // The equalizer in Settings opens Android's own for this player's audio.
+        Companion.session = player.audioSessionId
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
@@ -85,6 +87,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        /** The player's audio session, for Android's equalizer. */
+        @Volatile var session = 0
         const val ORDER = "spotcopy.order"
         const val FRONT = "spotcopy.front"
         /** Marks a song added with Add to queue; those play before the rest of the list. */

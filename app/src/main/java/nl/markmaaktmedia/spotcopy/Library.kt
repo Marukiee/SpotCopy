@@ -24,7 +24,7 @@ object Lib {
     private val localByName: Map<String, Item> by derivedStateOf { local.flatMap(::items).associateBy { norm(it.track.title) + "|" + norm(it.track.artist) } }
 
     /** Everything, once: the phone's albums, and the server's albums that are not also on the phone. */
-    val albums: List<Album> by derivedStateOf { local + if (!Navidrome.library) emptyList() else Navidrome.albums.filter { norm(it.title) + "|" + norm(it.artist) !in localAlbumKeys } }
+    val albums: List<Album> by derivedStateOf { (if (Prefs.local) local else emptyList()) + if (!Navidrome.library || Prefs.offline) emptyList() else Navidrome.albums.filter { norm(it.title) + "|" + norm(it.artist) !in localAlbumKeys } }
     private val byKey: Map<String, Item> by derivedStateOf { (local + Navidrome.albums).flatMap(::items).associateBy { it.key } }
 
     /** The phone's copy of a song when there is one (a server song you also have here), else the song itself. */
@@ -151,7 +151,7 @@ object Lib {
     /** Start browsing: this phone, the server, what came in last, and your likes. */
     val startTiles: List<TilePick> by derivedStateOf { listOfNotNull(
         TilePick("On this phone", 0xFF1E7346, emptyList(), local).takeIf { local.isNotEmpty() },
-        TilePick("Navidrome", 0xFF2D46B9, emptyList(), Navidrome.albums).takeIf { Navidrome.library && Navidrome.albums.isNotEmpty() },
+        TilePick("Navidrome", 0xFF2D46B9, emptyList(), Navidrome.albums).takeIf { Navidrome.library && !Prefs.offline && Navidrome.albums.isNotEmpty() },
         TilePick("Recently added", 0xFF477D95, emptyList(), newest.take(12)).takeIf { albums.isNotEmpty() },
         TilePick("Liked Songs", 0xFF5038A0, emptyList()),
     ) }

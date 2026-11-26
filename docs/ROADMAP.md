@@ -19,6 +19,22 @@
 - [ ] Remote player: try with the Xperia (with Mark); keep the link with the screen off (foreground service); pick the session up again after the app was closed
 - [x] Settings, account, recents, listening stats
 
+## Settings as Spotify's (Mark, 2026-11-26)
+Spotify's settings, page by page, looked at on the Oppo. Same pages, rows, switches and radio lists, only what works here.
+- [x] Top tiles: Data Saver mode, Offline mode (only music on this phone), Private session (no recents or play counts for 6 hours)
+- [x] Account: your name, Navidrome login
+- [ ] Content and display: Font (done), Reduce animations (to do)
+- [x] Privacy and social: Private session
+- [ ] Playback (Equalizer and lyrics done; still to do): Autoplay (when the queue ends, carry on with a radio), Mono audio, Shuffle style (Fewer repeats, Standard), Volume normalisation (ReplayGain tags) with Volume level (Quiet, Normal, Loud), Equalizer (Android's), Lyrics under the cover, Look up lyrics online
+- [x] Apps and devices: Sonos speakers, Add a speaker, PixelPlayer remote player, Local audio files (show music on this phone)
+- [x] Data-saving and offline: Data Saver mode (Always on, Automatic, Always off), Offline mode, Storage breakdown (other apps, SpotCopy cache, free) with Clear cache
+- [x] Media quality: "This phone", Wi-Fi and cellular streaming quality (Automatic, Low 24, Normal 96, High 160, Very high 320 kbps, Original), with GB per hour as Spotify shows it
+- [x] About and support: Version, Third-party licences
+- [x] Search in settings (the magnifier at the top)
+- [ ] Later: Crossfade (needs two players), Navidrome downloads with Download quality
+
+Left out, as they would do nothing here: Parental controls, Notifications, videos and Canvas, podcasts, explicit content (no such tag), App language (English only), social and messages, DJ, Google Maps and Waze, Spotify Connect control, In the car, Gapless playback (always on in Media3).
+
 ## Later
 - [ ] Predictive back that follows the finger
 - [x] Queue screen, lyrics
