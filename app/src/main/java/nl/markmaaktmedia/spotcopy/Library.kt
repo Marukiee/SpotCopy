@@ -175,7 +175,7 @@ object Lib {
         is Ref.Mix -> {
             val m = mixes.firstOrNull { it.n == ref.n }
             if (m == null) gone(ref) else
-                Collection(ref, Kind.Playlist, "Mix ${m.n}", "Playlist • Made for $user", me, mixArt(m), albumsBy(m.artists.first()).first().tint, turns(m.artists))
+                Collection(ref, Kind.Playlist, "Daily Mix ${m.n}", "Playlist • Made for $user", me, mixArt(m), mixTint(m.n), turns(m.artists))
         }
         is Ref.AlbumOf -> {
             val a = album(ref.id)

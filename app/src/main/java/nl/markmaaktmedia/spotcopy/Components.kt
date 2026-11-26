@@ -97,23 +97,7 @@ fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier
             Icon(G.Note, size * 0.36f, C.sub)
         }
         Art.Liked -> LikedCover(size, radius, modifier)
-        is Art.Mix -> Box(modifier.size(size).clip(RoundedCornerShape(radius)).background(C.tile)) {
-            // The band and number come with the cover (fading in with it), not before it: while covers load, a mix is
-            // a grey tile like the others.
-            var loaded by remember(art.model) { androidx.compose.runtime.mutableStateOf(art.model == null) }
-            val band by animateFloatAsState(if (loaded) 1f else 0f, tween(180), label = "mix")
-            coil.compose.AsyncImage(
-                art.model, null, Modifier.size(size), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                onSuccess = { loaded = true }, onError = { loaded = true },
-            )
-            // Our own mix mark: a band in the cover's colour along the bottom with the number.
-            Box(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(size * 0.3f).graphicsLayer { alpha = band }.background(tintColor(art.tint, 0.5f, 0.55f)),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Txt("Mix ${art.n}", (size.value * 0.11f).coerceAtLeast(9f), Modifier.padding(start = size * 0.08f), weight = Black)
-            }
-        }
+        is Art.Mix -> MixCover(art, size, radius, modifier)
     }
 }
 

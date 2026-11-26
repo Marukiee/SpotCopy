@@ -52,6 +52,10 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun SearchScreen(list: LazyListState, open: (Ref) -> Unit, onFind: () -> Unit, onProfile: () -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // Make the search index already, so the first letter typed finds at once.
+    val artists = Lib.artists
+    val albums = Lib.albums
+    LaunchedEffect(artists, albums) { withContext(Dispatchers.Default) { Index.of(artists, albums) } }
     LazyColumn(state = list, contentPadding = PaddingValues(top = top + 4.dp, bottom = 190.dp)) {
         item {
             Row(Modifier.padding(horizontal = 16.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
