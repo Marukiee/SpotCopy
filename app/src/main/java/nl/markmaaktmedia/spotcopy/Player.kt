@@ -1,5 +1,7 @@
 package nl.markmaaktmedia.spotcopy
 
+import androidx.compose.foundation.gestures.draggable
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
@@ -135,12 +137,7 @@ fun PlayerScreen(
                 val above by androidx.compose.animation.core.animateDpAsState(if (withLine) 0.dp else 40.8.dp, tween(300), label = "above")
                 val lineSpace by androidx.compose.animation.core.animateDpAsState(if (withLine) 112.4.dp else 57.2.dp, tween(300), label = "line")
                 Spacer(Modifier.height(above))
-                Box(Modifier.fillMaxWidth().padding(horizontal = side)) {
-                    coil.compose.AsyncImage(
-                        album.cover, null,
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(C.tile), contentScale = ContentScale.Crop,
-                    )
-                }
+                CoverSwipe(side)
                 Box(Modifier.fillMaxWidth().height(lineSpace), contentAlignment = Alignment.Center) {
                     if (withLine) LyricTicker(line)
                 }
@@ -282,6 +279,59 @@ private fun LyricTicker(text: String?) {
     }
 }
 
+/**
+ * The cover, as Spotify's: swipe it sideways to skip. It follows the finger with the next and the previous cover beside
+ * it; let go past a quarter of the way (or flick) and it slides on and that song plays, else it springs back. Where
+ * there is no song on that side it only gives a little.
+ */
+@Composable
+private fun CoverSwipe(side: androidx.compose.ui.unit.Dp) {
+    val item = Now.item ?: return
+    val prev = Now.queue.getOrNull(Now.prevIndex)
+    val next = Now.upNext.firstOrNull()?.let { Now.queue.getOrNull(it) }
+    val hasPrev by androidx.compose.runtime.rememberUpdatedState(prev != null)
+    val hasNext by androidx.compose.runtime.rememberUpdatedState(next != null)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var dx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var w by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    val gap = with(LocalDensity.current) { (side * 2 - 8.dp).coerceAtLeast(16.dp).toPx() }
+    // A new song (by a swipe or otherwise): the cover in the middle is the new one.
+    LaunchedEffect(item.key) { job?.cancel(); dx = 0f }
+    fun settle(v: Float) {
+        val step = w + gap
+        job?.cancel()
+        job = scope.launch {
+            when {
+                (dx < -w * 0.25f || v < -1200f) && hasNext -> { androidx.compose.animation.core.animate(dx, -step, animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { a, _ -> dx = a }; Now.next() }
+                (dx > w * 0.25f || v > 1200f) && hasPrev -> { androidx.compose.animation.core.animate(dx, step, animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { a, _ -> dx = a }; Now.previousTrack() }
+                else -> androidx.compose.animation.core.animate(dx, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) { a, _ -> dx = a }
+            }
+        }
+    }
+    val drag = androidx.compose.foundation.gestures.rememberDraggableState { d ->
+        job?.cancel()
+        val toward = dx + d
+        dx += if ((toward < 0 && hasNext) || (toward > 0 && hasPrev)) d else d * 0.3f
+    }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = side).aspectRatio(1f).onSizeChanged { w = it.width }
+            .draggable(drag, androidx.compose.foundation.gestures.Orientation.Horizontal, onDragStopped = { v -> settle(v) }),
+    ) {
+        @Composable fun cover(i: Item?, shift: Float) {
+            if (i == null) return
+            coil.compose.AsyncImage(
+                i.album.cover, null,
+                Modifier.fillMaxSize().graphicsLayer { translationX = shift }.clip(RoundedCornerShape(8.dp)).background(C.tile), contentScale = ContentScale.Crop,
+            )
+        }
+        val step = w + gap
+        if (dx > 0f) cover(prev, dx - step)
+        if (dx < 0f) cover(next, dx + step)
+        cover(item, dx)
+    }
+}
+
 /** Shuffle and repeat: green with a dot under it when on. */
 @Composable
 private fun Toggle(icon: G, height: Float, on: Boolean, one: Boolean = false, label: String, onClick: () -> Unit) {
@@ -311,11 +361,5 @@ private fun Seek() {
                 ) { change, _ -> Now.position = (change.position.x / size.width).coerceIn(0f, 1f) }
             },
         contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)))
-        Box(Modifier.fillMaxWidth(Now.position.coerceIn(0.005f, 1f)).height(3.dp).clip(CircleShape).background(Color.White))
-        Box(Modifier.fillMaxWidth(Now.position.coerceIn(0.005f, 1f)), contentAlignment = Alignment.CenterEnd) {
-            Box(Modifier.offset(x = 4.dp).size(8.dp).clip(CircleShape).background(Color.White))
-        }
-    }
+    ) { SeekLine(Now.position) }
 }

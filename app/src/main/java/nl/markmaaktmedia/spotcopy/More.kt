@@ -130,13 +130,7 @@ fun LyricsScreen(onClose: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(24.dp)
                     .pointerInput(Unit) { detectTapGestures { Now.seek((it.x / size.width).coerceIn(0f, 1f)) } },
                 contentAlignment = Alignment.CenterStart,
-            ) {
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)))
-                Box(Modifier.fillMaxWidth(Now.position.coerceIn(0.005f, 1f)).height(3.dp).clip(CircleShape).background(Color.White))
-                Box(Modifier.fillMaxWidth(Now.position.coerceIn(0.005f, 1f)), contentAlignment = Alignment.CenterEnd) {
-                    Box(Modifier.offset(x = 4.dp).size(8.dp).clip(CircleShape).background(Color.White))
-                }
-            }
+            ) { SeekLine(Now.position) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.8.dp)) {
                 Txt(duration((Now.millis / 1000).toInt()), 12f, Modifier.weight(1f), color = shade(back, 0.77f))
                 Txt(duration(item.track.seconds.coerceAtLeast(0)), 12f, color = shade(back, 0.77f))
@@ -287,7 +281,7 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, hint
         if (value.isEmpty() && hint.isNotEmpty()) Txt(hint, 15f, color = C.dim)
         BasicTextField(
             value, onChange, modifier.fillMaxWidth(), singleLine = true,
-            textStyle = TextStyle(color = C.text, fontSize = 16.sp, fontFamily = Sans, fontWeight = FontWeight.Medium),
+            textStyle = TextStyle(color = C.text, fontSize = 16.sp, fontFamily = Sans, fontWeight = FontWeight.Medium, textGeometricTransform = narrow),
             cursorBrush = SolidColor(C.green),
             keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = ImeAction.Next, autoCorrectEnabled = false),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
@@ -416,7 +410,7 @@ private fun NameField(title: String, hint: String, action: String, start: String
             if (text.text.isEmpty()) Txt(hint, 28f, color = C.dim, weight = Bold)
             BasicTextField(
                 text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                textStyle = TextStyle(color = C.text, fontSize = 28.sp, fontFamily = Sans, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                textStyle = TextStyle(color = C.text, fontSize = 28.sp, fontFamily = Sans, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, textGeometricTransform = narrow),
                 cursorBrush = SolidColor(C.green),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             )

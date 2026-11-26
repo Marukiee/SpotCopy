@@ -28,6 +28,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
@@ -354,7 +356,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         // Spotify's lyrics page is there in one frame, no slide.
         if (lyrics && Now.item != null) LyricsScreen(onClose = { lyrics = false })
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
+            // Lighter as a sheet is dragged down, as Spotify's.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
         }
         // The profile panel slides in from the left over a dark scrim, and back out.
         AnimatedVisibility(drawer, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
@@ -364,21 +367,65 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             ProfilePanel { d -> drawer = false; push(d) }
         }
         Toaster(Modifier.align(Alignment.BottomCenter))
-        Slide(menu != null) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
-        Slide(ask != null) { lastAsk?.let { k -> AskSheet(k, open = open) } }
+        Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
+        Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }
     }
     }
 }
 
-/** A sheet that slides up from the bottom and back down. */
+/** How far the open sheet is dragged down (0 to 1), so the dark behind it lightens along. */
+object SheetDrag { var shown by mutableFloatStateOf(0f) }
+
+/**
+ * A sheet that slides up from the bottom and back down, and follows the finger like Spotify's: drag it (or scroll its
+ * list past the top) and it goes down with you, the dark behind it lightening; let go past a third of its height, or
+ * flick, and it closes, else it springs back.
+ */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.Slide(visible: Boolean, content: @Composable () -> Unit) {
+private fun androidx.compose.foundation.layout.BoxScope.Slide(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var y by remember { mutableFloatStateOf(0f) }
+    var tall by remember { mutableFloatStateOf(1f) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismiss)
+    LaunchedEffect(visible) { if (visible) { job?.cancel(); y = 0f; SheetDrag.shown = 0f } }
+    fun move(to: Float) { y = to.coerceAtLeast(0f); SheetDrag.shown = (y / tall).coerceIn(0f, 1f) }
+    fun settle(v: Float) {
+        job?.cancel()
+        if (y > tall / 3 || v > 1500f) { dismiss.value() }
+        else job = scope.launch { androidx.compose.animation.core.animate(y, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 600f)) { v2, _ -> move(v2) } }
+    }
+    val nested = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y >= 0f || y <= 0f) return androidx.compose.ui.geometry.Offset.Zero
+                val used = maxOf(available.y, -y); move(y + used)
+                return androidx.compose.ui.geometry.Offset(0f, used)
+            }
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput || available.y <= 0f) return androidx.compose.ui.geometry.Offset.Zero
+                job?.cancel(); move(y + available.y)
+                return androidx.compose.ui.geometry.Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (y <= 0f) return androidx.compose.ui.unit.Velocity.Zero
+                settle(available.y); return available
+            }
+        }
+    }
+    val drag = androidx.compose.foundation.gestures.rememberDraggableState { d -> job?.cancel(); move(y + d) }
     AnimatedVisibility(
         visible,
         modifier = Modifier.align(Alignment.BottomCenter),
         enter = slideInVertically(Motion.enter) { it },
         exit = slideOutVertically(Motion.exit) { it },
-    ) { content() }
+    ) {
+        Box(
+            Modifier.onSizeChanged { tall = it.height.toFloat().coerceAtLeast(1f) }.graphicsLayer { translationY = y }
+                .nestedScroll(nested)
+                .draggable(drag, androidx.compose.foundation.gestures.Orientation.Vertical, onDragStopped = { v -> settle(v) }),
+        ) { content() }
+    }
 }
 
 /** The confirming line above the mini player; it goes by itself after a moment. */

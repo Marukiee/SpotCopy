@@ -155,7 +155,7 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
                     query, onQuery,
                     Modifier.fillMaxWidth().focusRequester(focus),
                     singleLine = true,
-                    textStyle = TextStyle(color = C.text, fontSize = 16.sp, fontFamily = Sans),
+                    textStyle = TextStyle(color = C.text, fontSize = 16.sp, fontFamily = Sans, textGeometricTransform = narrow),
                     cursorBrush = SolidColor(C.green),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 )

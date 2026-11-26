@@ -38,6 +38,8 @@ object Now {
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     /** The queue positions that play after this one, in the order they will play (shuffle included). */
     var upNext by mutableStateOf<List<Int>>(emptyList())
+    /** The queue position that plays before this one (shuffle counted), or -1. */
+    var prevIndex by mutableIntStateOf(-1)
     var from by mutableStateOf<Ref?>(null)
     /** True while a finger drags the position line, so the player's own position does not pull it back. */
     var dragging = false
@@ -93,6 +95,7 @@ object Now {
         shuffle = c.shuffleModeEnabled
         repeat = c.repeatMode
         upNext = order(c)
+        prevIndex = c.previousMediaItemIndex
         autoplay(c)
         measureAhead()
         tick()
@@ -184,6 +187,8 @@ object Now {
         if (Remote.active != null) { if (Remote.positionMs > 3000) Remote.seek(0) else controller?.seekToPreviousMediaItem(); return }
         controller?.seekToPrevious()
     }
+    /** The song before, always (a swipe on the cover), not the start of this one. */
+    fun previousTrack() { controller?.seekToPreviousMediaItem() }
     fun seek(share: Float) {
         if (Remote.active != null) { item?.let { Remote.seek((share * (Remote.durationMs.takeIf { d -> d > 0 } ?: it.track.seconds * 1000L)).toLong()) }; return }
         if (Sonos.active != null) { item?.let { Sonos.seek((share * (Sonos.durationMs.takeIf { d -> d > 0 } ?: it.track.seconds * 1000L)).toLong()) }; return }

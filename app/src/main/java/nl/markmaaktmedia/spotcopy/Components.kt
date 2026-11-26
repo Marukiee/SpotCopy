@@ -287,6 +287,22 @@ fun Sheet(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
     }
 }
 
+/**
+ * Spotify's position line (measured on the Oppo): a 3 dp track in white at 30 %, the played part white, and an 8 dp
+ * knob whose middle sits on the position, so at 0:00 it is a whole ball half over the start of the line.
+ */
+@Composable
+fun SeekLine(position: Float, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier.fillMaxWidth().height(24.dp)) {
+        val h = 3.dp.toPx(); val r = 4.dp.toPx(); val y = size.height / 2
+        val x = size.width * position.coerceIn(0f, 1f)
+        val round = androidx.compose.ui.geometry.CornerRadius(h / 2)
+        drawRoundRect(Color.White.copy(alpha = 0.3f), androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(size.width, h), round)
+        if (x > 0f) drawRoundRect(Color.White, androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(x, h), round)
+        drawCircle(Color.White, r, androidx.compose.ui.geometry.Offset(x, y))
+    }
+}
+
 /** An outlined pill, as Spotify's Follow button. */
 @Composable
 fun OutlinePill(label: String, tall: Boolean = false, onClick: () -> Unit) {
