@@ -53,18 +53,29 @@ object Navidrome {
     var lastRead by mutableStateOf(0L)
         private set
     private val main = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+    /** Where the last library read is kept, so your server music and stars are there at once and when it can't be reached. */
+    private var saved: java.io.File? = null
+    /** A network came while a read was still trying: read again straight away if that one fails. */
+    private var again = false
+    private var retry: kotlinx.coroutines.Job? = null
+    private var tries = 0
 
     fun init(context: android.content.Context) {
         library = Store.flag("nd.library", true)
         likes = Store.flag("nd.likes", true)
         quality = Store.number("nd.quality", 0).toInt()
         lastRead = Store.number("nd.read", 0)
-        // When the server couldn't be reached, try again as soon as there is a network.
+        saved = java.io.File(context.filesDir, "navidrome.json")
+        // When the server couldn't be reached, try again as soon as there is a network (wifi after 5G, the VPN coming up);
+        // one that comes while a read is still trying makes it try once more if that read fails.
         context.getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) {
-                main.launch { if (connected && problem != null && !loading) refresh() }
-            }
+            override fun onAvailable(network: android.net.Network) { main.launch { if (loading) again = true else wake() } }
         })
+    }
+
+    /** Try again when the server couldn't be reached: on a new network and when the app comes to the front. */
+    fun wake() {
+        if (connected && problem != null && !loading) main.launch { refresh() }
     }
 
     fun showInLibrary(on: Boolean) { library = on; Store.setFlag("nd.library", on) }
@@ -81,7 +92,7 @@ object Navidrome {
         if (connected) return
         val (url, u, ts) = Store.navidrome() ?: return
         server = url; user = u; token = ts.first; salt = ts.second
-        scope.launch { refresh() }
+        scope.launch { load(); refresh() }
     }
 
     /** Log in; gives back what went wrong in words, or null when it worked. */
@@ -106,6 +117,8 @@ object Navidrome {
 
     fun logout() {
         Store.forgetNavidrome()
+        retry?.cancel()
+        saved?.delete()
         server = null; user = ""; token = ""; salt = ""
         albums = emptyList()
         starred = emptyMap()
@@ -175,12 +188,80 @@ object Navidrome {
                 }
             }
         }
+        loading = false
         result.onSuccess {
             albums = it; starred = starredFound; playlists = playlistsFound
             lastRead = System.currentTimeMillis(); Store.setNumber("nd.read", lastRead)
+            again = false; tries = 0; retry?.cancel()
             Now.sync(); Now.restore()
-        }.onFailure { problem = "Can't reach your Navidrome server right now." }
-        loading = false
+            save()
+        }.onFailure {
+            problem = "Can't reach your Navidrome server right now."
+            // Keep trying while the app runs: at once when a network came meanwhile, else after 15 s, 30 s, 1 and 2 min,
+            // then every 5 min. Reads only.
+            val wait = if (again) 1_000L else listOf(15_000L, 30_000L, 60_000L, 120_000L).getOrElse(tries) { 300_000L }
+            again = false; tries++
+            retry?.cancel()
+            retry = main.launch { kotlinx.coroutines.delay(wait); wake() }
+        }
+    }
+
+    /** The library as last read, kept on the phone without the login: covers and streams get their address on loading. */
+    private fun save() {
+        val file = saved ?: return
+        val albums = albums; val starred = starred; val playlists = playlists; val who = server + "|" + user
+        main.launch(Dispatchers.IO) {
+            runCatching {
+                val json = JSONObject().put("who", who)
+                    .put("albums", org.json.JSONArray(albums.map { a ->
+                        JSONObject().put("id", a.id).put("title", a.title).put("artist", a.artist).put("year", a.year)
+                            .put("cover", (a.cover as? String)?.toHttpUrlOrNull()?.queryParameter("id").orEmpty()).put("genre", a.genre).put("added", a.added)
+                            .put("tracks", org.json.JSONArray(a.tracks.map { t ->
+                                JSONObject().put("key", t.key).put("title", t.title).put("seconds", t.seconds).put("artist", t.artist).put("number", t.number).put("plays", t.plays)
+                            }))
+                    }))
+                    .put("starred", JSONObject(starred as Map<*, *>))
+                    .put("playlists", org.json.JSONArray(playlists.map { p ->
+                        JSONObject().put("id", p.id).put("name", p.name).put("owner", p.owner).put("songs", org.json.JSONArray(p.songs)).put("changed", p.changed).put("mine", p.mine)
+                    }))
+                val temp = java.io.File(file.path + ".new")
+                temp.writeText(json.toString())
+                temp.renameTo(file)
+            }
+        }
+    }
+
+    /** Puts back the library from the last read, so it is there before (or without) the server answering. */
+    private suspend fun load() {
+        val file = saved ?: return
+        val who = server + "|" + user
+        val json = withContext(Dispatchers.IO) { runCatching { JSONObject(file.readText()) }.getOrNull() } ?: return
+        if (json.optString("who") != who || albums.isNotEmpty()) return
+        runCatching {
+            val list = json.getJSONArray("albums")
+            albums = List(list.length()) { i ->
+                val a = list.getJSONObject(i)
+                val tracks = a.getJSONArray("tracks")
+                Album(
+                    id = a.getString("id"), title = a.optString("title"), artist = a.optString("artist"), year = a.optString("year"),
+                    cover = a.optString("cover").ifBlank { null }?.let { cover(it) },
+                    tracks = List(tracks.length()) { j ->
+                        val t = tracks.getJSONObject(j)
+                        Track(t.getString("key"), t.optString("title"), t.optInt("seconds"), t.optString("artist"), t.optInt("number"), stream(t.getString("key").removePrefix("nd:")), t.optInt("plays"))
+                    },
+                    local = false, genre = a.optString("genre"), added = a.optLong("added"),
+                )
+            }
+            val stars = json.getJSONObject("starred")
+            starred = stars.keys().asSequence().associateWith { stars.getLong(it) }
+            val lists = json.getJSONArray("playlists")
+            playlists = List(lists.length()) { i ->
+                val p = lists.getJSONObject(i)
+                val songs = p.getJSONArray("songs")
+                NdPlaylist(p.getString("id"), p.optString("name"), p.optString("owner"), List(songs.length()) { songs.getString(it) }, p.optLong("changed"), p.optBoolean("mine"))
+            }
+            Now.sync(); Now.restore()
+        }
     }
 
     // Changes you make, sent to the server. Each one says in words what went wrong, or gives back null.

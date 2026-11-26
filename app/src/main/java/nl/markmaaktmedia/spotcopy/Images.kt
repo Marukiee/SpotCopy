@@ -22,9 +22,25 @@ object Tints {
     private var loader: ImageLoader? = null
     private var context: Context? = null
 
+    private var file: java.io.File? = null
+    private var saving: kotlinx.coroutines.Job? = null
+
     fun init(context: Context, loader: ImageLoader) {
         this.context = context.applicationContext
         this.loader = loader
+        // The colours worked out before, so covers, mixes and the player have theirs at once instead of grey first.
+        file = java.io.File(context.filesDir, "tints.json")
+        runCatching { org.json.JSONObject(file!!.readText()).let { o -> o.keys().forEach { known[it] = o.getLong(it) } } }
+    }
+
+    /** Write the colours down a moment after the last new one, all at once. */
+    private fun save() {
+        saving?.cancel()
+        saving = scope.launch {
+            kotlinx.coroutines.delay(2000)
+            val all = HashMap(known)
+            withContext(Dispatchers.IO) { runCatching { file?.writeText(org.json.JSONObject(all as Map<*, *>).toString()) } }
+        }
     }
 
     /** Load a cover at player size ahead of time, so the player opens with it instead of a grey square. */
@@ -41,6 +57,7 @@ object Tints {
             val result = loader.execute(ImageRequest.Builder(ctx).data(album.cover).size(48).allowHardware(false).build())
             val bitmap = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap ?: return@launch
             known[album.id] = withContext(Dispatchers.Default) { pick(bitmap) }
+            save()
         }
         return GREY
     }
