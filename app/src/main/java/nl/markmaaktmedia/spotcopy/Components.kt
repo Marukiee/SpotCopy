@@ -297,7 +297,14 @@ fun OutlinePill(label: String, tall: Boolean = false, onClick: () -> Unit) {
 /** The equaliser beside what plays: it moves while the music plays and stands still when paused. */
 @Composable
 fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier) {
-    if (!Now.playing) { Icon(G.Bars, size, color, modifier); return }
+    // Spotify's: three bars 0.19 of the box wide at 0.06, 0.41 and 0.75; paused they sink to three small squares.
+    if (!Now.playing) {
+        androidx.compose.foundation.Canvas(modifier.size(size)) {
+            val w = this.size.width
+            for (x in listOf(0.06f, 0.41f, 0.75f)) drawRect(color, androidx.compose.ui.geometry.Offset(x * w, w * 0.81f), androidx.compose.ui.geometry.Size(0.19f * w, 0.19f * w))
+        }
+        return
+    }
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "bars")
     val phase by t.animateFloat(
         0f, (2 * Math.PI).toFloat(),
@@ -307,10 +314,9 @@ fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier)
     androidx.compose.foundation.Canvas(modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        for (i in 0..3) {
-            val f = 0.25f + 0.75f * kotlin.math.abs(kotlin.math.sin(phase * (1f + i * 0.35f) + i * 1.3f))
-            val x = (0.04f + i * 0.25f) * w
-            drawRect(color, androidx.compose.ui.geometry.Offset(x, (1f - f) * h), androidx.compose.ui.geometry.Size(0.17f * w, f * h))
+        listOf(0.06f, 0.41f, 0.75f).forEachIndexed { i, x ->
+            val f = 0.19f + 0.81f * kotlin.math.abs(kotlin.math.sin(phase * (1f + i * 0.35f) + i * 1.3f))
+            drawRect(color, androidx.compose.ui.geometry.Offset(x * w, (1f - f) * h), androidx.compose.ui.geometry.Size(0.19f * w, f * h))
         }
     }
 }

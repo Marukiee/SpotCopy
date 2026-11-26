@@ -326,9 +326,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                 pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = open,
             )
         }
-        AnimatedVisibility(queue && Now.item != null, enter = slideInVertically(Motion.enter) { it }, exit = slideOutVertically(Motion.exit) { it }) {
-            QueueScreen(onClose = { queue = false })
-        }
+        QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
         AnimatedVisibility(lyrics && Now.item != null, enter = slideInVertically(Motion.enter) { it } + fadeIn(Motion.fadeIn), exit = slideOutVertically(Motion.exit) { it } + fadeOut(Motion.fadeOut)) {
             LyricsScreen(onClose = { lyrics = false })
         }

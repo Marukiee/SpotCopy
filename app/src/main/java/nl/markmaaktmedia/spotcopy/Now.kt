@@ -1,5 +1,7 @@
 package nl.markmaaktmedia.spotcopy
 
+import androidx.media3.session.SessionCommand
+import android.os.Bundle
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
@@ -184,7 +186,46 @@ object Now {
 
     /** Right after the song that plays, as "Play next"; "Add to queue" goes after what was queued before. */
     fun playNext(items: List<Item>) { controller?.let { c -> if (c.mediaItemCount == 0) return play(listCollection(items), 0); c.addMediaItems(c.currentMediaItemIndex + 1, items.map(::media)) } }
-    fun addToQueue(items: List<Item>) { controller?.let { c -> if (c.mediaItemCount == 0) return play(listCollection(items), 0); c.addMediaItems(items.map(::media)) } }
+    /**
+     * Add to queue as Spotify does it: the songs play right after this one, after what was queued before them, and
+     * before the rest of the list. With shuffle on the player is told to keep them there.
+     */
+    fun addToQueue(items: List<Item>) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return play(listCollection(items), 0)
+        var at = c.currentMediaItemIndex + 1
+        while (at < c.mediaItemCount && c.getMediaItemAt(at).mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true) at++
+        c.addMediaItems(at, items.map { media(it, queued = true) })
+        if (c.shuffleModeEnabled) c.sendCustomCommand(SessionCommand(PlaybackService.FRONT, Bundle.EMPTY), Bundle().apply { putInt("start", at); putInt("count", items.size) })
+    }
+
+    /**
+     * Puts the songs after this one in a new order ([next] holds queue positions, in the order they should play).
+     * Without shuffle the songs move; with shuffle the player gets a new shuffled order.
+     */
+    fun reorder(next: List<Int>) {
+        val c = controller ?: return
+        if (next == upNext) return
+        if (!c.shuffleModeEnabled) {
+            val cur = c.currentMediaItemIndex
+            val now = upNext.toMutableList()
+            for (k in next.indices) {
+                val j = now.indexOf(next[k])
+                if (j < 0 || j == k) continue
+                c.moveMediaItem(cur + 1 + j, cur + 1 + k)
+                now.add(k, now.removeAt(j))
+            }
+        } else {
+            val t = c.currentTimeline
+            val all = mutableListOf<Int>()
+            var i = t.getFirstWindowIndex(true)
+            while (i != C.INDEX_UNSET) { all += i; i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true) }
+            val at = all.indexOf(c.currentMediaItemIndex) + 1
+            if (at <= 0 || at + next.size > all.size) return
+            for (k in next.indices) all[at + k] = next[k]
+            c.sendCustomCommand(SessionCommand(PlaybackService.ORDER, Bundle.EMPTY), Bundle().apply { putIntArray("order", all.toIntArray()) })
+        }
+    }
     fun remove(i: Int) { controller?.removeMediaItem(i) }
     fun move(from: Int, to: Int) { controller?.moveMediaItem(from, to) }
 
@@ -193,7 +234,7 @@ object Now {
     fun liked(i: Item) = Lib.isLiked(i)
     fun toggleLike(i: Item) = Lists.like(i, !liked(i))
 
-    private fun media(i: Item): MediaItem {
+    private fun media(i: Item, queued: Boolean = false): MediaItem {
         val art: Uri? = when (val c = i.album.cover) { is Uri -> c; is String -> c.toUri(); else -> null }
         return MediaItem.Builder()
             .setMediaId(i.key)
@@ -201,7 +242,8 @@ object Now {
             .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(i.track.uri.toUri()).build())
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(i.track.title).setArtist(i.track.artistLine()).setAlbumTitle(i.album.title)
-                    .setAlbumArtist(i.album.artist).setArtworkUri(art).setTrackNumber(i.track.number).setIsPlayable(true).build(),
+                    .setAlbumArtist(i.album.artist).setArtworkUri(art).setTrackNumber(i.track.number).setIsPlayable(true)
+                    .apply { if (queued) setExtras(Bundle().apply { putBoolean(PlaybackService.QUEUED, true) }) }.build(),
             )
             .build()
     }

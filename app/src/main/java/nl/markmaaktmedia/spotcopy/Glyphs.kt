@@ -28,7 +28,7 @@ enum class G(val aspect: Float = 1f) {
     Home, HomeOn, Search, SearchOn, Library, LibraryOn, Create,
     Shuffle(160f / 146f), Loop(160f / 148f), Prev, Next, Queue, Connect(160f / 150f),
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
-    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle,
+    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle, Timer, Checkbox, CheckSmall, CloseSmall, Trash,
 }
 
 /**
@@ -47,6 +47,8 @@ private val traced = mapOf(
     G.Library to R.drawable.ic_sp_library, G.LibraryOn to R.drawable.ic_sp_library_on, G.SearchField to R.drawable.ic_sp_search_field, G.Expand to R.drawable.ic_sp_expand,
     G.Radio to R.drawable.ic_sp_radio, G.Close to R.drawable.ic_sp_close, G.AddQueue to R.drawable.ic_sp_add_queue,
     G.Disc to R.drawable.ic_sp_album, G.Person to R.drawable.ic_sp_artist, G.Moon to R.drawable.ic_sp_sleep,
+    G.Handle to R.drawable.ic_sp_queue_handle, G.Timer to R.drawable.ic_sp_timer, G.Checkbox to R.drawable.ic_sp_checkbox,
+    G.CheckSmall to R.drawable.ic_sp_check_small, G.CloseSmall to R.drawable.ic_sp_close_small,
 )
 
 /** One icon at a height; the width follows the icon's own proportions. */
@@ -230,9 +232,14 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawLine(back, n(0.5f, 0.26f), n(0.5f, 0.7f), lw, StrokeCap.Round)
             stroke(Path().apply { moveTo(0.32f * w, 0.53f * h); lineTo(0.5f * w, 0.71f * h); lineTo(0.68f * w, 0.53f * h) }, back, lw)
         }
-        G.Handle -> {
+        G.Handle, G.Timer, G.Checkbox, G.CheckSmall, G.CloseSmall -> Unit // traced
+        G.Trash -> {
             val lw = line(0.085f)
-            for (f in listOf(0.3f, 0.5f, 0.7f)) drawLine(c, n(0.1f, f), n(0.9f, f), lw, StrokeCap.Round)
+            drawLine(c, n(0.12f, 0.2f), n(0.88f, 0.2f), lw, StrokeCap.Round)
+            stroke(Path().apply { moveTo(0.38f * w, 0.2f * h); lineTo(0.4f * w, 0.08f * h); lineTo(0.6f * w, 0.08f * h); lineTo(0.62f * w, 0.2f * h) }, c, lw)
+            stroke(Path().apply { moveTo(0.22f * w, 0.2f * h); lineTo(0.27f * w, 0.92f * h); lineTo(0.73f * w, 0.92f * h); lineTo(0.78f * w, 0.2f * h) }, c, lw)
+            drawLine(c, n(0.43f, 0.36f), n(0.44f, 0.76f), lw, StrokeCap.Round)
+            drawLine(c, n(0.57f, 0.36f), n(0.56f, 0.76f), lw, StrokeCap.Round)
         }
         G.Tick -> stroke(Path().apply { moveTo(0.06f * w, 0.52f * h); lineTo(0.36f * w, 0.86f * h); lineTo(0.94f * w, 0.12f * h) }, c, h * 0.13f)
         G.AddQueue -> {

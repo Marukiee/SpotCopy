@@ -240,6 +240,8 @@ private fun ArtistHeader(c: Collection, top: Dp, gone: () -> Float) {
 @Composable
 private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null) {
     val current = Now.from == c.ref && Now.item?.key == item.key
+    // Swipe right to add the song to the queue, as in Spotify.
+    Swipe(toRight = true, color = C.green, icon = G.AddQueue, iconColor = Color.Black, back = C.bg, onSwipe = { Now.addToQueue(listOf(item)); Toast.show("Added to queue") }) {
     Row(
         Modifier.fillMaxWidth().height(64.dp).hold(0.98f, onLong = { Menus.open = Menu(item = item, from = c.ref) }) { Now.play(c, i) }.padding(start = 16.dp, end = 9.4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -263,6 +265,7 @@ private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null) {
         Box(Modifier.size(48.dp).label("More for ${item.track.title}").press(0.9f) { Menus.open = Menu(item = item, from = c.ref) }, contentAlignment = Alignment.Center) {
             Icon(G.MoreVert, 17.5.dp, C.sub)
         }
+    }
     }
 }
 
