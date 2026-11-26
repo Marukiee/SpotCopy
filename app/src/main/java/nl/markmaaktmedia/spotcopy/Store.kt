@@ -22,20 +22,29 @@ object Store {
 
     /** Liked songs by key, newest first. */
     val likes = mutableStateListOf<String>()
+    /** Songs starred on Navidrome that you took out of Liked Songs here (the server is never changed). */
+    val unliked = mutableStateListOf<String>()
     val playlists = mutableStateListOf<Mine>()
     /** What was opened or played last, newest first. */
     val recents = mutableStateListOf<Ref>()
+    /** What you opened from a search, newest first ("song:…", "album:…", "artist:…"). */
+    val searches = mutableStateListOf<String>()
     val plays = mutableStateMapOf<String, Int>()
     /** Plays per song key, counted here when a song starts. */
     val songPlays = mutableStateMapOf<String, Int>()
     var name by mutableStateOf("")
+    /** How Your Library is sorted: 0 recents, 1 recently added, 2 alphabetical, 3 creator. */
+    var sort by mutableStateOf(0)
     var lastFrom by mutableStateOf<Ref?>(null)
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("spotcopy", Context.MODE_PRIVATE)
         likes.addAll(strings("likes"))
+        unliked.addAll(strings("unliked"))
+        searches.addAll(strings("searches"))
         recents.addAll(strings("recents").mapNotNull(Ref::parse))
         name = prefs.getString("name", "") ?: ""
+        sort = prefs.getInt("sort", 0)
         lastFrom = prefs.getString("lastFrom", null)?.let(Ref::parse)
         JSONObject(prefs.getString("plays", "{}") ?: "{}").let { o -> o.keys().forEach { plays[it] = o.getInt(it) } }
         JSONObject(prefs.getString("songPlays", "{}") ?: "{}").let { o -> o.keys().forEach { songPlays[it] = o.getInt(it) } }
@@ -54,9 +63,12 @@ object Store {
     private fun put(key: String, list: List<String>) = prefs.edit().putString(key, JSONArray(list).toString()).apply()
 
     fun liked(key: String) = key in likes
-    fun toggleLike(key: String) {
-        if (key in likes) likes.remove(key) else likes.add(0, key)
-        put("likes", likes)
+
+    /** Like or unlike: liking adds it here; unliking a song that is starred on the server hides it here only. */
+    fun setLiked(key: String, on: Boolean, starredElsewhere: Boolean) {
+        if (on) { likes.remove(key); likes.add(0, key); unliked.remove(key) }
+        else { likes.remove(key); if (starredElsewhere && key !in unliked) unliked.add(key) }
+        put("likes", likes); put("unliked", unliked)
     }
 
     fun opened(ref: Ref) {
@@ -77,6 +89,12 @@ object Store {
         plays[artist] = (plays[artist] ?: 0) + 1
         prefs.edit().putString("songPlays", JSONObject(songPlays.toMap()).toString()).putString("plays", JSONObject(plays.toMap()).toString()).apply()
     }
+
+    fun searched(code: String) { searches.remove(code); searches.add(0, code); while (searches.size > 30) searches.removeAt(searches.lastIndex); put("searches", searches) }
+    fun forgetSearch(code: String) { searches.remove(code); put("searches", searches) }
+    fun clearSearches() { searches.clear(); put("searches", searches) }
+
+    fun sortBy(value: Int) { sort = value; prefs.edit().putInt("sort", value).apply() }
 
     fun rename(value: String) {
         name = value.trim()

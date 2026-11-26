@@ -1,0 +1,73 @@
+package nl.markmaaktmedia.spotcopy
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Playlists and likes, in one place: on Navidrome when you are connected (as PixelPlayer keeps them), else on the
+ * phone. Server playlists have ids starting with "nd:". A song from the phone goes to the server as its server copy.
+ */
+object Lists {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private fun server(id: String) = id.startsWith("nd:")
+
+    /** The playlists you can add songs to: yours on the server, then the ones on the phone. */
+    fun yours(): List<Pair<String, String>> =
+        Navidrome.playlists.filter { it.mine }.map { ("nd:" + it.id) to it.name } + Store.playlists.map { it.id to it.name }
+
+    fun size(id: String) = Navidrome.playlists.firstOrNull { "nd:" + it.id == id }?.songs?.size ?: Store.playlists.firstOrNull { it.id == id }?.songs?.size ?: 0
+
+    fun canChange(id: String) = !server(id) && Store.playlists.any { it.id == id } || Navidrome.playlists.any { "nd:" + it.id == id && it.mine }
+
+    private fun serverKeys(items: List<Item>) = items.mapNotNull { Lib.onServer(it)?.key }
+
+    private fun report(problem: String?, done: String) = Toast.show(problem ?: done)
+
+    /** A new playlist: on the server when connected, else here. Gives the new playlist's id to [then]. */
+    fun create(name: String, items: List<Item>, then: (String) -> Unit) {
+        val clean = name.trim().ifEmpty { "My playlist #${yours().size + 1}" }
+        if (!Navidrome.connected) { then(Store.newPlaylist(clean, items.map { it.key }).id); return }
+        scope.launch {
+            val problem = Navidrome.createPlaylist(clean, serverKeys(items))
+            if (problem != null) Toast.show(problem)
+            else Navidrome.playlists.filter { it.mine && it.name == clean }.maxByOrNull { it.changed }?.let { then("nd:" + it.id) }
+        }
+    }
+
+    fun add(id: String, items: List<Item>) {
+        val name = yours().firstOrNull { it.first == id }?.second ?: "playlist"
+        if (!server(id)) { Store.addToPlaylist(id, items.map { it.key }); Toast.show("Added to $name"); return }
+        scope.launch { report(Navidrome.addToPlaylist(id.removePrefix("nd:"), serverKeys(items)), "Added to $name") }
+    }
+
+    fun remove(id: String, item: Item) {
+        if (!server(id)) { Store.removeFromPlaylist(id, item.key); return }
+        val key = Lib.onServer(item)?.key ?: return
+        scope.launch { report(Navidrome.removeFromPlaylist(id.removePrefix("nd:"), key), "Removed from this playlist") }
+    }
+
+    fun rename(id: String, name: String) {
+        if (!server(id)) { Store.renamePlaylist(id, name); return }
+        scope.launch { Navidrome.renamePlaylist(id.removePrefix("nd:"), name.trim())?.let(Toast::show) }
+    }
+
+    fun delete(id: String) {
+        if (!server(id)) { Store.deletePlaylist(id); Toast.show("Playlist deleted"); return }
+        scope.launch { report(Navidrome.deletePlaylist(id.removePrefix("nd:")), "Playlist deleted") }
+    }
+
+    /** Like or unlike: a star on the server when the song is there and you are connected, else a like on the phone. */
+    fun like(item: Item, on: Boolean) {
+        val there = if (Navidrome.connected) Lib.onServer(item) else null
+        if (there != null) {
+            scope.launch { report(Navidrome.star(there.key, on), if (on) "Added to Liked Songs" else "Removed from Liked Songs") }
+            Store.setLiked(Lib.here(item).key, false, starredElsewhere = false)
+        } else {
+            Store.setLiked(Lib.here(item).key, on, starredElsewhere = false)
+            Toast.show(if (on) "Added to Liked Songs" else "Removed from Liked Songs")
+        }
+    }
+}

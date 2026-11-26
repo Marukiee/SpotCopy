@@ -39,13 +39,25 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var filter by remember { mutableIntStateOf(-1) }
     var grid by remember { mutableStateOf(false) }
-    val shelf = Lib.shelf.map { it to Lib.open(it.ref) }.filter { (_, c) ->
-        when (filter) {
-            0 -> c.kind == Kind.Playlist
-            1 -> c.kind == Kind.Album
-            2 -> c.kind == Kind.Artist
-            3 -> c.local
-            else -> true
+    // Filtered and sorted from the library's kept shelf; only the rows on screen build their page.
+    val all = Lib.shelf
+    val sort = Store.sort
+    val shelf = remember(all, filter, sort) {
+        val kept = all.filter { p ->
+            when (filter) {
+                0 -> p.kind == Kind.Playlist
+                1 -> p.kind == Kind.Album
+                2 -> p.kind == Kind.Artist
+                3 -> p.local
+                else -> true
+            }
+        }
+        val (pinned, rest) = kept.partition { it.pinned }
+        pinned + when (sort) {
+            1 -> rest.sortedByDescending { it.added }
+            2 -> rest.sortedBy { it.title.lowercase() }
+            3 -> rest.sortedBy { it.owner.lowercase() }
+            else -> rest
         }
     }
     Column {
@@ -54,7 +66,7 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
                 Box(Modifier.label("Settings").press(0.92f, onProfile)) { Avatar() }
                 Spacer(Modifier.width(16.dp))
                 Txt("Your Library", 24f, Modifier.weight(1f), weight = Bold)
-                Box(Modifier.size(48.dp).label("Search Your Library").press(0.9f, onSearch), contentAlignment = Alignment.Center) { Icon(G.Search, 21.3.dp) }
+                Box(Modifier.size(48.dp).label("Search").press(0.9f, onSearch), contentAlignment = Alignment.Center) { Icon(G.Search, 21.3.dp) }
                 Box(Modifier.size(48.dp).label("Create playlist").press(0.9f, onCreate), contentAlignment = Alignment.Center) { Icon(G.Plus, 22.1.dp) }
             }
             Row(
@@ -67,29 +79,31 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
                     Fold(filter < 0 || filter == i) { Chip(label, selected = filter == i) { filter = if (filter == i) -1 else i } }
                 }
             }
-        }
-        if (Lib.empty) { Empty(start); return@Column }
-        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
-            item {
-                Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 15.5.dp).fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 15.5.dp).fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.height(44.dp).label("Sort by").press(0.95f) { Ask.open = Ask.Kind.Sort }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(G.Sort, 16.dp)
                     Spacer(Modifier.width(8.dp))
-                    Txt("Recents", 13.5f, Modifier.weight(1f), weight = Semi)
-                    Box(Modifier.size(40.dp).press(0.9f) { grid = !grid }, contentAlignment = Alignment.Center) {
-                        Icon(if (grid) G.Sort else G.Grid, if (grid) 16.dp else 14.5.dp)
-                    }
+                    Txt(SORTS[sort], 13.5f, weight = Semi)
+                }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(40.dp).label(if (grid) "Show as list" else "Show as grid").press(0.9f) { grid = !grid }, contentAlignment = Alignment.Center) {
+                    Icon(if (grid) G.Sort else G.Grid, if (grid) 16.dp else 14.5.dp)
                 }
             }
-            item {
-                AnimatedContent(grid to filter, transitionSpec = { fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut) }, label = "shelf") { (g, _) ->
-                    Column {
-                        if (g) shelf.chunked(3).forEach { row ->
-                            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                row.forEach { (pick, c) -> GridTile(c, pick.pinned, Modifier.weight(1f)) { open(c.ref) } }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        } else shelf.forEach { (pick, c) -> LibraryRow(c, pick.pinned) { open(c.ref) } }
+        }
+        if (Lib.empty) { Empty(start); return@Column }
+        AnimatedContent(grid, transitionSpec = { fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut) }, label = "shelf") { g ->
+            if (g) LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
+                items(shelf.chunked(3), key = { row -> row.first().ref.code() }) { row ->
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        row.forEach { pick -> val c = Lib.open(pick.ref); GridTile(c, pick.pinned, Modifier.weight(1f)) { open(c.ref) } }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
+                }
+            } else LazyColumn(state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
+                items(shelf, key = { it.ref.code() }) { pick ->
+                    val c = Lib.open(pick.ref)
+                    LibraryRow(c, pick.pinned) { open(c.ref) }
                 }
             }
         }

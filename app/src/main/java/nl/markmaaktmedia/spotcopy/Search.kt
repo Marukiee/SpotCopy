@@ -101,13 +101,34 @@ private sealed interface Hit {
     data class Song(val item: Item) : Hit
 }
 
+/** Letters without their marks and in lower case, so "hakan" finds Håkan and "trädgården" finds tradgarden. */
+fun fold(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    .replace("ø", "o").replace("Ø", "o").replace("æ", "ae").replace("Æ", "ae").replace("ß", "ss").replace("ł", "l").replace("đ", "d").lowercase()
+
 private fun find(query: String): List<Hit> {
-    val q = query.trim()
+    val q = fold(query.trim())
     if (q.isEmpty()) return emptyList()
-    val artists = Lib.albums.map { it.artist }.distinct().filter { it.contains(q, true) }.map(Hit::Artist)
-    val albums = Lib.albums.filter { it.title.contains(q, true) || it.artist.contains(q, true) }.map(Hit::Record)
-    val songs = Lib.all.filter { it.track.title.contains(q, true) || it.track.artist.contains(q, true) }.map(Hit::Song)
-    return (artists + albums + songs).take(30)
+    fun has(s: String) = fold(s).contains(q)
+    val artists = Lib.artists.filter(::has).map(Hit::Artist)
+    val albums = Lib.albums.filter { has(it.title) || has(it.artist) }.map(Hit::Record)
+    val songs = Lib.all.filter { has(it.track.title) || has(it.track.artist) }.map(Hit::Song)
+    return (artists + albums + songs).take(40)
+}
+
+private fun Hit.code() = when (this) {
+    is Hit.Artist -> "artist:$name"
+    is Hit.Record -> "album:${album.id}"
+    is Hit.Song -> "song:${item.key}"
+}
+
+private fun hit(code: String): Hit? {
+    val (kind, arg) = code.substringBefore(":") to code.substringAfter(":")
+    return when (kind) {
+        "artist" -> Hit.Artist(arg).takeIf { Lib.albumsBy(arg).isNotEmpty() }
+        "album" -> Lib.album(arg)?.let(Hit::Record)
+        "song" -> Lib.item(arg)?.let(Hit::Song)
+        else -> null
+    }
 }
 
 /** Searching itself: a field with the keyboard up, the last searches while it is empty, and results as you type. */
@@ -118,13 +139,7 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
     val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
     val hits = find(query)
-    val recent = Store.recents.mapNotNull { r ->
-        when (r) {
-            is Ref.Artist -> Hit.Artist(r.name).takeIf { Lib.albumsBy(r.name).isNotEmpty() }
-            is Ref.AlbumOf -> Lib.album(r.id)?.let(Hit::Record)
-            else -> null
-        }
-    }.take(8)
+    val recent = Store.searches.mapNotNull(::hit)
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Row(
             Modifier.background(Color(0xFF282828)).padding(top = top).fillMaxWidth().height(60.dp).padding(start = 6.dp, end = 8.dp),
@@ -148,8 +163,14 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             if (query.isBlank()) {
                 if (recent.isNotEmpty()) {
-                    item { Txt("Recently opened", 16f, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp), weight = Bold) }
-                    items(recent) { h -> HitRow(h, open, focusManager::clearFocus) }
+                    // As on Spotify: what you opened from a search, newest first, each with a cross, and a way to clear them all.
+                    item { Txt("Recent searches", 16f, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp), weight = Bold) }
+                    items(recent, key = { it.code() }) { h -> HitRow(h, open, focusManager::clearFocus, onRemove = { Store.forgetSearch(h.code()) }) }
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(top = 20.dp), contentAlignment = Alignment.Center) {
+                            OutlinePill("Clear recent searches", onClick = { Store.clearSearches() })
+                        }
+                    }
                 } else item {
                     Column(Modifier.fillMaxWidth().padding(top = 80.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Txt("Play what you love", 18f, weight = Bold)
@@ -171,7 +192,7 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
 }
 
 @Composable
-private fun HitRow(h: Hit, open: (Ref) -> Unit, done: () -> Unit) {
+private fun HitRow(h: Hit, open: (Ref) -> Unit, done: () -> Unit, onRemove: (() -> Unit)? = null) {
     val (art, title, sub) = when (h) {
         is Hit.Artist -> Triple(Art.Round(Lib.cover(h.name)), h.name, "Artist")
         is Hit.Record -> Triple(Art.One(h.album.cover), h.album.title, "Album • ${h.album.artist}")
@@ -180,6 +201,7 @@ private fun HitRow(h: Hit, open: (Ref) -> Unit, done: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().press(0.98f) {
             done()
+            Store.searched(h.code())
             when (h) {
                 is Hit.Artist -> open(Ref.Artist(h.name))
                 is Hit.Record -> open(Ref.AlbumOf(h.album.id))
@@ -194,6 +216,9 @@ private fun HitRow(h: Hit, open: (Ref) -> Unit, done: () -> Unit) {
             Txt(title, 16f, color = if (playing) C.green else C.text, weight = Medium)
             Spacer(Modifier.height(3.dp))
             Txt(sub, 13.5f, color = C.sub)
+        }
+        if (onRemove != null) Box(Modifier.size(44.dp).label("Remove $title from recent searches").press(0.9f, onRemove), contentAlignment = Alignment.Center) {
+            Icon(G.Close, 13.dp, C.sub)
         }
     }
 }

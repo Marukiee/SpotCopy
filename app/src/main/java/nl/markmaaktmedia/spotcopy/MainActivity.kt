@@ -242,6 +242,11 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     // Back closes the top layer first: a sheet, lyrics, the queue, the player, a page, then the tab goes back to Home.
     BackHandler(enabled = drawer || sheet || lyrics || queue || player || stack.isNotEmpty() || tab != 0) { back() }
 
+    // First start: ask what to call you, once, so mixes and lists carry your name.
+    LaunchedEffect(Unit) {
+        if (Store.name.isBlank() && !Store.flag("askedName", false)) { Store.setFlag("askedName", true); delay(600); Ask.open = Ask.Kind.Name }
+    }
+
     // The position line follows the player a few times a second while something plays.
     LaunchedEffect(Now.playing) {
         while (true) {

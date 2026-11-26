@@ -3,7 +3,8 @@
 
 Serves the albums tools/sample_music.py put in build/sample-music/server, with their covers and lyrics.
     python3 tools/fake_navidrome.py [port]     # http://127.0.0.1:4533, user "sample", password "sample"
-An emulator reaches it at 10.0.2.2:4533. Anything that would write (star, scrobble, playlists) is refused.
+An emulator reaches it at 10.0.2.2:4533. Stars and playlists can be changed, in memory only (gone on restart);
+every change is printed. Scrobbles and anything else that writes are refused.
 """
 import hashlib, json, os, sys, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +37,22 @@ for n, a in enumerate(a for a in json.load(open(os.path.join(ROOT, "tools/sample
         songs.append(song)
     ALBUMS.append(dict(id=a["id"], name=a["album"], artist=a["artist"], artistId=a["artist"], coverArt=a["id"], songCount=len(songs),
                        duration=sum(s["duration"] for s in songs), created=created, year=int(a["year"]), genre=a["genre"], song=songs))
+
+
+STARS = {}       # song id -> ISO date
+PLAYLISTS = {}   # id -> dict(name, songs=[song ids], changed)
+NEXT = [1]
+
+
+def playlist_info(pid):
+    p = PLAYLISTS[pid]
+    return dict(id=pid, name=p["name"], owner=USER, public=False, songCount=len(p["songs"]),
+                duration=sum(SONGS[s][0]["duration"] for s in p["songs"] if s in SONGS), changed=p["changed"], created=p["changed"])
+
+
+def now():
+    import datetime
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def lrc_lines(text):
@@ -110,6 +127,41 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"lyricsList": {"structuredLyrics": lines}})
         if name == "getLyrics":
             return self.reply({"lyrics": {"value": ""}})
+        multi = urllib.parse.parse_qs(url.query)
+        if name == "getStarred2":
+            return self.reply({"starred2": {"song": [dict(SONGS[i][0], starred=d) for i, d in STARS.items() if i in SONGS]}})
+        if name in ("star", "unstar"):
+            for i in multi.get("id", []):
+                if name == "star": STARS[i] = now()
+                else: STARS.pop(i, None)
+            print(f"{name} {multi.get('id')}", flush=True)
+            return self.reply({})
+        if name == "getPlaylists":
+            return self.reply({"playlists": {"playlist": [playlist_info(p) for p in PLAYLISTS]}})
+        if name == "getPlaylist":
+            pid = q.get("id")
+            if pid not in PLAYLISTS: return self.error(70, "Playlist not found")
+            return self.reply({"playlist": dict(playlist_info(pid), entry=[SONGS[s][0] for s in PLAYLISTS[pid]["songs"] if s in SONGS])})
+        if name == "createPlaylist":
+            pid = f"pl{NEXT[0]}"; NEXT[0] += 1
+            PLAYLISTS[pid] = dict(name=q.get("name", "Playlist"), songs=multi.get("songId", []), changed=now())
+            print(f"createPlaylist {pid} {PLAYLISTS[pid]['name']!r} songs={PLAYLISTS[pid]['songs']}", flush=True)
+            return self.reply({"playlist": playlist_info(pid)})
+        if name == "updatePlaylist":
+            pid = q.get("playlistId")
+            if pid not in PLAYLISTS: return self.error(70, "Playlist not found")
+            p = PLAYLISTS[pid]
+            if "name" in q: p["name"] = q["name"]
+            for i in sorted((int(x) for x in multi.get("songIndexToRemove", [])), reverse=True):
+                if 0 <= i < len(p["songs"]): p["songs"].pop(i)
+            p["songs"] += multi.get("songIdToAdd", [])
+            p["changed"] = now()
+            print(f"updatePlaylist {pid} name={p['name']!r} songs={p['songs']}", flush=True)
+            return self.reply({})
+        if name == "deletePlaylist":
+            PLAYLISTS.pop(q.get("id"), None)
+            print(f"deletePlaylist {q.get('id')}", flush=True)
+            return self.reply({})
         return self.error(0, f"{name} is not part of this pretend server (it only reads)")
 
 

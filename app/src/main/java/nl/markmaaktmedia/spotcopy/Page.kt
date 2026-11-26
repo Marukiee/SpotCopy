@@ -139,9 +139,7 @@ private fun CollectionHead(c: Collection, playingHere: Boolean, play: () -> Unit
             }
             Spacer(Modifier.weight(1f))
             if (c.items.isNotEmpty()) {
-                Box(Modifier.size(48.4.dp).label("Shuffle").press(0.9f, shuffle), contentAlignment = Alignment.Center) {
-                    Icon(G.Shuffle, 20.2.dp, if (Now.shuffle && playingHere) C.green else C.sub)
-                }
+                ShuffleButton(Now.shuffle && playingHere, shuffle)
                 GreenPlay(52.2.dp, playing = playingHere && Now.playing, onClick = play)
             }
         }
@@ -190,9 +188,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.artistPage(
                     Icon(G.MoreVert, 17.5.dp, C.sub)
                 }
                 Spacer(Modifier.weight(1f))
-                Box(Modifier.size(48.4.dp).label("Shuffle").press(0.9f, shuffle), contentAlignment = Alignment.Center) {
-                    Icon(G.Shuffle, 20.2.dp, if (Now.shuffle && playingHere) C.green else C.sub)
-                }
+                ShuffleButton(Now.shuffle && playingHere, shuffle)
                 GreenPlay(52.2.dp, playing = playingHere && Now.playing, onClick = play)
             }
             Txt("Popular", 22f, Modifier.padding(top = 8.dp, bottom = 8.dp), weight = Bold)
@@ -218,7 +214,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.artistPage(
     }
     // Appears on: your own playlists with songs by this artist.
     item {
-        val mine = Store.playlists.map { Lib.open(Ref.Playlist(it.id)) }.filter { p -> p.items.any { it.album.artist == c.title || it.track.artist.contains(c.title) } }
+        val mine = Lists.yours().map { Lib.open(Ref.Playlist(it.first)) }.filter { p -> p.items.any { it.album.artist == c.title || it.track.artist.contains(c.title) } }
         if (mine.isNotEmpty()) {
             SectionTitle("Appears on")
             CollectionRow(mine, open)
@@ -267,5 +263,14 @@ private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null) {
         Box(Modifier.size(48.dp).label("More for ${item.track.title}").press(0.9f) { Menus.open = Menu(item = item, from = c.ref) }, contentAlignment = Alignment.Center) {
             Icon(G.MoreVert, 17.5.dp, C.sub)
         }
+    }
+}
+
+/** Shuffle on a page: green with a dot under it when on, the icon itself staying where it is. */
+@Composable
+private fun ShuffleButton(on: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(48.4.dp).label("Shuffle").press(0.9f, onClick), contentAlignment = Alignment.Center) {
+        Icon(G.Shuffle, 20.2.dp, if (on) C.green else C.sub)
+        if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(4.dp).clip(CircleShape).background(C.green))
     }
 }

@@ -329,6 +329,7 @@ object Ask {
         data object Name : Kind
         data object SonosHost : Kind
         data object Sleep : Kind
+        data object Sort : Kind
     }
     var open by mutableStateOf<Kind?>(null)
 }
@@ -338,25 +339,36 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
     val done = { Ask.open = null }
     Sheet(Modifier.padding(bottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
         when (kind) {
-            is Ask.Kind.NewPlaylist -> NameField("Give your playlist a name", "My playlist #${Store.playlists.size + 1}", "Create") { name ->
-                val p = Store.newPlaylist(name, kind.songs)
-                done(); open(Ref.Playlist(p.id))
+            is Ask.Kind.NewPlaylist -> NameField("Give your playlist a name", "My playlist #${Lists.yours().size + 1}", "Create") { name ->
+                done()
+                Lists.create(name, kind.songs.mapNotNull(Lib::item)) { id -> open(Ref.Playlist(id)) }
             }
             is Ask.Kind.Rename -> {
-                val p = Store.playlists.firstOrNull { it.id == kind.id } ?: return@Sheet
-                NameField("Rename playlist", p.name, "Save", start = p.name) { Store.renamePlaylist(p.id, it); done() }
+                val name = Lists.yours().firstOrNull { it.first == kind.id }?.second ?: return@Sheet
+                NameField("Rename playlist", name, "Save", start = name) { Lists.rename(kind.id, it); done() }
             }
-            Ask.Kind.Name -> NameField("What should SpotCopy call you?", "Your name", "Save", start = Store.name) { Store.rename(it); done() }
+            Ask.Kind.Name -> NameField("What should we call you?", "Your name", "Save", start = Store.name.ifBlank { Navidrome.user.replaceFirstChar { it.uppercase() } }) { Store.rename(it); done() }
             Ask.Kind.Sleep -> SleepSheet(done)
+            Ask.Kind.Sort -> {
+                // As Spotify's sort sheet: the choice in green with a tick.
+                Txt("Sort by", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
+                SORTS.forEachIndexed { i, label ->
+                    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Store.sortBy(i); done() }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Txt(label, 16f, Modifier.weight(1f), color = if (Store.sort == i) C.green else C.text)
+                        if (Store.sort == i) Icon(G.Tick, 14.dp, C.green)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             Ask.Kind.SonosHost -> NameField("Speaker address", "192.168.1.20", "Add") { Store.addSonosHost(it); Sonos.discover(); done(); Toast.show("Looking for the speaker") }
             is Ask.Kind.Delete -> {
-                val p = Store.playlists.firstOrNull { it.id == kind.id } ?: return@Sheet
-                Txt("Delete ${p.name}?", 20f, Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp), weight = Bold, lines = 2)
+                val name = Lists.yours().firstOrNull { it.first == kind.id }?.second ?: return@Sheet
+                Txt("Delete $name?", 20f, Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp), weight = Bold, lines = 2)
                 Txt("The songs stay where they are; only this list goes.", 14f, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = C.sub, lines = 2)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
                     OutlinePill("Cancel", onClick = done)
                     Spacer(Modifier.width(12.dp))
-                    Box(Modifier.height(32.dp).clip(CircleShape).background(C.green).press(0.95f) { Store.deletePlaylist(p.id); done(); Toast.show("Playlist deleted") }.padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.height(32.dp).clip(CircleShape).background(C.green).press(0.95f) { Lists.delete(kind.id); done() }.padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
                         Txt("Delete", 13f, color = Color.Black, weight = Bold)
                     }
                 }
@@ -367,14 +379,15 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                     Box(Modifier.size(52.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF333333)), contentAlignment = Alignment.Center) { Icon(G.Plus, 20.dp) }
                     Txt("New playlist", 16f, Modifier.padding(start = 14.dp), weight = Medium)
                 }
-                LazyColumn(Modifier.height((Store.playlists.size.coerceAtMost(5) * 68).dp)) {
-                    items(Store.playlists, key = { it.id }) { p ->
-                        val c = Lib.open(Ref.Playlist(p.id))
-                        Row(Modifier.fillMaxWidth().press(0.98f) { Store.addToPlaylist(p.id, kind.songs); done(); Toast.show("Added to ${p.name}") }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val yours = Lists.yours()
+                LazyColumn(Modifier.height((yours.size.coerceAtMost(5) * 68).dp)) {
+                    items(yours, key = { it.first }) { (id, name) ->
+                        val c = Lib.open(Ref.Playlist(id))
+                        Row(Modifier.fillMaxWidth().press(0.98f) { Lists.add(id, kind.songs.mapNotNull(Lib::item)); done() }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ArtView(c.art, 52.dp)
                             Column(Modifier.padding(start = 14.dp)) {
-                                Txt(p.name, 16f, weight = Medium)
-                                Txt(Lib.songs(p.songs.size), 13.5f, color = C.sub)
+                                Txt(name, 16f, weight = Medium)
+                                Txt(Lib.songs(Lists.size(id)) + if (id.startsWith("nd:")) " • Navidrome" else "", 13.5f, color = C.sub)
                             }
                         }
                     }
@@ -387,14 +400,15 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
 
 @Composable
 private fun NameField(title: String, hint: String, action: String, start: String = "", onDone: (String) -> Unit) {
-    var text by remember { mutableStateOf(start) }
+    // The suggestion is selected, so typing replaces it.
+    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(start, androidx.compose.ui.text.TextRange(0, start.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt(title, 20f, weight = Bold, align = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
         Box(Modifier.fillMaxWidth().border(0.dp, Color.Transparent), contentAlignment = Alignment.Center) {
-            if (text.isEmpty()) Txt(hint, 28f, color = C.dim, weight = Bold)
+            if (text.text.isEmpty()) Txt(hint, 28f, color = C.dim, weight = Bold)
             BasicTextField(
                 text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
                 textStyle = TextStyle(color = C.text, fontSize = 28.sp, fontFamily = Sans, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
@@ -404,7 +418,7 @@ private fun NameField(title: String, hint: String, action: String, start: String
         }
         Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(1.dp).background(C.sub))
         Spacer(Modifier.height(28.dp))
-        Box(Modifier.height(48.dp).clip(CircleShape).background(C.green).press(0.96f) { onDone(text) }.padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.height(48.dp).clip(CircleShape).background(C.green).press(0.96f) { onDone(text.text) }.padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
             Txt(action, 15f, color = Color.Black, weight = Bold)
         }
     }
@@ -420,3 +434,5 @@ object Toast {
 object BuildInfo {
     var version = ""
 }
+
+val SORTS = listOf("Recents", "Recently added", "Alphabetical", "Creator")

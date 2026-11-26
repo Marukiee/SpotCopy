@@ -17,18 +17,25 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * A Navidrome (or any Subsonic) server: log in, read the whole library, stream, covers and lyrics.
- * Only reads: no stars, no scrobbles, no playlists are written to the server. The password is never stored,
+ * A Navidrome (or any Subsonic) server: log in, read the whole library, stream, covers and lyrics, and keep your
+ * playlists and stars (likes) in step with it, as PixelPlayer does. It only writes when you change a playlist or a like
+ * yourself; no scrobbles. The password is never stored,
  * only a salted token, and urls with that token are never logged.
  */
 object Navidrome {
     var albums by mutableStateOf<List<Album>>(emptyList())
+    /** Your stars on the server (your likes there), song key to when you starred it. */
+    var starred by mutableStateOf<Map<String, Long>>(emptyMap())
+    /** Your playlists on the server (and the ones shared with you), with their songs in order. */
+    var playlists by mutableStateOf<List<NdPlaylist>>(emptyList())
     var server by mutableStateOf<String?>(null)
     var user by mutableStateOf("")
     var loading by mutableStateOf(false)
     var problem by mutableStateOf<String?>(null)
 
     private var token = ""
+    private var starredFound: Map<String, Long> = emptyMap()
+    private var playlistsFound: List<NdPlaylist> = emptyList()
     private var salt = ""
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 
@@ -65,6 +72,8 @@ object Navidrome {
         Store.forgetNavidrome()
         server = null; user = ""; token = ""; salt = ""
         albums = emptyList()
+        starred = emptyMap()
+        playlists = emptyList()
         problem = null
     }
 
@@ -93,6 +102,24 @@ object Navidrome {
                     if (page.length() < 500) break
                     offset += 500
                 }
+                val stars = HashMap<String, Long>()
+                get(base, user, token, salt, "getStarred2")?.optJSONObject("starred2")?.optJSONArray("song")?.let { list ->
+                    for (i in 0 until list.length()) list.getJSONObject(i).let { s ->
+                        stars["nd:" + s.getString("id")] = runCatching { Instant.parse(s.optString("starred")).epochSecond }.getOrDefault(0)
+                    }
+                }
+                starredFound = stars
+                val lists = mutableListOf<NdPlaylist>()
+                get(base, user, token, salt, "getPlaylists")?.optJSONObject("playlists")?.optJSONArray("playlist")?.let { all ->
+                    for (i in 0 until all.length()) {
+                        val p = all.getJSONObject(i)
+                        val entries = get(base, user, token, salt, "getPlaylist", "id" to p.getString("id"))?.optJSONObject("playlist")?.optJSONArray("entry")
+                        val keys = if (entries == null) emptyList() else List(entries.length()) { "nd:" + entries.getJSONObject(it).getString("id") }
+                        lists += NdPlaylist(p.getString("id"), p.optString("name"), p.optString("owner"), keys,
+                            runCatching { Instant.parse(p.optString("changed")).epochSecond }.getOrDefault(0), p.optString("owner") == user)
+                    }
+                }
+                playlistsFound = lists
                 songs.groupBy { it.optString("albumId") }.map { (albumId, list) ->
                     val first = list.first()
                     val a = info[albumId]
@@ -112,8 +139,58 @@ object Navidrome {
                 }
             }
         }
-        result.onSuccess { albums = it; Now.sync(); Now.restore() }.onFailure { problem = "Can't reach your Navidrome server right now." }
+        result.onSuccess { albums = it; starred = starredFound; playlists = playlistsFound; Now.sync(); Now.restore() }.onFailure { problem = "Can't reach your Navidrome server right now." }
         loading = false
+    }
+
+    // Changes you make, sent to the server. Each one says in words what went wrong, or gives back null.
+    private suspend fun write(endpoint: String, vararg params: Pair<String, String>): String? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext "Not connected to Navidrome."
+        val answer = runCatching { get(base, user, token, salt, endpoint, *params) }.getOrNull()
+        if (answer?.optString("status") == "ok") null else answer?.optJSONObject("error")?.optString("message")?.ifBlank { null } ?: "Navidrome didn't take the change."
+    }
+
+    private fun ids(keys: List<String>) = keys.filter { it.startsWith("nd:") }.map { it.removePrefix("nd:") }
+
+    suspend fun createPlaylist(name: String, keys: List<String>): String? {
+        val problem = write("createPlaylist", "name" to name, *ids(keys).map { "songId" to it }.toTypedArray())
+        if (problem == null) refresh()
+        return problem
+    }
+
+    suspend fun addToPlaylist(id: String, keys: List<String>): String? {
+        val add = ids(keys)
+        if (add.isEmpty()) return "These songs aren't on your Navidrome server."
+        val problem = write("updatePlaylist", "playlistId" to id, *add.map { "songIdToAdd" to it }.toTypedArray())
+        if (problem == null) playlists = playlists.map { if (it.id == id) it.copy(songs = it.songs + add.map { a -> "nd:$a" }) else it }
+        return problem
+    }
+
+    suspend fun removeFromPlaylist(id: String, key: String): String? {
+        val p = playlists.firstOrNull { it.id == id } ?: return "That playlist is gone."
+        val at = p.songs.indexOf(key).takeIf { it >= 0 } ?: return null
+        val problem = write("updatePlaylist", "playlistId" to id, "songIndexToRemove" to at.toString())
+        if (problem == null) playlists = playlists.map { if (it.id == id) it.copy(songs = it.songs.filterIndexed { i, _ -> i != at }) else it }
+        return problem
+    }
+
+    suspend fun renamePlaylist(id: String, name: String): String? {
+        val problem = write("updatePlaylist", "playlistId" to id, "name" to name)
+        if (problem == null) playlists = playlists.map { if (it.id == id) it.copy(name = name) else it }
+        return problem
+    }
+
+    suspend fun deletePlaylist(id: String): String? {
+        val problem = write("deletePlaylist", "id" to id)
+        if (problem == null) playlists = playlists.filter { it.id != id }
+        return problem
+    }
+
+    /** Star or unstar a song (your like on the server). */
+    suspend fun star(key: String, on: Boolean): String? {
+        val problem = write(if (on) "star" else "unstar", "id" to key.removePrefix("nd:"))
+        if (problem == null) starred = if (on) starred + (key to System.currentTimeMillis() / 1000) else starred - key
+        return problem
     }
 
     fun stream(id: String) = url(server!!, user, token, salt, "stream", "id" to id).toString()
@@ -161,3 +238,6 @@ object Navidrome {
 
     private fun md5(s: String) = MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 }
+
+/** A playlist on the Navidrome server: its songs as keys ("nd:<id>"), in order. */
+data class NdPlaylist(val id: String, val name: String, val owner: String, val songs: List<String>, val changed: Long, val mine: Boolean)

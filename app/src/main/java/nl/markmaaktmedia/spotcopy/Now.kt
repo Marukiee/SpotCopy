@@ -190,11 +190,8 @@ object Now {
 
     private fun listCollection(items: List<Item>) = Collection(Ref.Liked, Kind.Playlist, "Queue", "", "", Art.Blank, 0, items)
 
-    fun liked(i: Item) = Store.liked(i.key)
-    fun toggleLike(i: Item) {
-        Store.toggleLike(i.key)
-        Toast.show(if (Store.liked(i.key)) "Added to Liked Songs" else "Removed from Liked Songs")
-    }
+    fun liked(i: Item) = Lib.isLiked(i)
+    fun toggleLike(i: Item) = Lists.like(i, !liked(i))
 
     private fun media(i: Item): MediaItem {
         val art: Uri? = when (val c = i.album.cover) { is Uri -> c; is String -> c.toUri(); else -> null }

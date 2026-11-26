@@ -91,7 +91,10 @@ sealed interface Ref {
 
 data class MixPick(val n: Int, val artists: List<String>)
 data class TilePick(val title: String, val color: Long, val artists: List<String>, val albums: List<Album> = emptyList())
-data class ShelfPick(val ref: Ref, val pinned: Boolean = false)
+data class ShelfPick(
+    val ref: Ref, val pinned: Boolean = false, val kind: Kind = Kind.Playlist, val local: Boolean = false,
+    val title: String = "", val owner: String = "", val added: Long = 0,
+)
 
 enum class Kind { Album, Playlist, Artist }
 
