@@ -347,7 +347,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             )
         }
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
-        ConnectSheet(open = devices, onClose = { devices = false }, onQuality = { closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(Section.Quality)) })
+        Connect.settings = { s -> closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(s)) }
+        ConnectSheet(open = devices, onClose = { devices = false })
         // Spotify's lyrics page is there in one frame, no slide.
         if (lyrics && Now.item != null) LyricsScreen(onClose = { lyrics = false })
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {

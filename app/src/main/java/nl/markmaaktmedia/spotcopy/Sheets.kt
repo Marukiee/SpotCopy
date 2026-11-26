@@ -1,5 +1,7 @@
 package nl.markmaaktmedia.spotcopy
 
+import androidx.compose.ui.graphics.graphicsLayer
+
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -36,7 +38,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.fillMaxSize
 
 /** Whether Spotify's Connect sheet is open; the speaker menu goes back to it. */
-object Connect { var open by androidx.compose.runtime.mutableStateOf(false) }
+object Connect {
+    var open by androidx.compose.runtime.mutableStateOf(false)
+    /** Opens a settings page from a sheet (set by the app). */
+    var settings: (Section) -> Unit = {}
+}
 
 private val Card = Color(0xFF2A2A2A)
 
@@ -88,7 +94,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                     if (active != null) { Spacer(Modifier.width(10.dp)); Icon(G.Chevron, 15.6.dp) }
                                     // On this phone, Spotify's grey tag with the streaming quality and an arrow to its setting.
                                     if (active == null && Remote.active == null) Row(
-                                        Modifier.padding(start = 9.1.dp).press(0.95f) { onClose(); onQuality() },
+                                        Modifier.padding(start = 9.1.dp).press(0.95f) { onClose(); Ask.open = Ask.Kind.PhoneQuality },
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Box(Modifier.height(18.7.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF404040)).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
@@ -121,7 +127,11 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                 // Phones with PixelPlayer as remote player: tap one to play the queue there.
                 Remote.devices.forEach { phone ->
                     item(key = phone.key) {
-                        DeviceRow(G.DevicePhone, phone.name, on = Remote.active?.key == phone.key) { Remote.choose(phone) }
+                        if (phone.busy) DeviceRow(G.DevicePhone, phone.name, on = false, note = "Unavailable") {
+                            Toast.show("PixelPlayer on ${phone.name} is playing for another phone or app")
+                            Remote.lookAgain()
+                        }
+                        else DeviceRow(G.DevicePhone, phone.name, on = Remote.active?.key == phone.key) { Remote.choose(phone) }
                     }
                 }
                 val rooms = Sonos.speakers.sortedWith(compareByDescending<Speaker> { it.uuid in favs }.thenBy { it.name })
@@ -224,12 +234,111 @@ private fun RoomRow(text: String, onClick: () -> Unit) {
     }
 }
 
+/** A song's file: format, bit rate (kbps), sample rate (Hz), bit depth and size (bytes); 0 where it isn't known. */
+data class FileInfo(val format: String, val kbps: Int, val hz: Int, val bits: Int, val bytes: Long) {
+    /** "FLAC • 1,411 kbps • 44.1 kHz • 16-bit", leaving out what isn't known. */
+    fun line() = listOfNotNull(
+        format.ifBlank { null },
+        kbps.takeIf { it > 0 }?.let { "%,d kbps".format(java.util.Locale.US, it) },
+        hz.takeIf { it > 0 }?.let { (if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(java.util.Locale.US, it / 1000.0)) + " kHz" },
+        bits.takeIf { it > 0 }?.let { "$it-bit" },
+    ).joinToString(" \u2022 ")
+}
+
+fun size(bytes: Long) = if (bytes >= 1_000_000_000) "%.2f GB".format(java.util.Locale.US, bytes / 1e9) else "%.1f MB".format(java.util.Locale.US, bytes / 1e6)
+
+/** The file of a song on this phone, read from the file itself. */
+private fun localInfo(context: android.content.Context, item: Item): FileInfo? = runCatching {
+    val uri = android.net.Uri.parse(item.track.uri)
+    val bytes = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L } ?: 0L
+    val r = android.media.MediaMetadataRetriever()
+    try {
+        r.setDataSource(context, uri)
+        fun key(k: Int) = r.extractMetadata(k)?.toIntOrNull() ?: 0
+        val hz = if (android.os.Build.VERSION.SDK_INT >= 31) key(android.media.MediaMetadataRetriever.METADATA_KEY_SAMPLERATE) else 0
+        val bits = if (android.os.Build.VERSION.SDK_INT >= 31) key(android.media.MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE) else 0
+        val ext = item.track.path.substringAfterLast('.', "").uppercase().takeIf { it.length in 2..4 }
+            ?: r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.substringAfter('/')?.uppercase().orEmpty()
+        FileInfo(ext, key(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE) / 1000, hz, bits, bytes)
+    } finally { r.release() }
+}.getOrNull()
+
+/** This phone's name, as Spotify titles its quality sheet (the name in Android's settings). */
+private fun phoneName(context: android.content.Context) =
+    android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.ifBlank { null } ?: android.os.Build.MODEL
+
+/**
+ * Spotify's sheet behind the quality tag in Connect (measured on the Oppo): the phone's name with a back arrow, then a
+ * card with the quality you hear, big and green, its bit rate and data per hour, what this song is, and a way to the
+ * quality setting. Spotify's lossless advert is left out.
+ */
+@Composable
+fun PhoneQualitySheet(done: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val back = { done(); Connect.open = true }
+    androidx.activity.compose.BackHandler { back() }
+    val kbps = Navidrome.quality
+    val item = Now.item
+    // The file's details: from the file on this phone, or asked of the server (a read).
+    val info by androidx.compose.runtime.produceState<FileInfo?>(null, item?.key) {
+        value = item?.let { if (it.album.local) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { localInfo(context, it) } else Navidrome.fileInfo(it) }
+    }
+    val streamed = item != null && !item.album.local && kbps > 0
+    Box(Modifier.fillMaxWidth().height(56.dp)) {
+        Box(Modifier.align(Alignment.CenterStart).size(48.dp).label("Back").press(0.9f) { back() }, contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
+        Txt(remember { phoneName(context) }, 18f, Modifier.align(Alignment.Center).padding(horizontal = 56.dp), weight = Bold)
+    }
+    Spacer(Modifier.height(16.dp))
+    Column(Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card)) {
+        Column(Modifier.padding(start = 17.dp, end = 17.dp, top = 14.dp, bottom = 18.dp)) {
+            Txt("Playing quality", 13f, color = C.sub)
+            // A song on this phone always plays as its file; from Navidrome it plays at the chosen streaming quality.
+            Txt(if (streamed) QUALITY_TAGS[kbps] ?: "Original" else "Original", 32f, Modifier.padding(top = 2.dp), color = C.green, weight = Bold)
+            val heard = when {
+                streamed -> "$kbps kbps MP3 \u2022 ${"%.2f".format(java.util.Locale.US, kbps * 3600 / 8 / 1e6)} GB/hr"
+                info != null -> info!!.line() + (info!!.kbps.takeIf { it > 0 }?.let { " \u2022 ${"%.2f".format(java.util.Locale.US, it * 3600 / 8 / 1e6)} GB/hr" } ?: "")
+                else -> "The file as it is"
+            }
+            Txt(heard, 13f, color = C.green, lines = 2)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF404040)))
+        Column(Modifier.padding(start = 17.dp, end = 17.dp, top = 18.dp, bottom = 18.dp)) {
+            Txt("This song", 13f)
+            val file = info
+            val seconds = item?.track?.seconds ?: 0
+            val lines = when {
+                item == null -> listOf("Nothing is playing")
+                else -> listOfNotNull(
+                    if (item.album.local) "The file on this phone" else "On your Navidrome server",
+                    file?.line()?.ifBlank { null },
+                    file?.bytes?.takeIf { it > 0 }?.let { size(it) + if (seconds > 0) ", ${duration(seconds)}" else "" },
+                    if (streamed && seconds > 0) "Plays as MP3 at $kbps kbps, about ${size(kbps * 1000L / 8 * seconds)}" else null,
+                )
+            }
+            lines.forEach { Txt(it, 13f, Modifier.padding(top = 4.dp), color = C.sub) }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF404040)))
+        Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f) { done(); Connect.settings(Section.Quality) }.padding(start = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(G.Gear, 18.dp, C.text, back = Card)
+            Txt("Change quality settings", 14f, Modifier.padding(start = 12.dp))
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
 /** A device in Connect: Spotify's grey icon, the name, a green tick where it plays, and the dots for its menu. */
 @Composable
-private fun DeviceRow(icon: G, name: String, on: Boolean, more: (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun DeviceRow(icon: G, name: String, on: Boolean, more: (() -> Unit)? = null, note: String? = null, onClick: () -> Unit) {
+    // A device that can't be reached now ([note]): the whole row dimmed with the reason under the name, as Spotify's.
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).then(if (note != null) Modifier.graphicsLayer { alpha = 0.35f } else Modifier).padding(start = 20.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { Icon(icon, 20.2.dp, C.sub, back = Color(0xFF1F1F1F)) }
-        Txt(name, 16f, Modifier.padding(start = 12.4.dp).weight(1f))
+        Column(Modifier.padding(start = 12.4.dp).weight(1f)) {
+            Txt(name, 16f)
+            if (note != null) Txt(note, 13f, color = C.sub)
+        }
         if (on) Icon(G.Tick, 14.dp, C.green, Modifier.padding(end = 6.dp))
         if (more != null) Box(Modifier.size(48.dp).label("More for $name").press(0.9f, more), contentAlignment = Alignment.Center) { Icon(G.Dots, 3.4.dp, back = Color(0xFF1F1F1F)) }
         else Spacer(Modifier.width(48.dp))

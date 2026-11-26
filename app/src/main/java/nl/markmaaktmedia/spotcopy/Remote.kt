@@ -44,7 +44,8 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /** A phone running PixelPlayer as remote player ("Use as remote player" on), reached over Bluetooth or, for tests, TCP. */
-data class RemotePhone(val name: String, val address: String, val tcp: Boolean = false) {
+/** [busy]: paired and has PixelPlayer's remote player, but it didn't answer (it plays for another phone or app now). */
+data class RemotePhone(val name: String, val address: String, val tcp: Boolean = false, val busy: Boolean = false) {
     val key get() = (if (tcp) "tcp:" else "bt:") + address
 }
 
@@ -161,7 +162,12 @@ object Remote {
                 // Never knock on the phone that plays: the knock would take its line over.
                 val playing = active
                 if (playing?.key == phone.key) { found += playing; continue }
-                val answered = probe(phone) ?: continue
+                val answered = probe(phone)
+                if (answered == null) {
+                    // It has PixelPlayer's remote player but won't take us now: shown dimmed, as Spotify shows a device it can't reach.
+                    if (!phone.tcp && phone.address in withService) found += phone.copy(busy = true)
+                    continue
+                }
                 found += answered
                 devices = (found + devices).distinctBy { it.key }
             }
@@ -212,6 +218,9 @@ object Remote {
         }
     }
 
+    /** Paired phones that say they have PixelPlayer's remote player (from their Bluetooth service list). */
+    private var withService: Set<String> = emptySet()
+
     /** Paired phones; headphones, speakers and cars are left out, as knocking on those holds the radio for nothing. */
     @SuppressLint("MissingPermission")
     private fun pairedPhones(): List<RemotePhone> {
@@ -219,10 +228,12 @@ object Remote {
         val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
         return runCatching {
             if (!adapter.isEnabled) return emptyList()
-            adapter.bondedDevices.orEmpty().filter { d ->
+            val phones = adapter.bondedDevices.orEmpty().filter { d ->
                 val major = d.bluetoothClass?.majorDeviceClass
                 major == null || major == BluetoothClass.Device.Major.PHONE
-            }.map { d -> RemotePhone((if (Build.VERSION.SDK_INT >= 30) d.alias else null) ?: d.name ?: d.address, d.address) }
+            }
+            withService = phones.filter { d -> d.uuids?.any { it.uuid == SERVICE_UUID } == true }.map { it.address }.toSet()
+            phones.map { d -> RemotePhone((if (Build.VERSION.SDK_INT >= 30) d.alias else null) ?: d.name ?: d.address, d.address) }
         }.getOrDefault(emptyList())
     }
 

@@ -64,8 +64,8 @@ fun Txt(
         color = color,
         fontSize = size.sp,
         // Measured with Spotify Mix on the Oppo: bold text up to 24 sp (sheet titles, page and section headers) is 700;
-        // only the big titles of lists, albums and artists are 800.
-        fontWeight = if (size >= 28f && weight >= FontWeight.Bold) FontWeight.ExtraBold else weight,
+        // only the big titles of lists, albums and artists are 800 ("Very high" at 32 sp in Connect is still 700).
+        fontWeight = if (size >= 36f && weight >= FontWeight.Bold) FontWeight.ExtraBold else weight,
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
         // Titles (big and bold): weight 800, as Spotify's measured. Figtree also sits 0.019 em tighter to look like Spotify

@@ -318,6 +318,16 @@ object Navidrome {
         else url(server!!, user, token, salt, "stream", "id" to id)).toString()
     fun cover(id: String) = url(server!!, user, token, salt, "getCoverArt", "id" to id, "size" to "600").toString()
 
+    /** What the server knows about a song's file: format, bit rate, sample rate, bit depth and size. Reads only. */
+    suspend fun fileInfo(item: Item): FileInfo? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            get(base, user, token, salt, "getSong", "id" to item.key.removePrefix("nd:"))?.optJSONObject("song")?.let { s ->
+                FileInfo(s.optString("suffix").uppercase(), s.optInt("bitRate"), s.optInt("samplingRate"), s.optInt("bitDepth"), s.optLong("size"))
+            }
+        }.getOrNull()
+    }
+
     /** Lyrics the server keeps for a song: synced (OpenSubsonic) when it has them, else plain. */
     suspend fun lyrics(item: Item): String? = withContext(Dispatchers.IO) {
         val base = server ?: return@withContext null
