@@ -24,6 +24,8 @@ object C {
     val text = Color.White
     val sub = Color(0xFFB3B3B3)
     val dim = Color(0xFF7A7A7A)
+    /** A row picked up to move it. */
+    val lift = Color(0xFF2A2A2A)
     val green = Color(0xFF1ED760)
 }
 

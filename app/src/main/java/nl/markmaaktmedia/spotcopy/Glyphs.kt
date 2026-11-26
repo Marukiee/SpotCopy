@@ -28,7 +28,7 @@ enum class G(val aspect: Float = 1f) {
     Home, HomeOn, Search, SearchOn, Library, LibraryOn, Create,
     Shuffle(160f / 146f), Loop(160f / 148f), Prev, Next, Queue, Connect(160f / 150f),
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
-    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded,
+    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle,
 }
 
 /**
@@ -229,6 +229,10 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             val lw = w * 0.085f
             drawLine(back, n(0.5f, 0.26f), n(0.5f, 0.7f), lw, StrokeCap.Round)
             stroke(Path().apply { moveTo(0.32f * w, 0.53f * h); lineTo(0.5f * w, 0.71f * h); lineTo(0.68f * w, 0.53f * h) }, back, lw)
+        }
+        G.Handle -> {
+            val lw = line(0.085f)
+            for (f in listOf(0.3f, 0.5f, 0.7f)) drawLine(c, n(0.1f, f), n(0.9f, f), lw, StrokeCap.Round)
         }
         G.Tick -> stroke(Path().apply { moveTo(0.06f * w, 0.52f * h); lineTo(0.36f * w, 0.86f * h); lineTo(0.94f * w, 0.12f * h) }, c, h * 0.13f)
         G.AddQueue -> {

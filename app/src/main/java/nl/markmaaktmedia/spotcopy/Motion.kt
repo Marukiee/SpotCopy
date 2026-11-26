@@ -20,6 +20,8 @@ object Motion {
     val fadeOut = tween<Float>(200)
     val up = tween<Float>(340, easing = decelerate)
     val down = tween<Float>(260, easing = accelerate)
+    /** Spotify's buttons and chips: scale and colour in 0.15 s, cubic-bezier(0.3, 0, 0, 1). */
+    val tap = CubicBezierEasing(0.3f, 0f, 0f, 1f)
 }
 
 /** A tap without the grey press overlay. Also used to keep taps from falling through to what lies underneath. */

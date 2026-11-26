@@ -1,6 +1,20 @@
 package nl.markmaaktmedia.spotcopy
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,13 +87,49 @@ fun QueueScreen(onClose: () -> Unit) {
             }
             Spacer(Modifier.width(44.dp))
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item { Txt("Now playing", 16f, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp), weight = Bold) }
-            item { QueueRow(item, current = true, onClick = {}) }
-            item { Txt(if (from == null) "Next up" else "Next from: ${from.title}", 16f, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp), weight = Bold, lines = 2) }
-            if (Now.upNext.isEmpty()) item { Txt("Nothing after this song.", 14f, Modifier.padding(horizontal = 16.dp), color = C.sub) }
-            items(Now.upNext, key = { "${it}_${Now.queue.getOrNull(it)?.key}" }) { i ->
-                Now.queue.getOrNull(i)?.let { q -> QueueRow(q, current = false, onClick = { Now.jump(i) }, onRemove = { Now.remove(i) }) }
+        val list = rememberLazyListState()
+        val density = LocalDensity.current
+        val drag = remember { QueueDrag() }
+        val keys = Now.upNext.map { "${it}_${Now.queue.getOrNull(it)?.key}" }
+        val current = rememberUpdatedState(keys)
+        val feel = LocalHapticFeedback.current
+        // While a song is held near the top or bottom edge, the list scrolls along under it.
+        LaunchedEffect(drag.from >= 0) {
+            if (drag.from < 0) return@LaunchedEffect
+            val edge = 72.dp.value * density.density
+            while (true) {
+                val h = list.layoutInfo.viewportSize.height
+                val v = when {
+                    drag.y < edge -> -(edge - drag.y) / edge * 22f
+                    drag.y > h - edge -> (drag.y - (h - edge)) / edge * 22f
+                    else -> 0f
+                }
+                if (v != 0f) { list.scrollBy(v); drag.measure(list, current.value) }
+                withFrameNanos { }
+            }
+        }
+        Box(Modifier.weight(1f).queueDrag(list, current, drag, 48.dp.value * density.density) {
+            feel.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        }) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
+                item { Txt("Now playing", 16f, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp), weight = Bold) }
+                item { QueueRow(item, current = true, onClick = {}) }
+                item { Txt(if (from == null) "Next up" else "Next from: ${from.title}", 16f, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp), weight = Bold, lines = 2) }
+                if (Now.upNext.isEmpty()) item { Txt("Nothing after this song.", 14f, Modifier.padding(horizontal = 16.dp), color = C.sub) }
+                itemsIndexed(Now.upNext, key = { p, _ -> keys[p] }) { p, i ->
+                    Now.queue.getOrNull(i)?.let { q ->
+                        QueueRow(q, current = false, Modifier.graphicsLayer { alpha = if (drag.from == p) 0.35f else 1f }, onClick = { Now.jump(i) }, onRemove = { Now.remove(i) }, handle = true)
+                    }
+                }
+            }
+            // The song under your finger.
+            Now.upNext.getOrNull(drag.from)?.let(Now.queue::getOrNull)?.let { q ->
+                QueueRow(q, current = false, Modifier.offset { IntOffset(0, (drag.y - drag.grab).roundToInt()) }.graphicsLayer { alpha = 0.9f }.background(C.lift), onClick = {}, onRemove = {}, handle = true)
+            }
+            // Where the song lands: a green line between the rows, as on the Mac, drawn over the song you hold.
+            val line = drag.lineY
+            if (drag.from >= 0 && line != null && drag.gap != drag.from && drag.gap != drag.from + 1) {
+                Box(Modifier.offset { IntOffset(0, line - 1.dp.roundToPx()) }.padding(horizontal = 16.dp).fillMaxWidth().height(2.dp).background(C.green))
             }
         }
         Row(
@@ -97,9 +147,77 @@ fun QueueScreen(onClose: () -> Unit) {
     }
 }
 
+/** A song being dragged to another place in the queue; positions count in the "Next up" list. */
+private class QueueDrag {
+    var from by mutableIntStateOf(-1)
+    /** The finger, from the top of the list. */
+    var y by mutableFloatStateOf(0f)
+    /** Where the finger holds the row, from the row's top. */
+    var grab = 0f
+    var height = 0
+    /** The slot it would land in: 0 is before the first song, n after the last. */
+    var gap by mutableIntStateOf(-1)
+    var lineY by mutableStateOf<Int?>(null)
+
+    fun measure(list: androidx.compose.foundation.lazy.LazyListState, keys: List<String>) {
+        val at = keys.withIndex().associate { (p, k) -> k to p }
+        val rows = list.layoutInfo.visibleItemsInfo.mapNotNull { info -> at[info.key]?.let { it to info } }
+        if (rows.isEmpty()) return
+        val middle = y - grab + height / 2f
+        val below = rows.firstOrNull { (_, info) -> info.offset + info.size / 2f > middle }
+        gap = below?.first ?: (rows.last().first + 1)
+        lineY = below?.second?.offset ?: rows.last().second.let { it.offset + it.size }
+    }
+
+    fun end() {
+        val p = from
+        val q = if (gap > p) gap - 1 else gap
+        val next = Now.upNext
+        if (gap >= 0 && q != p && p in next.indices && q in next.indices) Now.move(next[p], next[q])
+        from = -1; gap = -1; lineY = null
+    }
+}
+
+/**
+ * Hold the handle on the right of a song and drag it up or down. Watched on the whole list, not on the row, so the
+ * drag keeps going when the row itself scrolls out of view.
+ */
+private fun Modifier.queueDrag(
+    list: androidx.compose.foundation.lazy.LazyListState,
+    keys: androidx.compose.runtime.State<List<String>>,
+    drag: QueueDrag,
+    zone: Float,
+    onStart: () -> Unit,
+): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.position.x < size.width - zone) return@awaitEachGesture
+        val ks = keys.value
+        val hit = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key in ks && down.position.y >= it.offset && down.position.y < it.offset + it.size }
+            ?: return@awaitEachGesture
+        if (Now.shuffle) { Toast.show("Turn off shuffle to change the order"); return@awaitEachGesture }
+        down.consume()
+        drag.grab = down.position.y - hit.offset
+        drag.height = hit.size
+        drag.y = down.position.y
+        drag.from = ks.indexOf(hit.key)
+        onStart()
+        drag.measure(list, ks)
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            change.consume()
+            if (!change.pressed) break
+            drag.y = change.position.y.coerceIn(0f, size.height.toFloat())
+            drag.measure(list, keys.value)
+        }
+        drag.end()
+    }
+}
+
 @Composable
-private fun QueueRow(item: Item, current: Boolean, onClick: () -> Unit, onRemove: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().press(0.98f, onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun QueueRow(item: Item, current: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit, onRemove: (() -> Unit)? = null, handle: Boolean = false) {
+    Row(modifier.fillMaxWidth().press(0.98f, onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(item.album.cover, 48.dp, 3.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,6 +227,7 @@ private fun QueueRow(item: Item, current: Boolean, onClick: () -> Unit, onRemove
             Txt(item.track.artistLine(), 13.5f, color = C.sub)
         }
         if (onRemove != null) Box(Modifier.size(44.dp).label("Remove ${item.track.title}").press(0.9f, onRemove), contentAlignment = Alignment.Center) { Icon(G.Close, 13.dp, C.sub) }
+        if (handle) Box(Modifier.size(44.dp).label("Move ${item.track.title}"), contentAlignment = Alignment.Center) { Icon(G.Handle, 18.dp, if (Now.shuffle) C.dim else C.sub) }
     }
 }
 

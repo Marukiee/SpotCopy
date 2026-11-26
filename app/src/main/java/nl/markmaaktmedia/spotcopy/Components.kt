@@ -63,7 +63,7 @@ fun Modifier.press(scale: Float = 0.97f, onClick: () -> Unit): Modifier = hold(s
 fun Modifier.hold(scale: Float = 0.97f, onLong: (() -> Unit)?, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) scale else 1f, tween(if (pressed) 90 else 160), label = "press")
+    val s by animateFloatAsState(if (pressed) scale else 1f, tween(150, easing = Motion.tap), label = "press")
     val feel = androidx.compose.ui.platform.LocalHapticFeedback.current
     graphicsLayer { scaleX = s; scaleY = s; alpha = if (pressed) 0.7f else 1f }.then(
         if (onLong == null) Modifier.clickable(interactionSource = source, indication = null, onClick = onClick)
@@ -119,7 +119,7 @@ fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter) {
 
 @Composable
 fun Chip(label: String, selected: Boolean = false, onClick: () -> Unit = {}) {
-    val back by animateColorAsState(if (selected) C.green else C.chip, tween(200), label = "chip")
+    val back by animateColorAsState(if (selected) C.green else C.chip, tween(150, easing = Motion.tap), label = "chip")
     Box(
         Modifier.height(32.dp).clip(CircleShape).background(back).press(0.95f, onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
