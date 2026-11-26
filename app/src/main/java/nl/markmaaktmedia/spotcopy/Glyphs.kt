@@ -45,6 +45,8 @@ private val traced = mapOf(
     G.Plus to R.drawable.ic_sp_plus, G.Create to R.drawable.ic_sp_plus, G.Home to R.drawable.ic_sp_home,
     G.HomeOn to R.drawable.ic_sp_home_on, G.Search to R.drawable.ic_sp_search, G.SearchOn to R.drawable.ic_sp_search_on,
     G.Library to R.drawable.ic_sp_library, G.LibraryOn to R.drawable.ic_sp_library_on, G.SearchField to R.drawable.ic_sp_search_field, G.Expand to R.drawable.ic_sp_expand,
+    G.Radio to R.drawable.ic_sp_radio, G.Close to R.drawable.ic_sp_close, G.AddQueue to R.drawable.ic_sp_add_queue,
+    G.Disc to R.drawable.ic_sp_album, G.Person to R.drawable.ic_sp_artist, G.Moon to R.drawable.ic_sp_sleep,
 )
 
 /** One icon at a height; the width follows the icon's own proportions. */

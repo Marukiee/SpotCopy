@@ -164,6 +164,11 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF3F3F3F)))
         Spacer(Modifier.height(6.dp))
         if (item != null) {
+            val liked = Now.liked(item)
+            Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f) { Now.toggleLike(item); done() }.padding(start = 16.4.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { LikedCover(24.dp, 2.3.dp) }
+                Txt(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", 16f, Modifier.padding(start = 12.6.dp))
+            }
             MenuRow(G.AddCircle, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(listOf(item.key)) }
             // Only inside one of your own playlists: take the song out of it again.
             val mine = menu.from as? Ref.Playlist
@@ -191,9 +196,10 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
 
 @Composable
 private fun MenuRow(icon: G, label: String, tint: Color = C.text, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f, onClick).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(icon, 22.dp, tint, back = C.sheet) }
-        Txt(label, 16f, Modifier.padding(start = 16.dp), weight = Medium)
+    // As measured on Spotify's sheet: rows of 56 dp, the icon centred 28.4 dp in, the label from 53 dp, 16 sp.
+    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(start = 16.4.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(icon, 22.dp, tint, back = C.sheet) }
+        Txt(label, 16f, Modifier.padding(start = 12.6.dp))
     }
 }
 
@@ -201,9 +207,9 @@ private fun MenuRow(icon: G, label: String, tint: Color = C.text, onClick: () ->
 @Composable
 private fun SleepRow(onClick: () -> Unit) {
     val left = Sleep.label()
-    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f, onClick).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(G.Moon, 22.dp, if (left != null) C.green else C.text, back = C.sheet) }
-        Txt(if (left != null) "Sleep timer: $left" else "Sleep timer", 16f, Modifier.padding(start = 16.dp), color = if (left != null) C.green else C.text, weight = Medium)
+    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(start = 16.4.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(G.Moon, 24.dp, if (left != null) C.green else C.text, back = C.sheet) }
+        Txt(if (left != null) "Sleep timer: $left" else "Sleep timer", 16f, Modifier.padding(start = 12.6.dp), color = if (left != null) C.green else C.text)
     }
 }
 

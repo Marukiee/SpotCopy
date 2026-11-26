@@ -94,11 +94,7 @@ fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier
         Art.Blank -> Box(modifier.size(size).clip(RoundedCornerShape(radius)).background(Color(0xFF333333)), contentAlignment = Alignment.Center) {
             Icon(G.Note, size * 0.36f, C.sub)
         }
-        Art.Liked -> Box(
-            modifier.size(size).clip(RoundedCornerShape(radius))
-                .background(Brush.linearGradient(listOf(Color(0xFF3B21D6), Color(0xFF8E7BEF), Color(0xFFC9C2F5)))),
-            contentAlignment = Alignment.Center,
-        ) { Icon(G.Heart, size * 0.36f, Color.White) }
+        Art.Liked -> LikedCover(size, radius, modifier)
         is Art.Mix -> Box(modifier.size(size).clip(RoundedCornerShape(radius))) {
             Cover(art.model, size, 0.dp)
             // Our own mix mark: a band in the cover's colour along the bottom with the number.
@@ -323,4 +319,56 @@ fun Fold(visible: Boolean, content: @Composable () -> Unit) {
         enter = androidx.compose.animation.fadeIn(Motion.fadeIn) + androidx.compose.animation.expandHorizontally(tween(280)),
         exit = androidx.compose.animation.fadeOut(Motion.fadeOut) + androidx.compose.animation.shrinkHorizontally(tween(220)),
     ) { content() }
+}
+
+/** Spotify's Liked Songs cover: #450AF5 to #C4EFD9 from corner to corner, and a white heart a little over a third wide. */
+@Composable
+fun LikedCover(size: Dp, radius: Dp = size * 0.1f, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(radius)).background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFF8B6CE7), Color(0xFFC4EFD9)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(size * 0.35f, size * 0.35f * 117f / 125f)) { drawPath(likedHeart(this.size.width), Color.White) }
+    }
+}
+
+/**
+ * The heart, as PixelPlayer Mac draws it (LikedHeart, measured on Spotify): a box 125 wide, two lobes of radius 34.5
+ * at x 34 and 91, the point at 62.5 / 117, rounded off with 9.
+ */
+fun likedHeart(width: Float): androidx.compose.ui.graphics.Path {
+    val u = width / 125f
+    val r = 34.5
+    val reach = kotlin.math.acos(r / kotlin.math.hypot(62.5 - 34, 117 - 34.5))
+    val base = kotlin.math.atan2(117 - 34.5, 62.5 - 34)
+    val leftAngle = base + reach
+    val rightAngle = Math.PI - leftAngle
+    val dip = kotlin.math.atan2(-kotlin.math.sqrt(r * r - 28.5 * 28.5), 28.5)
+    fun pt(x: Double, y: Double) = androidx.compose.ui.geometry.Offset((x * u).toFloat(), (y * u).toFloat())
+    val start = pt(34 + r * kotlin.math.cos(leftAngle), 34.5 + r * kotlin.math.sin(leftAngle))
+    val end = pt(91 + r * kotlin.math.cos(rightAngle), 34.5 + r * kotlin.math.sin(rightAngle))
+    val tip = pt(62.5, 117.0)
+    fun deg(a: Double) = Math.toDegrees(a).toFloat()
+    // Both lobes run clockwise on screen, from where the side leaves them over the top to the dip in the middle.
+    val leftSweep = (deg(dip) + 360f - deg(leftAngle)) % 360f
+    val rightStart = deg(Math.PI - dip)
+    val rightSweep = (deg(rightAngle) + 360f - rightStart) % 360f
+    // The rounded point: stop both sides short of the tip by what a radius of 9 needs, and curve through the tip.
+    val half = kotlin.math.atan2((tip.x - start.x).toDouble(), (tip.y - start.y).toDouble())
+    val cut = (9 * u / kotlin.math.tan(Math.PI / 2 - half)).toFloat().coerceAtLeast(0f)
+    fun toward(from: androidx.compose.ui.geometry.Offset, d: Float): androidx.compose.ui.geometry.Offset {
+        val v = from - tip
+        val len = kotlin.math.hypot(v.x, v.y)
+        return tip + v * (d / len)
+    }
+    return androidx.compose.ui.graphics.Path().apply {
+        moveTo(start.x, start.y)
+        arcTo(androidx.compose.ui.geometry.Rect(pt(34 - r, 34.5 - r), pt(34 + r, 34.5 + r)), deg(leftAngle), leftSweep, false)
+        arcTo(androidx.compose.ui.geometry.Rect(pt(91 - r, 34.5 - r), pt(91 + r, 34.5 + r)), rightStart, rightSweep, false)
+        val a = toward(end, cut)
+        val b = toward(start, cut)
+        lineTo(a.x, a.y)
+        quadraticTo(tip.x, tip.y, b.x, b.y)
+        close()
+    }
 }
