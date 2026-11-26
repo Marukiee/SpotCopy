@@ -177,16 +177,12 @@ private fun Welcome() {
     }
 }
 
-/** For choosing the app icon: "a", "b" or "c" from the test intent shows that one (until Mark has picked). */
-var iconTry: String? = null
-
 /** SpotCopy's logo: the green round of the app icon, as large as [size]. */
 @Composable
 private fun Logo(size: Dp, modifier: Modifier = Modifier) {
-    val icon = when (iconTry) { "a" -> R.drawable.ic_fg_a; "b" -> R.drawable.ic_fg_b; "c" -> R.drawable.ic_fg_c; "d" -> R.drawable.ic_fg_d; "e" -> R.drawable.ic_fg_e; else -> R.drawable.ic_fg }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         // The icon is drawn for a 108 dp adaptive icon; its green round is 66 of that.
-        Image(painterResource(icon), null, Modifier.requiredSize(size * (108f / 66f)))
+        Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(size * (108f / 66f)))
     }
 }
 

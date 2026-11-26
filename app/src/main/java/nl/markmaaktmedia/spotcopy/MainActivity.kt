@@ -115,7 +115,6 @@ class MainActivity : ComponentActivity() {
 
     /** For tests and screenshots: "onboarding" or "onboarding:<page>" (welcome, music, server, login, mixes) shows that page. */
     private fun openOnboarding(intent: Intent) {
-        intent.getStringExtra("icon")?.let { iconTry = it }
         val s = intent.getStringExtra("screen") ?: return
         if (!s.startsWith("onboarding")) return
         val name = s.substringAfter(":", "welcome")
