@@ -43,4 +43,4 @@ De APK komt in `app/build/outputs/apk/debug/`. Wil je hem op een emulator prober
 
 ## Licentie
 
-AGPL-3.0, zie [LICENSE](LICENSE). Het lettertype is Google Sans Flex onder de SIL Open Font License 1.1, zie [docs/licenses](docs/licenses). Gemaakt door Mark Maakt Media.
+AGPL-3.0, zie [LICENSE](LICENSE). Het lettertype is Figtree onder de SIL Open Font License 1.1, zie [docs/licenses](docs/licenses). Gemaakt door Mark Maakt Media.

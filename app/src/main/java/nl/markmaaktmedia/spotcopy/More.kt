@@ -229,7 +229,7 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, starts: Starts) {
             }
             Group("About")
             SettingRow("Version", BuildInfo.version)
-            SettingRow("SpotCopy", "Made by Mark Maakt Media. AGPL-3.0. Type: Google Sans Flex, SIL Open Font License.")
+            SettingRow("SpotCopy", "Made by Mark Maakt Media. AGPL-3.0. Type: Figtree, SIL Open Font License.")
         }
     }
 }

@@ -27,15 +27,14 @@ object C {
     val green = Color(0xFF1ED760)
 }
 
-/** Google Sans Flex with straight ends (rounded axis at 0): geometric, close to the feel of Spotify's type. */
+/**
+ * Figtree: of 40 free typefaces laid over Spotify's own title letters (Spotify Mix), the closest (PixelPlayer Mac
+ * measured it: 78 % of the pixels the same). One variable file covers every weight.
+ */
 @OptIn(ExperimentalTextApi::class)
-private fun flex(weight: FontWeight) = Font(
-    R.font.gflex_variable,
-    weight = weight,
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight), FontVariation.Setting("ROND", 0f)),
-)
+private fun figtree(weight: FontWeight) = Font(R.font.figtree_variable, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
 
-val Sans = FontFamily(flex(FontWeight.Normal), flex(FontWeight.Medium), flex(FontWeight.SemiBold), flex(FontWeight.Bold), flex(FontWeight.ExtraBold))
+val Sans = FontFamily(figtree(FontWeight.Normal), figtree(FontWeight.Medium), figtree(FontWeight.SemiBold), figtree(FontWeight.Bold), figtree(FontWeight.ExtraBold))
 
 private val tight = TextStyle(
     fontFamily = Sans,
@@ -59,11 +58,11 @@ fun Txt(
         modifier,
         color = color,
         fontSize = size.sp,
-        fontWeight = weight,
+        fontWeight = if (size >= 20f && weight >= FontWeight.Bold) FontWeight.ExtraBold else weight,
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
-        // Big bold titles sit a little tighter, as Spotify's do.
-        letterSpacing = (spacing ?: if (size >= 20f && weight >= FontWeight.Bold) -0.02f * size else 0f).sp,
+        // Titles (big and bold): weight 800 and 0.019 em tighter, as Spotify's measured.
+        letterSpacing = (spacing ?: if (size >= 20f && weight >= FontWeight.Bold) -0.019f * size else 0f).sp,
         textAlign = align,
         lineHeight = (size * 1.25f).sp,
         style = tight,

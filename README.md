@@ -43,4 +43,4 @@ The APK lands in `app/build/outputs/apk/debug/`. To try it on an emulator withou
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE). The typeface is Google Sans Flex under the SIL Open Font License 1.1, see [docs/licenses](docs/licenses). Made by Mark Maakt Media.
+AGPL-3.0, see [LICENSE](LICENSE). The typeface is Figtree under the SIL Open Font License 1.1, see [docs/licenses](docs/licenses). Made by Mark Maakt Media.

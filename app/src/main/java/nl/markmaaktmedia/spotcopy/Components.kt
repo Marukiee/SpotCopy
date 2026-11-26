@@ -232,8 +232,8 @@ fun BottomBar(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().height(48.8.dp)) {
             NavItem(if (tab == 0) G.HomeOn else G.Home, "Home", tab == 0, 21.dp) { onTab(0) }
-            NavItem(if (tab == 1) G.SearchOn else G.Search, "Search", tab == 1, 19.8.dp) { onTab(1) }
-            NavItem(if (tab == 2) G.LibraryOn else G.Library, "Your Library", tab == 2, 19.dp) { onTab(2) }
+            NavItem(if (tab == 1) G.SearchOn else G.Search, "Search", tab == 1, 21.3.dp) { onTab(1) }
+            NavItem(if (tab == 2) G.LibraryOn else G.Library, "Your Library", tab == 2, 20.2.dp) { onTab(2) }
         }
         Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
     }
@@ -243,7 +243,7 @@ fun BottomBar(
 private fun androidx.compose.foundation.layout.RowScope.NavItem(icon: G, label: String, selected: Boolean, iconHeight: Dp, onClick: () -> Unit) {
     // As measured: the icon 5.3 dp from the top, the label centred 36.6 dp down.
     Box(Modifier.weight(1f).fillMaxHeight().label(label).press(0.92f, onClick)) {
-        Box(Modifier.align(Alignment.TopCenter).padding(top = 5.3.dp).height(21.dp), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 5.3.dp).height(22.dp), contentAlignment = Alignment.TopCenter) {
             Icon(icon, iconHeight, if (selected) C.text else C.sub)
         }
         Txt(label, 10.5f, Modifier.align(Alignment.TopCenter).padding(top = 30.dp), color = if (selected) C.text else C.sub, weight = if (selected) Semi else Medium)

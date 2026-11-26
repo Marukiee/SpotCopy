@@ -54,7 +54,7 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
                 Box(Modifier.label("Settings").press(0.92f, onProfile)) { Avatar() }
                 Spacer(Modifier.width(16.dp))
                 Txt("Your Library", 24f, Modifier.weight(1f), weight = Bold)
-                Box(Modifier.size(48.dp).label("Search Your Library").press(0.9f, onSearch), contentAlignment = Alignment.Center) { Icon(G.Search, 19.8.dp) }
+                Box(Modifier.size(48.dp).label("Search Your Library").press(0.9f, onSearch), contentAlignment = Alignment.Center) { Icon(G.Search, 21.3.dp) }
                 Box(Modifier.size(48.dp).label("Create playlist").press(0.9f, onCreate), contentAlignment = Alignment.Center) { Icon(G.Plus, 22.1.dp) }
             }
             Row(
