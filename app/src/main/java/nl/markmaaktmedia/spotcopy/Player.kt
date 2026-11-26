@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun PlayerScreen(
     onClose: () -> Unit, onDevices: () -> Unit, onQueue: () -> Unit, onLyrics: () -> Unit,
-    pulled: () -> Boolean, onPull: (Float) -> Unit, onRelease: (Float) -> Unit,
+    pulled: () -> Boolean, onPull: (Float) -> Unit, onRelease: (Float) -> Unit, open: (Ref) -> Unit,
 ) {
     val item = Now.item ?: return
     val album = item.album
@@ -102,8 +102,11 @@ fun PlayerScreen(
                     Box(Modifier.padding(start = 8.dp, top = 15.dp).size(42.dp).label("Close player").press(0.9f, onClose), contentAlignment = Alignment.Center) {
                         Icon(G.Down, 11.dp)
                     }
-                    Column(Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val from = Now.from?.let(Lib::find)
+                    val from = Now.from?.let(Lib::find)
+                    Column(
+                        Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp).press(0.97f) { from?.let { open(it.ref) } },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Txt(if (from == null) "Playing" else "Playing from ${from.kind.name.lowercase().replaceFirstChar { it.uppercase() }}", 11f, align = TextAlign.Center)
                         Txt(from?.title ?: album.title, 12.5f, weight = Bold, align = TextAlign.Center)
                     }
@@ -117,10 +120,12 @@ fun PlayerScreen(
                 // While the lyrics are still being looked up it keeps the size it had, and any change glides.
                 val looking = Lyrics.of(item) == Lyrics.State.Looking
                 val held = remember { booleanArrayOf(false) }
-                if (!looking) held[0] = words?.synced == true
+                if (!looking) held[0] = words?.synced == true && Store.flag("lyricLine", true)
                 val withLine = held[0]
                 val side by androidx.compose.animation.core.animateDpAsState(if (withLine) 47.2.dp else 24.dp, tween(300), label = "cover")
-                val lineSpace by androidx.compose.animation.core.animateDpAsState(if (withLine) 144.dp else 36.dp, tween(300), label = "line")
+                val above by androidx.compose.animation.core.animateDpAsState(if (withLine) 0.dp else 40.8.dp, tween(300), label = "above")
+                val lineSpace by androidx.compose.animation.core.animateDpAsState(if (withLine) 144.dp else 57.2.dp, tween(300), label = "line")
+                Spacer(Modifier.height(above))
                 Box(Modifier.fillMaxWidth().padding(horizontal = side)) {
                     coil.compose.AsyncImage(
                         album.cover, null,
@@ -135,8 +140,8 @@ fun PlayerScreen(
                 // Title and artist, with the like button at the right.
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Txt(item.track.title, 20f, Modifier.height(26.3.dp), weight = Bold)
-                        Txt(item.track.artistLine(), 16f, Modifier.height(24.8.dp), color = Color.White.copy(alpha = 0.7f))
+                        Txt(item.track.title, 20f, Modifier.height(26.3.dp).press(0.97f) { open(Ref.AlbumOf(album.id)) }, weight = Bold)
+                        Txt(item.track.artistLine(), 16f, Modifier.height(24.8.dp).press(0.97f) { open(Ref.Artist(album.artist)) }, color = Color.White.copy(alpha = 0.7f))
                     }
                     LikeButton(item, 31.6.dp, tint, box = 50.dp)
                 }

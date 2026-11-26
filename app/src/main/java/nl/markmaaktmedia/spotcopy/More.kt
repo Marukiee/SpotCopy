@@ -224,6 +224,10 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, starts: Starts) {
             SettingRow("Speakers", if (Sonos.speakers.isEmpty()) "None found yet. They show up in Connect to a device." else Sonos.speakers.joinToString(", ") { it.name })
             SettingRow("Add a speaker by address", "For a network where speakers can't be found by themselves.", onClick = { Ask.open = Ask.Kind.SonosHost })
             Group("Playback")
+            var line by remember { mutableStateOf(Store.flag("lyricLine", true)) }
+            SettingRow("Lyrics under the cover", "Shows the line being sung under the cover in the player, as Spotify does.", toggle = line) {
+                line = !line; Store.setFlag("lyricLine", line)
+            }
             SettingRow("Look up lyrics online", "Asks LRCLIB for lyrics that aren't in the file or on your server. Sends the song's title and artist.", toggle = lrclib) {
                 lrclib = !lrclib; Store.setFlag("lrclib", lrclib)
             }
@@ -330,6 +334,8 @@ object Ask {
         data object SonosHost : Kind
         data object Sleep : Kind
         data object Sort : Kind
+        data class Room(val uuid: String) : Kind
+        data class SavedIn(val key: String) : Kind
     }
     var open by mutableStateOf<Kind?>(null)
 }
@@ -349,6 +355,8 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
             }
             Ask.Kind.Name -> NameField("What should we call you?", "Your name", "Save", start = Store.name.ifBlank { Navidrome.user.replaceFirstChar { it.uppercase() } }) { Store.rename(it); done() }
             Ask.Kind.Sleep -> SleepSheet(done)
+            is Ask.Kind.Room -> RoomSheet(kind.uuid, done)
+            is Ask.Kind.SavedIn -> SavedInSheet(kind.key, done)
             Ask.Kind.Sort -> {
                 // As Spotify's sort sheet: the choice in green with a tick.
                 Txt("Sort by", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
@@ -376,7 +384,7 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
             is Ask.Kind.AddTo -> {
                 Txt("Add to playlist", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
                 Row(Modifier.fillMaxWidth().press(0.98f) { Ask.open = Ask.Kind.NewPlaylist(kind.songs) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF333333)), contentAlignment = Alignment.Center) { Icon(G.Plus, 20.dp) }
+                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF333333)), contentAlignment = Alignment.Center) { Icon(G.Plus, 20.dp, C.sub) }
                     Txt("New playlist", 16f, Modifier.padding(start = 14.dp), weight = Medium)
                 }
                 val yours = Lists.yours()
@@ -436,3 +444,37 @@ object BuildInfo {
 }
 
 val SORTS = listOf("Recents", "Recently added", "Alphabetical", "Creator")
+
+/** Spotify's "Saved in": Liked Songs and your playlists, each with a tick or a plus; New playlist at the top right. */
+@Composable
+fun SavedInSheet(key: String, done: () -> Unit) {
+    val item = Lib.item(key) ?: return
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Txt("Saved in", 22f, Modifier.weight(1f), weight = Bold)
+        Txt("New playlist", 15f, Modifier.press(0.95f) { Ask.open = Ask.Kind.NewPlaylist(listOf(key)) }, color = C.green, weight = Bold)
+    }
+    SavedRow({ LikedCover(48.dp, 3.dp) }, "Liked Songs", null, Now.liked(item)) { Now.toggleLike(item) }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF3F3F3F)))
+    Lists.yours().forEach { (id, name) ->
+        val c = Lib.open(Ref.Playlist(id))
+        val inIt = c.items.any { it.key == Lib.here(item).key || it.key == Lib.onServer(item)?.key }
+        SavedRow({ ArtView(c.art, 48.dp, 3.dp) }, name, "by ${c.owner} • ${Lib.songs(c.items.size)}", inIt) {
+            if (inIt) Lists.remove(id, item) else Lists.add(id, listOf(item))
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+private fun SavedRow(art: @Composable () -> Unit, name: String, sub: String?, on: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(72.dp).press(0.98f, onClick).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        art()
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Txt(name, 16f)
+            if (sub != null) Txt(sub, 13.5f, color = C.sub)
+        }
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            if (on) Icon(G.Check, 22.5.dp, C.green, back = C.sheet) else Icon(G.AddCircle, 22.5.dp, C.sub)
+        }
+    }
+}

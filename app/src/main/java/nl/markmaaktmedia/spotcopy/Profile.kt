@@ -49,7 +49,7 @@ fun ProfilePanel(go: (Dest) -> Unit) {
 @Composable
 private fun PanelRow(icon: G, label: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(icon, 22.dp, C.text, back = Color(0xFF181818)) }
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(icon, 22.dp, C.sub, back = Color(0xFF181818)) }
         Txt(label, 16f, Modifier.padding(start = 16.dp), weight = Medium)
     }
 }

@@ -1,6 +1,7 @@
 package nl.markmaaktmedia.spotcopy
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -154,8 +155,29 @@ fun GreenPlay(size: Dp = 52.dp, playing: Boolean = false, onClick: () -> Unit = 
 @Composable
 fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier, box: Dp = size + 18.dp) {
     val liked = Now.liked(item)
-    Box(modifier.size(box).label(if (liked) "Remove from Liked Songs" else "Add to Liked Songs").press(0.9f) { Now.toggleLike(item) }, contentAlignment = Alignment.Center) {
-        if (liked) Icon(G.Check, size, C.green, back = back) else Icon(G.AddCircle, size, C.text)
+    // Liking pops the button up and back, and the plus turns into the green tick (and back) with a little spring.
+    val pop = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    Box(
+        // As on Spotify: the plus saves to Liked Songs; the green tick opens "Saved in" (Liked Songs and your playlists).
+        modifier.size(box).label(if (liked) "Saved in" else "Add to Liked Songs").press(0.9f) {
+            if (liked) Ask.open = Ask.Kind.SavedIn(item.key)
+            else {
+                Now.toggleLike(item)
+                scope.launch { pop.snapTo(0.7f); pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 500f)) }
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.animation.AnimatedContent(
+            liked,
+            Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+            transitionSpec = {
+                (androidx.compose.animation.scaleIn(tween(220), initialScale = 0.5f) + androidx.compose.animation.fadeIn(tween(160))) togetherWith
+                    (androidx.compose.animation.scaleOut(tween(160), targetScale = 0.5f) + androidx.compose.animation.fadeOut(tween(120)))
+            },
+            label = "like",
+        ) { on -> if (on) Icon(G.Check, size, C.green, back = back) else Icon(G.AddCircle, size, C.text) }
     }
 }
 

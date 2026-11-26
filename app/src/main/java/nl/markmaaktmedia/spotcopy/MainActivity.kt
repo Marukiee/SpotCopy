@@ -323,7 +323,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         if (sheetUp.value > 0f && Now.item != null) Box(Modifier.fillMaxSize().drawWithContent { translate(top = (1f - sheetUp.value) * size.height) { this@drawWithContent.drawContent() } }) {
             PlayerScreen(
                 onClose = ::closePlayer, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { lyrics = true },
-                pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release,
+                pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = open,
             )
         }
         AnimatedVisibility(queue && Now.item != null, enter = slideInVertically(Motion.enter) { it }, exit = slideOutVertically(Motion.exit) { it }) {

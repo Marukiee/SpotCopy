@@ -49,6 +49,10 @@ object Sonos {
     var positionMs by mutableStateOf(0L)
     var durationMs by mutableStateOf(0L)
     var volume by mutableIntStateOf(30)
+    /** Each room's own volume, for the rooms in the group that plays. */
+    val volumes = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    private var shares: Map<String, Int>? = null
+    private var sharesAt = 0L
     var searching by mutableStateOf(false)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -59,7 +63,12 @@ object Sonos {
     private var heard = false
     private lateinit var app: Context
 
-    fun init(context: Context) { app = context.applicationContext; Files.start(app) }
+    fun init(context: Context) {
+        app = context.applicationContext
+        Files.start(app)
+        speakers.addAll(Store.savedSpeakers())
+        discover()
+    }
 
     /** Look for speakers: SSDP on the Wi-Fi, plus the addresses added by hand, then ask one for the groups. */
     fun discover() {
@@ -74,7 +83,10 @@ object Sonos {
                 break
             }
             if (found.isEmpty()) hosts.forEach { h -> runCatching { single(h) }.getOrNull()?.let(found::add) }
-            speakers.clear(); speakers.addAll(found.distinctBy { it.uuid }.sortedBy { it.name })
+            if (found.isNotEmpty() || speakers.isEmpty()) {
+                speakers.clear(); speakers.addAll(found.distinctBy { it.uuid }.sortedBy { it.name })
+                Store.saveSpeakers(speakers)
+            }
             active = active?.let { a -> speakers.firstOrNull { it.uuid == a.uuid } ?: a }
             searching = false
         }
@@ -142,7 +154,8 @@ object Sonos {
         if (s == null) { playing = false; return }
         Now.localPause()
         Now.item?.let { send(it, Now.millis, play = true) }
-        poll = scope.launch { while (isActive) { refresh(); delay(1000) } }
+        poll = scope.launch { while (isActive) { refresh(); delay(1130) } }
+        readVolumes()
         scope.launch { runCatching { volume = call(active!!.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() ?: volume } }
     }
 
@@ -191,14 +204,64 @@ object Sonos {
         scope.launch { runCatching { call(s.host, RC, "SetVolume", "InstanceID" to "0", "Channel" to "Master", "DesiredVolume" to volume.toString()) } }
     }
 
+    /** The rooms that play together with the active one, the active one first. */
+    val members: List<Speaker> get() = active?.let { a -> speakers.filter { it.coordinator == a.uuid }.sortedByDescending { it.uuid == a.uuid } }.orEmpty()
+
+    /** Read every room's volume in the group that plays. */
+    fun readVolumes() {
+        members.forEach { m ->
+            scope.launch { runCatching { call(m.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() }.getOrNull()?.let { volumes[m.uuid] = it } }
+        }
+    }
+
+    fun setRoomVolume(room: Speaker, v: Int) {
+        volumes[room.uuid] = v.coerceIn(0, 100)
+        scope.launch { runCatching { call(room.host, RC, "SetVolume", "InstanceID" to "0", "Channel" to "Master", "DesiredVolume" to volumes[room.uuid].toString()) } }
+    }
+
+    /** The group volume: the average of the rooms. */
+    val groupVolume: Int get() = members.mapNotNull { volumes[it.uuid] }.takeIf { it.isNotEmpty() }?.average()?.toInt() ?: volume
+
+    /**
+     * Set the group volume as PixelPlayer does: every room moves in proportion to where it was when the gesture
+     * began, so a quiet room does not hit 0 long before a loud one; a room at 100 stops there and the rest go on.
+     */
+    fun setGroupVolume(v: Int) {
+        val rooms = members
+        if (rooms.size < 2) { changeVolume(v); return }
+        val now = System.currentTimeMillis()
+        val base = shares?.takeIf { now - sharesAt < 1500 && it.keys == rooms.map { r -> r.uuid }.toSet() }
+            ?: rooms.associate { it.uuid to (volumes[it.uuid] ?: volume) }
+        shares = base; sharesAt = now
+        groupTargets(base, v).forEach { (uuid, t) -> rooms.firstOrNull { it.uuid == uuid }?.let { setRoomVolume(it, t) } }
+    }
+
+    fun groupTargets(base: Map<String, Int>, groupVolume: Int): Map<String, Int> {
+        val target = groupVolume.coerceIn(0, 100).toDouble()
+        val quietest = base.values.filter { it > 0 }.minOrNull() ?: return base.mapValues { target.toInt() }
+        fun spread(f: Double) = base.mapValues { (_, v) -> (v * f).coerceIn(0.0, 100.0) }
+        var low = 0.0
+        var high = 100.0 / quietest
+        repeat(40) { val mid = (low + high) / 2; if (spread(mid).values.average() < target) low = mid else high = mid }
+        return spread(high).mapValues { Math.round(it.value).toInt() }
+    }
+
     /** Put a room in the group that plays now, or take it out again. */
     fun join(room: Speaker) {
         val lead = active ?: return
-        scope.launch { runCatching { call(room.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to "x-rincon:${lead.uuid}", "CurrentURIMetaData" to "") }; discover() }
+        scope.launch {
+            runCatching { call(room.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to "x-rincon:${lead.uuid}", "CurrentURIMetaData" to "") }
+            speakers.replaceAll { if (it.uuid == room.uuid) it.copy(coordinator = lead.uuid) else it }
+            readVolumes(); discover()
+        }
     }
 
     fun leave(room: Speaker) {
-        scope.launch { runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }; discover() }
+        scope.launch {
+            runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }
+            speakers.replaceAll { if (it.uuid == room.uuid) it.copy(coordinator = it.uuid) else it }
+            volumes.remove(room.uuid); discover()
+        }
     }
 
     /** Position and state from the speaker; at the end of a song the queue moves on. */

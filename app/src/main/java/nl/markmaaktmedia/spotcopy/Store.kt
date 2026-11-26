@@ -148,6 +148,23 @@ object Store {
     fun sonosHosts(): List<String> = strings("sonos.hosts")
     fun addSonosHost(host: String) { val h = host.trim().removePrefix("http://").trimEnd('/'); if (h.isNotEmpty()) put("sonos.hosts", (sonosHosts() - h) + h) }
 
+    /** Sonos rooms marked as favourite: shown first in Connect to a device. */
+    fun sonosFavs(): List<String> = strings("sonos.favs")
+    fun toggleSonosFav(uuid: String) { val f = sonosFavs(); put("sonos.favs", if (uuid in f) f - uuid else f + uuid); favTick++ }
+    var favTick by mutableStateOf(0)
+
+    fun saveSpeakers(list: List<Speaker>) {
+        val a = JSONArray()
+        list.forEach { s -> a.put(JSONObject().put("uuid", s.uuid).put("name", s.name).put("host", s.host).put("coordinator", s.coordinator).put("group", JSONArray(s.group)).put("model", s.model)) }
+        prefs.edit().putString("sonos.speakers", a.toString()).apply()
+    }
+
+    fun savedSpeakers(): List<Speaker> = runCatching {
+        val a = JSONArray(prefs.getString("sonos.speakers", "[]") ?: "[]")
+        List(a.length()) { i -> a.getJSONObject(i).let { o -> Speaker(o.getString("uuid"), o.getString("name"), o.getString("host"), o.getString("coordinator"),
+            o.getJSONArray("group").let { g -> List(g.length()) { g.getString(it) } }, o.optString("model")) } }
+    }.getOrDefault(emptyList())
+
     fun flag(key: String, default: Boolean) = prefs.getBoolean(key, default)
     fun setFlag(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 }
