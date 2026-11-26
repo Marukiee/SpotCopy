@@ -508,8 +508,16 @@ fun SettingsSearch(onBack: () -> Unit, open: (Section?) -> Unit) {
                     )
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         val s = f.section
-                        if (s == null) { Icon(G.Gear, 11.dp, C.sub); Txt("Settings", 11.5f, Modifier.padding(start = 6.dp), color = C.sub) }
-                        else { Icon(s.icon, 11.dp, C.sub); Txt(s.title + if (f.group.isNotEmpty() && f.group != s.title) "  \u203A  " + f.group else "", 11.5f, Modifier.padding(start = 6.dp), color = C.sub) }
+                        if (s == null) { Icon(G.Gear, 11.dp, C.sub); Txt("Settings", 10.8f, Modifier.padding(start = 6.dp), color = C.sub) }
+                        else {
+                            Icon(s.icon, 11.dp, C.sub)
+                            Txt(s.title, 10.8f, Modifier.padding(start = 6.dp), color = C.sub)
+                            // Spotify's thin arrow between page and group: 7.6 dp, from the top of the capitals to the baseline.
+                            if (f.group.isNotEmpty() && f.group != s.title) {
+                                Icon(G.Chevron, 8.4.dp, C.sub, Modifier.padding(start = 4.2.dp, end = 3.8.dp).offset(y = (-1.2).dp))
+                                Txt(f.group, 10.8f, color = C.sub)
+                            }
+                        }
                     }
                 }
             }
