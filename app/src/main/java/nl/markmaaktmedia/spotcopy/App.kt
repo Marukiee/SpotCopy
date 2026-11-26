@@ -1,0 +1,19 @@
+package nl.markmaaktmedia.spotcopy
+
+import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+
+class App : Application(), ImageLoaderFactory {
+    private val images by lazy { ImageLoader.Builder(this).crossfade(180).respectCacheHeaders(false).build() }
+
+    override fun onCreate() {
+        super.onCreate()
+        Store.init(this)
+        Tints.init(this, images)
+        Lyrics.init(this)
+        BuildInfo.version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    }
+
+    override fun newImageLoader() = images
+}

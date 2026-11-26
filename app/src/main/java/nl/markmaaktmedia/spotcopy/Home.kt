@@ -6,21 +6,25 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,13 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 private val FILTERS = listOf("All", "On this phone", "Navidrome")
 
+/** What the tabs need to get music in: allow access, or connect a server. */
+data class Starts(val needsAccess: Boolean, val allow: () -> Unit, val connect: () -> Unit)
+
 @Composable
-fun HomeScreen(list: LazyListState, open: (Ref) -> Unit) {
+fun HomeScreen(list: LazyListState, open: (Ref) -> Unit, onProfile: () -> Unit, start: Starts) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var filter by remember { mutableIntStateOf(0) }
     Column(Modifier.padding(top = top)) {
@@ -46,31 +54,58 @@ fun HomeScreen(list: LazyListState, open: (Ref) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Avatar()
+            Box(Modifier.label("Settings").press(0.92f, onProfile)) { Avatar() }
             Spacer(Modifier.width(2.dp))
             Fold(filter != 0) { ClearChip { filter = 0 } }
             FILTERS.forEachIndexed { i, label ->
                 Fold(filter == 0 || filter == i) { Chip(label, selected = filter == i && i != 0) { filter = if (i == 0) 0 else i } }
             }
         }
-        AnimatedContent(filter, transitionSpec = { fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut) }, label = "filter") { f ->
-            if (f == 0) Feed(list, open) else Filtered(local = f == 1, open)
+        if (Lib.empty) Empty(start)
+        else AnimatedContent(filter, transitionSpec = { fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut) }, label = "filter") { f ->
+            if (f == 0) Feed(list, open) else Filtered(local = f == 1, open, start)
         }
+    }
+}
+
+/** No music yet: say why, and offer the way out. */
+@Composable
+fun Empty(start: Starts, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 32.dp).padding(bottom = 160.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(72.dp).clip(CircleShape).background(C.tile), contentAlignment = Alignment.Center) { Icon(G.Note, 30.dp, C.sub) }
+        Spacer(Modifier.height(20.dp))
+        Txt(if (Lib.scanning) "Looking for music" else "No music yet", 22f, weight = Bold, align = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Txt(
+            if (start.needsAccess) "Let SpotCopy see the music on this phone, or connect your Navidrome server."
+            else "SpotCopy found no music on this phone. Connect your Navidrome server, or copy music to the phone.",
+            14.5f, color = C.sub, lines = 3, align = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        if (start.needsAccess) {
+            WhitePill("Allow access to music", start.allow)
+            Spacer(Modifier.height(12.dp))
+        }
+        OutlinePill("Connect Navidrome", tall = true, onClick = start.connect)
     }
 }
 
 @Composable
 private fun Feed(list: LazyListState, open: (Ref) -> Unit) {
     LazyColumn(state = list, contentPadding = PaddingValues(top = 4.dp, bottom = 190.dp)) {
-        item { ShortcutGrid(Picks.shortcuts, open) }
+        item { ShortcutGrid(Lib.shortcuts, open) }
         item {
             SectionTitle("Jump back in")
-            CardRow(Picks.jumpBackIn.map(Lib::by), open)
+            CollectionRow(Lib.jumpBackIn, open)
         }
-        item {
+        if (Lib.mixes.isNotEmpty()) item {
             SectionTitle("Made for ${Lib.user}")
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(Picks.mixes) { m ->
+                items(Lib.mixes) { m ->
                     Column(Modifier.width(150.dp).press { open(Ref.Mix(m.n)) }) {
                         ArtView(Lib.mixArt(m), 150.dp)
                         Spacer(Modifier.height(8.dp))
@@ -81,38 +116,46 @@ private fun Feed(list: LazyListState, open: (Ref) -> Unit) {
         }
         item {
             SectionTitle("Your favourite artists")
-            ArtistRow(Picks.favourites, open)
+            ArtistRow(Lib.favourites, open)
         }
-        item {
+        if (Navidrome.albums.isNotEmpty()) item {
             SectionTitle("Recently added", small = "From Navidrome")
-            CardRow(Picks.recentlyAdded.map(Lib::by), open)
+            CardRow(Navidrome.albums.sortedByDescending { it.added }.take(10), open)
+        }
+        if (Lib.local.isNotEmpty()) item {
+            SectionTitle("Recently added", small = "On this phone")
+            CardRow(Lib.recentlyAdded, open)
         }
     }
 }
 
 /** Home with one source chosen: only what is on this phone, or only what is on the server. */
 @Composable
-private fun Filtered(local: Boolean, open: (Ref) -> Unit) {
-    val albums = Lib.albums.filter { it.local == local }
-    val jump = Picks.jumpBackIn.map(Lib::by).filter { it.local == local }
-    LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 190.dp)) {
-        if (albums.isEmpty()) item {
-            Column(Modifier.fillMaxWidth().padding(top = 96.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt(if (local) "Nothing on this phone yet" else "Nothing on Navidrome yet", 18f, weight = Bold)
-                Spacer(Modifier.height(8.dp))
-                Txt(if (local) "Music you keep on this phone shows up here." else "Albums on your server show up here.", 14f, color = C.sub, lines = 2, align = TextAlign.Center)
-            }
+private fun Filtered(local: Boolean, open: (Ref) -> Unit, start: Starts) {
+    val albums = (if (local) Lib.local else Navidrome.albums).sortedByDescending { it.added }
+    val jump = Lib.jumpBackIn.filter { c -> c.items.isNotEmpty() && c.items.all { it.album.local == local } }
+    if (albums.isEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(top = 96.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Txt(if (local) "Nothing on this phone yet" else "Not connected to Navidrome", 18f, weight = Bold)
+            Spacer(Modifier.height(8.dp))
+            Txt(if (local) "Music you keep on this phone shows up here." else "Albums on your server show up here once you log in.", 14f, color = C.sub, lines = 2, align = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            if (local && start.needsAccess) WhitePill("Allow access to music", start.allow)
+            if (!local) WhitePill("Connect Navidrome", start.connect)
         }
-        if (albums.isNotEmpty()) item { ShortcutGrid(albums.take(8).map { Ref.AlbumBy(it.artist) }, open) }
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 190.dp)) {
+        item { ShortcutGrid(albums.take(8).map { Ref.AlbumOf(it.id) }, open) }
         if (jump.isNotEmpty()) item {
             SectionTitle("Jump back in")
-            CardRow(jump, open)
+            CollectionRow(jump, open)
         }
-        if (albums.isNotEmpty()) item {
+        item {
             SectionTitle(if (local) "Albums on this phone" else "Albums on Navidrome")
             CardRow(albums, open)
         }
-        if (albums.isNotEmpty()) item {
+        item {
             SectionTitle("Artists")
             ArtistRow(albums.map { it.artist }.distinct(), open)
         }
@@ -133,7 +176,7 @@ private fun ShortcutGrid(refs: List<Ref>, open: (Ref) -> Unit) {
 
 @Composable
 private fun Shortcut(c: Collection, modifier: Modifier, onClick: () -> Unit) {
-    val playing = Now.from == c.ref
+    val playing = Now.from == c.ref && Now.item != null
     Row(
         modifier.height(56.dp).clip(RoundedCornerShape(5.dp)).background(C.tile).press(0.96f, onClick),
         verticalAlignment = Alignment.CenterVertically,
@@ -145,14 +188,19 @@ private fun Shortcut(c: Collection, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-fun CardRow(albums: List<Album>, open: (Ref) -> Unit) {
+fun CardRow(albums: List<Album>, open: (Ref) -> Unit) = CollectionRow(albums.map { Lib.open(Ref.AlbumOf(it.id)) }, open)
+
+/** A row of covers with a title and a line under each: albums, playlists, mixes and artists mixed. */
+@Composable
+fun CollectionRow(list: List<Collection>, open: (Ref) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(albums) { a ->
-            Column(Modifier.width(150.dp).press { open(Ref.AlbumBy(a.artist)) }) {
-                Cover(a.cover, 150.dp)
+        items(list, key = { it.ref.code() }) { c ->
+            val artist = c.kind == Kind.Artist
+            Column(Modifier.width(150.dp).press { open(c.ref) }, horizontalAlignment = if (artist) Alignment.CenterHorizontally else Alignment.Start) {
+                ArtView(c.art, 150.dp)
                 Spacer(Modifier.height(8.dp))
-                Txt(a.title, 13.5f, weight = Bold, lines = 2)
-                Txt("Album • ${a.artist}", 13f, color = C.sub)
+                Txt(c.title, 13.5f, weight = Bold, lines = 2, align = if (artist) TextAlign.Center else null)
+                Txt(c.subtitle, 13f, color = C.sub)
             }
         }
     }
@@ -168,5 +216,13 @@ private fun ArtistRow(artists: List<String>, open: (Ref) -> Unit) {
                 Txt(a, 13.5f, weight = Bold, align = TextAlign.Center)
             }
         }
+    }
+}
+
+/** The white pill Spotify uses for the one thing to do on an empty page. */
+@Composable
+fun WhitePill(label: String, onClick: () -> Unit) {
+    Box(Modifier.height(48.dp).clip(CircleShape).background(Color.White).press(0.96f, onClick).padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
+        Txt(label, 15f, color = Color.Black, weight = Bold)
     }
 }

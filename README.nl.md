@@ -7,7 +7,7 @@
 
 **Een muziekspeler voor Android die eruitziet en werkt als Spotify, voor je eigen muziek.** Hij speelt wat op je telefoon en op je Navidrome-server staat, en stuurt het naar je Sonos-speakers. Geen Spotify-account en geen Spotify-inhoud: je eigen bibliotheek in een bekend jasje.
 
-SpotCopy is een werknaam, en dit is een vroege ontwerpversie: elk scherm opent en reageert, maar er klinkt nog geen geluid.
+SpotCopy is een werknaam en de app is jong: hij speelt de muziek op je telefoon en op je Navidrome-server, Sonos komt hierna.
 
 ## Screenshots
 
@@ -20,14 +20,16 @@ SpotCopy is een werknaam, en dit is een vroege ontwerpversie: elk scherm opent e
 
 ## Wat hij doet
 
-- **De opbouw van Spotify.** Home met snelkoppelingen en rijen, Zoeken met tegels, Je bibliotheek met filters en een raster, pagina's voor albums, playlists, mixen en artiesten, de speler en de apparatenkeuze.
+- **De opbouw van Spotify.** Home met snelkoppelingen en rijen, Zoeken met tegels, Je bibliotheek met filters en een raster, pagina's voor albums, playlists, mixen en artiesten, de speler, de wachtrij, songteksten en de apparatenkeuze.
+- **Echt afspelen.** Media3 op de achtergrond, met melding, bediening op het vergrendelscherm en via de koptelefoon, shuffle en herhalen.
+- **Je eigen lijsten.** Liked Songs, playlists die je zelf maakt, mixen per genre en wat je laatst speelde, bewaard op de telefoon.
 - **Je eigen bronnen.** Muziek op deze telefoon en op een Navidrome-server (Subsonic) naast elkaar, met voor elk een filter.
-- **Sonos.** Kies een speaker of een groep in het apparatenpaneel, zoals in PixelPlayer.
+- **Sonos.** Komt nog: kies een speaker of een groep in het apparatenpaneel, zoals in PixelPlayer.
 - **Geen Spotify.** Geen naam, logo of bestanden van Spotify: een eigen app-icoon, eigen iconen en getekende voorbeeldhoezen.
 
 ## Installeren
 
-Er is nog geen release. Bouw zelf een debug-APK (zie hieronder) en zet hem erop met `adb install`.
+Er is nog geen release. Bouw zelf een debug-APK (zie hieronder) en zet hem erop met `adb install`. Geef bij de eerste start toegang tot muziek, zodat SpotCopy ziet wat er op de telefoon staat.
 
 ## Bouwen
 
@@ -37,7 +39,7 @@ Je hebt JDK 21 nodig en de Android SDK met platform 37.
 ./gradlew :app:assembleDebug
 ```
 
-De APK komt in `app/build/outputs/apk/debug/`. Hij toont een getekende voorbeeldbibliotheek uit `app/src/sample`. Wil je je eigen muziek zien, lees dan [docs/PERSONAL.md](docs/PERSONAL.md). Wat er nog komt staat in [docs/ROADMAP.md](docs/ROADMAP.md).
+De APK komt in `app/build/outputs/apk/debug/`. Wil je hem op een emulator proberen zonder echte muziek, lees dan [docs/SAMPLE.md](docs/SAMPLE.md). Wat er nog komt staat in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Licentie
 

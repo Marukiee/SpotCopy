@@ -2,47 +2,88 @@ package nl.markmaaktmedia.spotcopy
 
 import androidx.compose.ui.graphics.Color
 
-data class Track(val title: String, val seconds: Int, val artist: String)
+/** One song. [key] is unique over all sources ("local:12", "nd:ab3f") and is what the player knows it by. */
+data class Track(
+    val key: String,
+    val title: String,
+    val seconds: Int,
+    val artist: String,
+    val number: Int,
+    /** Where it plays from: a content uri on this phone, or a stream url on the server. */
+    val uri: String,
+)
 
 data class Album(
     val id: String,
     val title: String,
     val artist: String,
     val year: String,
-    val cover: Int,
-    val tint: Long,
+    /** What Coil loads for the cover: a content uri, an http url or a drawable. */
+    val cover: Any?,
     val tracks: List<Track>,
     /** On this phone, or only on the Navidrome server. */
     val local: Boolean = true,
-)
+    val genre: String = "",
+    /** When it came into the library, in seconds. */
+    val added: Long = 0,
+) {
+    /** The cover's colour, worked out once the cover has loaded; grey until then. */
+    val tint: Long get() = Tints.of(this)
+}
 
 /** One song on one album: what a list shows and what plays. */
 data class Item(val track: Track, val album: Album) {
-    val key get() = album.id + "/" + track.title
+    val key get() = track.key
 }
 
 /** What a cover spot shows: one cover, four in a grid, the liked songs tile, a round artist, or a mix. */
 sealed interface Art {
-    data class One(val res: Int) : Art
-    data class Four(val res: List<Int>) : Art
+    data class One(val model: Any?) : Art
+    data class Four(val models: List<Any?>) : Art
     data object Liked : Art
-    data class Round(val res: Int) : Art
-    data class Mix(val res: Int, val n: Int, val tint: Long) : Art
+    data class Round(val model: Any?) : Art
+    data class Mix(val model: Any?, val n: Int, val tint: Long) : Art
+    /** A playlist with nothing in it yet. */
+    data object Blank : Art
 }
 
-/** Where a tile or a row leads. The data set (sample or personal) names them by artist or by playlist name. */
+/** Where a tile or a row leads. */
 sealed interface Ref {
     data object Liked : Ref
     data class Mix(val n: Int) : Ref
-    data class AlbumBy(val artist: String) : Ref
-    data class Playlist(val name: String) : Ref
+    data class AlbumOf(val id: String) : Ref
+    data class Playlist(val id: String) : Ref
     data class Artist(val name: String) : Ref
     data class Tile(val title: String) : Ref
+
+    /** As text, to keep in the app's storage. */
+    fun code(): String = when (this) {
+        Liked -> "liked"
+        is Mix -> "mix:$n"
+        is AlbumOf -> "album:$id"
+        is Playlist -> "playlist:$id"
+        is Artist -> "artist:$name"
+        is Tile -> "tile:$title"
+    }
+
+    companion object {
+        fun parse(code: String): Ref? {
+            val (kind, arg) = code.substringBefore(":") to code.substringAfter(":", "")
+            return when (kind) {
+                "liked" -> Liked
+                "mix" -> arg.toIntOrNull()?.let(::Mix)
+                "album" -> AlbumOf(arg)
+                "playlist" -> Playlist(arg)
+                "artist" -> Artist(arg)
+                "tile" -> Tile(arg)
+                else -> null
+            }
+        }
+    }
 }
 
 data class MixPick(val n: Int, val artists: List<String>)
-data class PlaylistPick(val name: String, val artists: List<String>)
-data class TilePick(val title: String, val color: Long, val artists: List<String>)
+data class TilePick(val title: String, val color: Long, val artists: List<String>, val albums: List<Album> = emptyList())
 data class ShelfPick(val ref: Ref, val pinned: Boolean = false)
 
 enum class Kind { Album, Playlist, Artist }
@@ -62,64 +103,6 @@ data class Collection(
 ) {
     val local get() = items.isNotEmpty() && items.all { it.album.local }
     val minutes get() = items.sumOf { it.track.seconds } / 60
-}
-
-object Lib {
-    val albums = ALBUMS
-    val user get() = Picks.user
-    fun by(artist: String) = albums.first { it.artist == artist }
-    fun cover(artist: String) = by(artist).cover
-    fun items(album: Album) = album.tracks.map { Item(it, album) }
-    val all get() = albums.flatMap(::items)
-
-    /** Songs from a few artists, taking turns, as a mix or a playlist mixes them. */
-    private fun turns(artists: List<String>): List<Item> {
-        val lists = artists.map { items(by(it)) }
-        return (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
-    }
-
-    fun mixArt(m: MixPick) = Art.Mix(cover(m.artists.first()), m.n, by(m.artists.first()).tint)
-    fun mixLine(m: MixPick) = m.artists.joinToString(", ") + " and more"
-
-    /** The start tiles on Search: everything on this phone, everything on Navidrome, and what came in last. */
-    val startTiles get() = listOf(
-        TilePick("On this phone", 0xFF1E7346, albums.filter { it.local }.map { it.artist }),
-        TilePick("Navidrome", 0xFF2D46B9, albums.filter { !it.local }.map { it.artist }),
-        TilePick("Recently added", 0xFF477D95, Picks.recentlyAdded),
-        TilePick("Liked Songs", 0xFF5038A0, emptyList()),
-    ).filter { it.artists.isNotEmpty() || it.title == "Liked Songs" }
-
-    fun open(ref: Ref): Collection = when (ref) {
-        Ref.Liked -> {
-            val items = Now.likes.toList()
-            Collection(ref, Kind.Playlist, "Liked Songs", "Playlist • ${items.size} songs", user, Art.Liked, 0xFF5038E0, items)
-        }
-        is Ref.Mix -> {
-            val m = Picks.mixes.first { it.n == ref.n }
-            Collection(ref, Kind.Playlist, "Mix ${m.n}", "Playlist • Made for $user", "SpotCopy", mixArt(m), by(m.artists.first()).tint, turns(m.artists))
-        }
-        is Ref.AlbumBy -> {
-            val a = by(ref.artist)
-            Collection(ref, Kind.Album, a.title, "Album • ${a.artist}", a.artist, Art.One(a.cover), a.tint, items(a), album = a)
-        }
-        is Ref.Playlist -> {
-            val p = Picks.playlists.first { it.name == ref.name }
-            Collection(ref, Kind.Playlist, p.name, "Playlist • $user", user, Art.Four(p.artists.take(4).map(::cover)), by(p.artists.first()).tint, turns(p.artists))
-        }
-        is Ref.Artist -> {
-            val list = albums.filter { it.artist == ref.name }
-            Collection(ref, Kind.Artist, ref.name, "Artist", ref.name, Art.Round(list.first().cover), list.first().tint, list.flatMap(::items))
-        }
-        is Ref.Tile -> {
-            val t = (startTiles + Picks.genres).first { it.title == ref.title }
-            if (t.title == "Liked Songs") open(Ref.Liked)
-            else Collection(
-                ref, Kind.Playlist, t.title, "Playlist • SpotCopy", "SpotCopy",
-                Art.Four(t.artists.distinct().take(4).map(::cover).let { if (it.size < 4) List(4) { i -> it[i % it.size] } else it }),
-                t.color, turns(t.artists.distinct()),
-            )
-        }
-    }
 }
 
 fun Track.artistLine(): String = artist.replace(";", ", ")

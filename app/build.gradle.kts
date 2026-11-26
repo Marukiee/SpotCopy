@@ -3,10 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The music the app shows until the real sources are in: the drawn sample set in git, or your own set in the
-// git-ignored app/src/personal (see docs/PERSONAL.md). Build with -Psample to force the sample set.
-val dataSet = if (file("src/personal").isDirectory && !providers.gradleProperty("sample").isPresent) "personal" else "sample"
-
 android {
     namespace = "nl.markmaaktmedia.spotcopy"
     compileSdk = 37
@@ -14,16 +10,10 @@ android {
         applicationId = "nl.markmaaktmedia.spotcopy"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     buildFeatures { compose = true }
-    sourceSets {
-        getByName("main") {
-            kotlin.srcDir("src/$dataSet/java")
-            res.srcDir("src/$dataSet/res")
-        }
-    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -38,4 +28,15 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.5.0-beta02")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.0")
+    // Media3 stays on 1.10.1: 1.11.1 drops next and previous from the media session (PixelPlayer found this).
+    val media3 = "1.10.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-session:$media3")
+    implementation("androidx.media3:media3-common:$media3")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    // Newer versions of two of Coil's helpers, the ones the rest of the project already uses.
+    implementation("com.google.accompanist:accompanist-drawablepainter:0.37.3")
+    implementation("androidx.appcompat:appcompat-resources:1.7.1")
+    implementation("androidx.lifecycle:lifecycle-service:2.11.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.0")
 }

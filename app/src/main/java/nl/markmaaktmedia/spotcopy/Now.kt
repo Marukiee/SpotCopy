@@ -1,52 +1,179 @@
 package nl.markmaaktmedia.spotcopy
 
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 
-/** What plays, where and how. No sound yet: the screens move as if it plays, so the design can be tried. */
+/**
+ * What plays, where and how: the screens' side of the player in [PlaybackService]. Every change in the player
+ * comes back here through the media controller, so the app shows the truth also after it was closed and reopened.
+ */
 object Now {
-    var from by mutableStateOf<Ref>(Ref.AlbumBy(Picks.playing.first))
-    var queue by mutableStateOf(Lib.items(Lib.by(Picks.playing.first)))
-    var index by mutableIntStateOf(queue.indexOfFirst { it.track.title == Picks.playing.second }.coerceAtLeast(0))
-    val item get() = queue[index]
-    var playing by mutableStateOf(true)
-    /** How far into the song, as a share of it. */
-    var position by mutableFloatStateOf(0.35f)
-    var shuffle by mutableStateOf(true)
-    var loop by mutableStateOf(false)
-    var device by mutableStateOf(SPEAKERS.first())
+    private var controller: MediaController? = null
 
-    /** Liked songs, newest first. */
-    val likes = mutableStateListOf<Item>().apply {
-        addAll(Picks.liked.flatMap { Lib.items(Lib.by(it)).take(2) })
-        if (none { it.key == item.key }) add(0, item)
-    }
-
-    fun liked(i: Item) = likes.any { it.key == i.key }
-    fun toggleLike(i: Item) {
-        if (liked(i)) likes.removeAll { it.key == i.key } else likes.add(0, i)
-    }
-
-    fun play(c: Collection, at: Int) {
-        if (c.items.isEmpty()) return
-        from = c.ref; queue = c.items; index = at; position = 0f; playing = true
-    }
-
-    fun next() {
-        index = (index + 1) % queue.size; position = 0f
-    }
-
-    fun previous() {
-        if (position * item.track.seconds > 3) position = 0f else { index = (index - 1 + queue.size) % queue.size; position = 0f }
-    }
+    var queue by mutableStateOf<List<Item>>(emptyList())
+    var index by mutableIntStateOf(0)
+    val item: Item? get() = queue.getOrNull(index)
+    var playing by mutableStateOf(false)
+    /** How far into the song, as a share of it, and in milliseconds. */
+    var position by mutableFloatStateOf(0f)
+    var millis by mutableLongStateOf(0L)
+    var shuffle by mutableStateOf(false)
+    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+    /** The queue positions that play after this one, in the order they will play (shuffle included). */
+    var upNext by mutableStateOf<List<Int>>(emptyList())
+    var from by mutableStateOf<Ref?>(null)
+    var device by mutableStateOf(PHONE)
+    /** True while a finger drags the position line, so the player's own position does not pull it back. */
+    var dragging = false
 
     val onPhone get() = device == PHONE
+
+    fun connect(context: Context) {
+        if (controller != null) return
+        from = from ?: Store.lastFrom
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        future.addListener({
+            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
+            controller = c
+            c.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) = sync()
+            })
+            sync()
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun disconnect() {
+        controller?.release()
+        controller = null
+    }
+
+    /** Read everything back from the player. Also after the library loaded, so placeholders become real songs. */
+    fun sync() {
+        val c = controller ?: return
+        val media = List(c.mediaItemCount) { c.getMediaItemAt(it) }
+        if (media.map { it.mediaId } != queue.map { it.key } || queue.any { it.album.id == "?" }) {
+            queue = media.map { m -> Lib.item(m.mediaId) ?: placeholder(m) }
+        }
+        index = c.currentMediaItemIndex.coerceIn(0, (media.size - 1).coerceAtLeast(0))
+        playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED && c.playbackState != Player.STATE_IDLE
+        shuffle = c.shuffleModeEnabled
+        repeat = c.repeatMode
+        upNext = order(c)
+        tick()
+    }
+
+    /** Called a few times a second while the player shows, for the position line. */
+    fun tick() {
+        val c = controller ?: return
+        if (dragging) return
+        val d = c.duration
+        millis = c.currentPosition.coerceAtLeast(0)
+        position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
+    }
+
+    private fun order(c: Player): List<Int> {
+        val t = c.currentTimeline
+        if (t.isEmpty) return emptyList()
+        val out = mutableListOf<Int>()
+        var i = c.currentMediaItemIndex
+        while (out.size < 50) {
+            i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, c.shuffleModeEnabled)
+            if (i == C.INDEX_UNSET) break
+            out += i
+        }
+        return out
+    }
+
+    fun play(c: Collection, at: Int, shuffled: Boolean = false) {
+        val ctl = controller ?: return
+        if (c.items.isEmpty()) return
+        ctl.shuffleModeEnabled = shuffled || (ctl.shuffleModeEnabled && at < 0)
+        val start = if (at < 0) c.items.indices.random() else at
+        ctl.setMediaItems(c.items.map(::media), start, 0)
+        ctl.prepare()
+        ctl.play()
+        from = c.ref
+        Store.played(c.items[start].album.artist, c.ref)
+        Store.opened(c.ref)
+    }
+
+    fun toggle() {
+        val c = controller ?: return
+        if (c.playWhenReady) c.pause() else {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            if (c.playbackState == Player.STATE_ENDED) c.seekTo(c.currentMediaItemIndex, 0)
+            c.play()
+        }
+    }
+
+    fun next() { controller?.seekToNext() }
+    fun previous() { controller?.seekToPrevious() }
+    fun seek(share: Float) { controller?.let { if (it.duration > 0) it.seekTo((share * it.duration).toLong()) } }
+    fun seekMs(ms: Long) { controller?.seekTo(ms) }
+    fun jump(i: Int) { controller?.let { it.seekTo(i, 0); it.play() } }
+    fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+
+    /** Off, then the whole list, then this one song, as Spotify's repeat button goes round. */
+    fun cycleRepeat() {
+        controller?.let {
+            it.repeatMode = when (it.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+        }
+    }
+
+    /** Right after the song that plays, as "Play next"; "Add to queue" goes after what was queued before. */
+    fun playNext(items: List<Item>) { controller?.let { c -> if (c.mediaItemCount == 0) return play(listCollection(items), 0); c.addMediaItems(c.currentMediaItemIndex + 1, items.map(::media)) } }
+    fun addToQueue(items: List<Item>) { controller?.let { c -> if (c.mediaItemCount == 0) return play(listCollection(items), 0); c.addMediaItems(items.map(::media)) } }
+    fun remove(i: Int) { controller?.removeMediaItem(i) }
+    fun move(from: Int, to: Int) { controller?.moveMediaItem(from, to) }
+
+    private fun listCollection(items: List<Item>) = Collection(Ref.Liked, Kind.Playlist, "Queue", "", "", Art.Blank, 0, items)
+
+    fun liked(i: Item) = Store.liked(i.key)
+    fun toggleLike(i: Item) {
+        Store.toggleLike(i.key)
+        Toast.show(if (Store.liked(i.key)) "Added to Liked Songs" else "Removed from Liked Songs")
+    }
+
+    private fun media(i: Item): MediaItem {
+        val art: Uri? = when (val c = i.album.cover) { is Uri -> c; is String -> c.toUri(); else -> null }
+        return MediaItem.Builder()
+            .setMediaId(i.key)
+            .setUri(i.track.uri)
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(i.track.uri.toUri()).build())
+            .setMediaMetadata(
+                MediaMetadata.Builder().setTitle(i.track.title).setArtist(i.track.artistLine()).setAlbumTitle(i.album.title)
+                    .setAlbumArtist(i.album.artist).setArtworkUri(art).setTrackNumber(i.track.number).setIsPlayable(true).build(),
+            )
+            .build()
+    }
+
+    private fun placeholder(m: MediaItem): Item {
+        val md = m.mediaMetadata
+        val artist = md.artist?.toString() ?: ""
+        return Item(Track(m.mediaId, md.title?.toString() ?: "", 0, artist, md.trackNumber ?: 0, ""), Album("?", md.albumTitle?.toString() ?: "", md.albumArtist?.toString() ?: artist, "", md.artworkUri, emptyList()))
+    }
 }
 
 /** The speakers in the house, as PixelPlayer finds them on Sonos, and this phone itself. */
 const val PHONE = "This phone"
-val SPEAKERS = listOf("Living Room", "Kitchen", "Bedroom", "Office")
+val SPEAKERS: List<String> get() = emptyList()

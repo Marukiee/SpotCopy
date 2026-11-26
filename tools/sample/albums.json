@@ -1,0 +1,797 @@
+[
+ {
+  "id": "kestrel_bay_midnight_arcade",
+  "artist": "Kestrel Bay",
+  "album": "Midnight Arcade",
+  "year": "2024",
+  "genre": "Electronic",
+  "local": true,
+  "cover": "cover_kestrel_bay_midnight_arcade.jpg",
+  "tracks": [
+   {
+    "title": "Night Signal",
+    "seconds": 214
+   },
+   {
+    "title": "Afterglow Drive",
+    "seconds": 236
+   },
+   {
+    "title": "Pixel Rain",
+    "seconds": 198
+   },
+   {
+    "title": "Coastline 1987",
+    "seconds": 251
+   },
+   {
+    "title": "Midnight Arcade",
+    "seconds": 227
+   },
+   {
+    "title": "Neon Tide",
+    "seconds": 243
+   }
+  ]
+ },
+ {
+  "id": "odile_brandt_trio_blue_hour_sessions",
+  "artist": "Odile Brandt Trio",
+  "album": "Blue Hour Sessions",
+  "year": "2023",
+  "genre": "Jazz",
+  "local": false,
+  "cover": "cover_odile_brandt_trio_blue_hour_sessions.jpg",
+  "tracks": [
+   {
+    "title": "Late Train to Lisbon",
+    "seconds": 262
+   },
+   {
+    "title": "Smoke and Velvet",
+    "seconds": 241
+   },
+   {
+    "title": "Blue Hour",
+    "seconds": 288
+   },
+   {
+    "title": "Quiet Corner",
+    "seconds": 219
+   },
+   {
+    "title": "Rue de la Paix",
+    "seconds": 305
+   }
+  ]
+ },
+ {
+  "id": "the_paper_comets_sunday_static",
+  "artist": "The Paper Comets",
+  "album": "Sunday Static",
+  "year": "2025",
+  "genre": "Indie Pop",
+  "local": true,
+  "cover": "cover_the_paper_comets_sunday_static.jpg",
+  "tracks": [
+   {
+    "title": "Golden Static",
+    "seconds": 187
+   },
+   {
+    "title": "Bicycle Summer",
+    "seconds": 203
+   },
+   {
+    "title": "Polaroid Days",
+    "seconds": 195
+   },
+   {
+    "title": "Lemonade Sky",
+    "seconds": 176
+   },
+   {
+    "title": "Small Town Radio",
+    "seconds": 214
+   },
+   {
+    "title": "Paper Moon",
+    "seconds": 189
+   }
+  ]
+ },
+ {
+  "id": "juniper_vale_juniper_road",
+  "artist": "Juniper Vale",
+  "album": "Juniper Road",
+  "year": "2022",
+  "genre": "Folk",
+  "local": true,
+  "cover": "cover_juniper_vale_juniper_road.jpg",
+  "tracks": [
+   {
+    "title": "Wildflower Morning",
+    "seconds": 205
+   },
+   {
+    "title": "River Stones",
+    "seconds": 232
+   },
+   {
+    "title": "Lantern Song",
+    "seconds": 248
+   },
+   {
+    "title": "Home by Autumn",
+    "seconds": 221
+   },
+   {
+    "title": "Juniper Road",
+    "seconds": 264
+   }
+  ]
+ },
+ {
+  "id": "nova_lind_satellite_hearts",
+  "artist": "Nova Lind",
+  "album": "Satellite Hearts",
+  "year": "2025",
+  "genre": "Pop",
+  "local": true,
+  "cover": "cover_nova_lind_satellite_hearts.jpg",
+  "tracks": [
+   {
+    "title": "Satellite Hearts",
+    "seconds": 199
+   },
+   {
+    "title": "Orbit",
+    "seconds": 183
+   },
+   {
+    "title": "Soft Landing",
+    "seconds": 226
+   },
+   {
+    "title": "Gravity Games",
+    "seconds": 204
+   },
+   {
+    "title": "Moonwalk Monday",
+    "seconds": 191
+   },
+   {
+    "title": "Ground Control",
+    "seconds": 238
+   },
+   {
+    "title": "Half Light",
+    "seconds": 175
+   }
+  ]
+ },
+ {
+  "id": "harbour_lights_static_gardens",
+  "artist": "Harbour Lights",
+  "album": "Static Gardens",
+  "year": "2021",
+  "genre": "Indie",
+  "local": true,
+  "cover": "cover_harbour_lights_static_gardens.jpg",
+  "tracks": [
+   {
+    "title": "Static Gardens",
+    "seconds": 212
+   },
+   {
+    "title": "Ferry Lights",
+    "seconds": 198
+   },
+   {
+    "title": "Low Tide",
+    "seconds": 241
+   },
+   {
+    "title": "Copper Wire",
+    "seconds": 187
+   },
+   {
+    "title": "Seawall",
+    "seconds": 226
+   },
+   {
+    "title": "All the Boats",
+    "seconds": 254
+   }
+  ]
+ },
+ {
+  "id": "moth_lantern_glasshouse",
+  "artist": "Moth & Lantern",
+  "album": "Glasshouse",
+  "year": "2019",
+  "genre": "Pop",
+  "local": false,
+  "cover": "cover_moth_lantern_glasshouse.jpg",
+  "tracks": [
+   {
+    "title": "Glasshouse",
+    "seconds": 262
+   },
+   {
+    "title": "Fern",
+    "seconds": 233
+   },
+   {
+    "title": "Slow Bloom",
+    "seconds": 287
+   },
+   {
+    "title": "Condensation",
+    "seconds": 245
+   },
+   {
+    "title": "Moth",
+    "seconds": 219
+   }
+  ]
+ },
+ {
+  "id": "lumen_park_neon_botany",
+  "artist": "Lumen Park",
+  "album": "Neon Botany",
+  "year": "2024",
+  "genre": "Alternative",
+  "local": true,
+  "cover": "cover_lumen_park_neon_botany.jpg",
+  "tracks": [
+   {
+    "title": "Neon Botany",
+    "seconds": 251
+   },
+   {
+    "title": "Photosynthesis",
+    "seconds": 274
+   },
+   {
+    "title": "Night Garden",
+    "seconds": 238
+   },
+   {
+    "title": "Chlorophyll",
+    "seconds": 262
+   },
+   {
+    "title": "Bioluminescent",
+    "seconds": 289
+   },
+   {
+    "title": "Greenhouse Effect",
+    "seconds": 247
+   }
+  ]
+ },
+ {
+  "id": "frida_holm_kvallsljus",
+  "artist": "Frida Holm",
+  "album": "Kvällsljus",
+  "year": "2023",
+  "genre": "Svensk pop",
+  "local": true,
+  "cover": "cover_frida_holm_kvallsljus.jpg",
+  "tracks": [
+   {
+    "title": "Kvällsljus",
+    "seconds": 201
+   },
+   {
+    "title": "Sista tåget",
+    "seconds": 189
+   },
+   {
+    "title": "Midsommar",
+    "seconds": 214
+   },
+   {
+    "title": "Under bron",
+    "seconds": 196
+   },
+   {
+    "title": "Vi två",
+    "seconds": 223
+   }
+  ]
+ },
+ {
+  "id": "signe_ek_sommarnatt",
+  "artist": "Signe Ek",
+  "album": "Sommarnatt",
+  "year": "2020",
+  "genre": "Svensk pop",
+  "local": false,
+  "cover": "cover_signe_ek_sommarnatt.jpg",
+  "tracks": [
+   {
+    "title": "Sommarnatt",
+    "seconds": 207
+   },
+   {
+    "title": "Ljusa nätter",
+    "seconds": 194
+   },
+   {
+    "title": "Hela vägen hem",
+    "seconds": 228
+   },
+   {
+    "title": "Skärgård",
+    "seconds": 216
+   }
+  ]
+ },
+ {
+  "id": "ostkusten_hamnar",
+  "artist": "Ostkusten",
+  "album": "Hamnar",
+  "year": "2018",
+  "genre": "Svensk pop",
+  "local": true,
+  "cover": "cover_ostkusten_hamnar.jpg",
+  "tracks": [
+   {
+    "title": "Hamnar",
+    "seconds": 232
+   },
+   {
+    "title": "Fyrljus",
+    "seconds": 204
+   },
+   {
+    "title": "Nordanvind",
+    "seconds": 248
+   },
+   {
+    "title": "Kustvägen",
+    "seconds": 219
+   },
+   {
+    "title": "Båten hem",
+    "seconds": 237
+   }
+  ]
+ },
+ {
+  "id": "arlo_finch_paper_planes",
+  "artist": "Arlo Finch",
+  "album": "Paper Planes",
+  "year": "2022",
+  "genre": "Singer-songwriter",
+  "local": true,
+  "cover": "cover_arlo_finch_paper_planes.jpg",
+  "tracks": [
+   {
+    "title": "Paper Planes",
+    "seconds": 213
+   },
+   {
+    "title": "Kitchen Table",
+    "seconds": 196
+   },
+   {
+    "title": "Letters Home",
+    "seconds": 241
+   },
+   {
+    "title": "Slow Train",
+    "seconds": 228
+   },
+   {
+    "title": "Northbound",
+    "seconds": 205
+   },
+   {
+    "title": "Window Seat",
+    "seconds": 219
+   }
+  ]
+ },
+ {
+  "id": "june_okafor_golden_hour_radio",
+  "artist": "June Okafor",
+  "album": "Golden Hour Radio",
+  "year": "2025",
+  "genre": "Soul",
+  "local": false,
+  "cover": "cover_june_okafor_golden_hour_radio.jpg",
+  "tracks": [
+   {
+    "title": "Golden Hour Radio",
+    "seconds": 236
+   },
+   {
+    "title": "Honey",
+    "seconds": 214
+   },
+   {
+    "title": "Sunday Best",
+    "seconds": 251
+   },
+   {
+    "title": "Slow Dance",
+    "seconds": 263
+   },
+   {
+    "title": "Call Me Back",
+    "seconds": 229
+   }
+  ]
+ },
+ {
+  "id": "the_late_arrivals_platform_9",
+  "artist": "The Late Arrivals",
+  "album": "Platform 9",
+  "year": "2017",
+  "genre": "Rock",
+  "local": true,
+  "cover": "cover_the_late_arrivals_platform_9.jpg",
+  "tracks": [
+   {
+    "title": "Platform 9",
+    "seconds": 198
+   },
+   {
+    "title": "Last Call",
+    "seconds": 187
+   },
+   {
+    "title": "Rush Hour",
+    "seconds": 176
+   },
+   {
+    "title": "Signal Failure",
+    "seconds": 211
+   },
+   {
+    "title": "Night Bus",
+    "seconds": 224
+   },
+   {
+    "title": "Running Late",
+    "seconds": 193
+   }
+  ]
+ },
+ {
+  "id": "cassette_weather_overcast",
+  "artist": "Cassette Weather",
+  "album": "Overcast",
+  "year": "2021",
+  "genre": "Alternative",
+  "local": false,
+  "cover": "cover_cassette_weather_overcast.jpg",
+  "tracks": [
+   {
+    "title": "Overcast",
+    "seconds": 248
+   },
+   {
+    "title": "Drizzle",
+    "seconds": 231
+   },
+   {
+    "title": "Tape Hiss",
+    "seconds": 266
+   },
+   {
+    "title": "Pressure Front",
+    "seconds": 239
+   }
+  ]
+ },
+ {
+  "id": "mirela_costa_agua_clara",
+  "artist": "Mirela Costa",
+  "album": "Água Clara",
+  "year": "2024",
+  "genre": "Bossa Nova",
+  "local": false,
+  "cover": "cover_mirela_costa_agua_clara.jpg",
+  "tracks": [
+   {
+    "title": "Água Clara",
+    "seconds": 224
+   },
+   {
+    "title": "Maré Alta",
+    "seconds": 207
+   },
+   {
+    "title": "Tarde em Lisboa",
+    "seconds": 239
+   },
+   {
+    "title": "Areia",
+    "seconds": 198
+   },
+   {
+    "title": "Saudade Leve",
+    "seconds": 251
+   }
+  ]
+ },
+ {
+  "id": "low_orbit_club_zero_gravity_disco",
+  "artist": "Low Orbit Club",
+  "album": "Zero Gravity Disco",
+  "year": "2023",
+  "genre": "Dance",
+  "local": true,
+  "cover": "cover_low_orbit_club_zero_gravity_disco.jpg",
+  "tracks": [
+   {
+    "title": "Zero Gravity Disco",
+    "seconds": 264
+   },
+   {
+    "title": "Moon Boots",
+    "seconds": 241
+   },
+   {
+    "title": "Orbit Shuffle",
+    "seconds": 253
+   },
+   {
+    "title": "Space Station Funk",
+    "seconds": 277
+   },
+   {
+    "title": "Re-entry",
+    "seconds": 236
+   }
+  ]
+ },
+ {
+  "id": "hollow_pines_cabin_lights",
+  "artist": "Hollow Pines",
+  "album": "Cabin Lights",
+  "year": "2020",
+  "genre": "Folk",
+  "local": false,
+  "cover": "cover_hollow_pines_cabin_lights.jpg",
+  "tracks": [
+   {
+    "title": "Cabin Lights",
+    "seconds": 233
+   },
+   {
+    "title": "Woodsmoke",
+    "seconds": 218
+   },
+   {
+    "title": "First Snow",
+    "seconds": 247
+   },
+   {
+    "title": "Pine Needles",
+    "seconds": 205
+   }
+  ]
+ },
+ {
+  "id": "riviera_youth_postcards",
+  "artist": "Riviera Youth",
+  "album": "Postcards",
+  "year": "2025",
+  "genre": "Indie",
+  "local": true,
+  "cover": "cover_riviera_youth_postcards.jpg",
+  "tracks": [
+   {
+    "title": "Postcards",
+    "seconds": 184
+   },
+   {
+    "title": "Sunscreen",
+    "seconds": 192
+   },
+   {
+    "title": "Vespa",
+    "seconds": 176
+   },
+   {
+    "title": "Gelato",
+    "seconds": 201
+   },
+   {
+    "title": "Last Summer",
+    "seconds": 213
+   },
+   {
+    "title": "Coastal Road",
+    "seconds": 188
+   },
+   {
+    "title": "Riviera",
+    "seconds": 197
+   }
+  ]
+ },
+ {
+  "id": "ada_mercer_second_nature",
+  "artist": "Ada Mercer",
+  "album": "Second Nature",
+  "year": "2024",
+  "genre": "Pop",
+  "local": true,
+  "cover": "cover_ada_mercer_second_nature.jpg",
+  "tracks": [
+   {
+    "title": "Second Nature",
+    "seconds": 196
+   },
+   {
+    "title": "Electric Blue",
+    "seconds": 203
+   },
+   {
+    "title": "Overthinking",
+    "seconds": 188
+   },
+   {
+    "title": "Good Days",
+    "seconds": 211
+   },
+   {
+    "title": "Afterparty",
+    "seconds": 199
+   },
+   {
+    "title": "Mirror",
+    "seconds": 207
+   }
+  ]
+ },
+ {
+  "id": "kite_theory_altitude",
+  "artist": "Kite Theory",
+  "album": "Altitude",
+  "year": "2022",
+  "genre": "Rock",
+  "local": false,
+  "cover": "cover_kite_theory_altitude.jpg",
+  "tracks": [
+   {
+    "title": "Altitude",
+    "seconds": 238
+   },
+   {
+    "title": "Crosswind",
+    "seconds": 221
+   },
+   {
+    "title": "Updraft",
+    "seconds": 246
+   },
+   {
+    "title": "Paper Sky",
+    "seconds": 213
+   }
+  ]
+ },
+ {
+  "id": "disco_formal_mirrorball_manners",
+  "artist": "Disco Formal",
+  "album": "Mirrorball Manners",
+  "year": "2026",
+  "genre": "Dance",
+  "local": false,
+  "cover": "cover_disco_formal_mirrorball_manners.jpg",
+  "tracks": [
+   {
+    "title": "Mirrorball Manners",
+    "seconds": 258
+   },
+   {
+    "title": "Black Tie",
+    "seconds": 244
+   },
+   {
+    "title": "RSVP",
+    "seconds": 231
+   },
+   {
+    "title": "Dance Card",
+    "seconds": 266
+   }
+  ]
+ },
+ {
+  "id": "sunken_choir_undertow",
+  "artist": "Sunken Choir",
+  "album": "Undertow",
+  "year": "2019",
+  "genre": "Alternative",
+  "local": true,
+  "cover": "cover_sunken_choir_undertow.jpg",
+  "tracks": [
+   {
+    "title": "Undertow",
+    "seconds": 263
+   },
+   {
+    "title": "Shipwreck Hymn",
+    "seconds": 287
+   },
+   {
+    "title": "Deep Water",
+    "seconds": 249
+   },
+   {
+    "title": "Lighthouse Keeper",
+    "seconds": 271
+   },
+   {
+    "title": "Salt",
+    "seconds": 233
+   }
+  ]
+ },
+ {
+  "id": "polly_marsh_little_fires",
+  "artist": "Polly Marsh",
+  "album": "Little Fires",
+  "year": "2026",
+  "genre": "Singer-songwriter",
+  "local": false,
+  "cover": "cover_polly_marsh_little_fires.jpg",
+  "tracks": [
+   {
+    "title": "Little Fires",
+    "seconds": 207
+   },
+   {
+    "title": "Matchbox",
+    "seconds": 193
+   },
+   {
+    "title": "Ember",
+    "seconds": 224
+   },
+   {
+    "title": "Kindling",
+    "seconds": 216
+   },
+   {
+    "title": "Smoke Signals",
+    "seconds": 238
+   }
+  ]
+ },
+ {
+  "id": "elin_sjoberg_ljusar",
+  "artist": "Elin Sjöberg",
+  "album": "Ljusår",
+  "year": "2025",
+  "genre": "Svensk pop",
+  "local": true,
+  "cover": "cover_elin_sjoberg_ljusar.jpg",
+  "tracks": [
+   {
+    "title": "Ljusår",
+    "seconds": 211
+   },
+   {
+    "title": "Stjärnfall",
+    "seconds": 198
+   },
+   {
+    "title": "Norrsken",
+    "seconds": 226
+   },
+   {
+    "title": "Tusen mil",
+    "seconds": 204
+   }
+  ]
+ }
+]

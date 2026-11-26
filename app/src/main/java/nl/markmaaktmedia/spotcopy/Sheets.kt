@@ -40,7 +40,7 @@ fun DevicesSheet(onDone: () -> Unit) {
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
                 Txt("Current device", 12.5f, color = C.sub)
                 Txt(current, 18f, color = C.green, weight = Bold)
-                Txt(if (Now.onPhone) Build.MODEL else "Sonos" + if (current == SPEAKERS.first()) " • with Kitchen" else "", 13f, color = C.sub)
+                Txt(if (Now.onPhone) Build.MODEL else "Sonos", 13f, color = C.sub)
             }
         }
         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -63,15 +63,16 @@ fun DevicesSheet(onDone: () -> Unit) {
         }
         Txt("Select a device", 16f, Modifier.padding(start = 20.dp, top = 26.dp, bottom = 6.dp), weight = Bold)
         (listOf(PHONE) + SPEAKERS).filter { it != current }.forEach { name ->
-            val grouped = current == SPEAKERS.first() && name == "Kitchen"
+            val grouped = false
             DeviceRow(
                 if (name == PHONE) G.Phone else G.Speaker, name,
                 when { name == PHONE -> Build.MODEL; grouped -> "Sonos • in this group"; else -> "Sonos" },
                 grouped,
             ) { Now.device = name; onDone() }
         }
+        if (SPEAKERS.isEmpty()) Txt("No speakers found on this Wi-Fi", 14f, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = C.sub)
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (SPEAKERS.size > 1) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Icon(G.Speaker, 24.dp, C.sub)
                 Box(Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(C.sheet), contentAlignment = Alignment.Center) {
@@ -99,8 +100,7 @@ private fun DeviceRow(icon: G, name: String, sub: String, grouped: Boolean, onCl
 fun CreateSheet(onDone: () -> Unit) {
     Sheet {
         Spacer(Modifier.height(14.dp))
-        CreateRow(G.Note, "Playlist", "Build a playlist with songs from this phone and Navidrome", onDone)
-        CreateRow(G.Shuffle, "Mix", "A mix of songs from artists you pick", onDone)
+        CreateRow(G.Note, "Playlist", "Build a playlist with songs from this phone and Navidrome") { onDone(); Ask.open = Ask.Kind.NewPlaylist(emptyList()) }
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -118,7 +118,7 @@ private fun CreateRow(icon: G, title: String, sub: String, onClick: () -> Unit) 
 }
 
 /** What the three dots open: one song, or a whole list. */
-data class Menu(val item: Item? = null, val list: Collection? = null)
+data class Menu(val item: Item? = null, val list: Collection? = null, val from: Ref? = null)
 
 object Menus {
     var open by androidx.compose.runtime.mutableStateOf<Menu?>(null)
@@ -149,13 +149,24 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             MenuRow(if (liked) G.Check else G.AddCircle, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) C.green else C.text) {
                 Now.toggleLike(item); done()
             }
-            MenuRow(G.Queue, "Add to queue") { Now.queue = Now.queue.toMutableList().apply { add(Now.index + 1, item) }; done() }
-            MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumBy(item.album.artist)) }
+            MenuRow(G.Plus, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(listOf(item.key)) }
+            val mine = menu.from as? Ref.Playlist
+            if (mine != null && Store.playlists.any { it.id == mine.id }) MenuRow(G.Close, "Remove from this playlist") { Store.removeFromPlaylist(mine.id, item.key); done() }
+            MenuRow(G.Queue, "Add to queue") { Now.addToQueue(listOf(item)); done(); Toast.show("Added to queue") }
+            MenuRow(G.Next, "Play next") { Now.playNext(listOf(item)); done(); Toast.show("Plays next") }
+            MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumOf(item.album.id)) }
             MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(item.album.artist)) }
             MenuRow(G.Share, "Share") { done(); share(context, "${item.track.title} by ${item.track.artistLine()}") }
         } else if (list != null) {
             if (list.kind == Kind.Album) MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(list.owner)) }
-            MenuRow(G.Queue, "Add to queue") { Now.queue = Now.queue.toMutableList().apply { addAll(Now.index + 1, list.items) }; done() }
+            if (list.items.isNotEmpty()) {
+                MenuRow(G.Plus, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(list.items.map { it.key }) }
+                MenuRow(G.Queue, "Add to queue") { Now.addToQueue(list.items); done(); Toast.show("Added to queue") }
+            }
+            (list.ref as? Ref.Playlist)?.let { r ->
+                MenuRow(G.Note, "Rename") { done(); Ask.open = Ask.Kind.Rename(r.id) }
+                MenuRow(G.Close, "Delete playlist") { done(); Ask.open = Ask.Kind.Delete(r.id) }
+            }
             MenuRow(G.Share, "Share") { done(); share(context, if (list.kind == Kind.Album) "${list.title} by ${list.owner}" else list.title) }
         }
     }

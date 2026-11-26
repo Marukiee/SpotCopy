@@ -5,6 +5,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 
 /** One set of timings for everything that comes and goes: in a little slower than out, nothing jumps. */
 object Motion {
@@ -18,3 +22,6 @@ object Motion {
 
 /** A tap without the grey press overlay. Also used to keep taps from falling through to what lies underneath. */
 fun Modifier.tap(onClick: () -> Unit = {}): Modifier = clickable(interactionSource = null, indication = null, onClick = onClick)
+
+/** A name for a button that shows only an icon, for TalkBack (and for tests that tap by name). */
+fun Modifier.label(text: String): Modifier = this.then(Modifier.semantics { contentDescription = text; role = Role.Button })

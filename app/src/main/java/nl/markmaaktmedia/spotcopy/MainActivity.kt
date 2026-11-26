@@ -1,11 +1,22 @@
 package nl.markmaaktmedia.spotcopy
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
@@ -19,6 +30,13 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,36 +50,109 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val audio = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    private var access by mutableStateOf(false)
+    private var scan: Job? = null
+
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        access = granted()
+        if (access) rescan()
+    }
+
+    // When music is added to or removed from the phone, read it again (a moment later, as files come in bursts).
+    private val changes = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (access) rescan(delayMs = 1500)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        // A screen to open straight away, for screenshots: home, search, find, library, album:<artist>,
-        // artist:<name>, playlist:<name>, mix:<n>, player, devices, create.
+        access = granted()
+        if (access && !Lib.scanned) rescan()
+        Navidrome.restore(lifecycleScope)
+        contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, changes)
+        // A screen to open straight away, for tests and screenshots: home, search, find, library, settings, login,
+        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create.
         val start = intent.getStringExtra("screen") ?: "home"
-        setContent { App(start) }
+        setContent { App(start, Starts(!access, ::allow) { }) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Now.connect(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val now = granted()
+        if (now && !access) rescan()
+        access = now
+    }
+
+    override fun onStop() {
+        Now.disconnect()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        contentResolver.unregisterContentObserver(changes)
+        super.onDestroy()
+    }
+
+    private fun granted() = ContextCompat.checkSelfPermission(this, audio) == PackageManager.PERMISSION_GRANTED
+
+    /** Ask for the music (and the notification); after a "don't ask again", Android's own app page is the only way. */
+    private fun allow() {
+        val wanted = buildList { add(audio); if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS) }
+        if (Store.flag("asked", false) && !shouldShowRequestPermissionRationale(audio)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } else {
+            Store.setFlag("asked", true)
+            ask.launch(wanted.toTypedArray())
+        }
+    }
+
+    private fun rescan(delayMs: Long = 0) {
+        scan?.cancel()
+        scan = lifecycleScope.launch {
+            delay(delayMs)
+            Lib.scan(this@MainActivity)
+            Now.sync()
+        }
     }
 }
 
-/** A layer on top of a tab: a page, or searching itself. */
+/** A layer on top of a tab: a page, searching, settings or the Navidrome login. */
 sealed interface Dest {
     data class Page(val ref: Ref) : Dest
     data object Find : Dest
+    data object Settings : Dest
+    data object Login : Dest
 }
 
 private fun startDest(start: String): Dest? {
     val (kind, arg) = start.substringBefore(":") to start.substringAfter(":", "")
     return when (kind) {
-        "album" -> Dest.Page(Ref.AlbumBy(arg))
+        "album" -> Dest.Page(Ref.AlbumOf(arg))
         "artist" -> Dest.Page(Ref.Artist(arg))
         "playlist" -> Dest.Page(Ref.Playlist(arg))
-        "mix" -> Dest.Page(Ref.Mix(arg.toInt()))
+        "mix" -> Dest.Page(Ref.Mix(arg.toIntOrNull() ?: 1))
+        "liked" -> Dest.Page(Ref.Liked)
         "find" -> Dest.Find
+        "settings" -> Dest.Settings
+        "login" -> Dest.Login
         else -> null
     }
 }
@@ -70,45 +161,53 @@ private fun startDest(start: String): Dest? {
 private data class Screen(val tab: Int, val depth: Int, val dest: Dest?)
 
 @Composable
-fun App(start: String) {
+fun App(start: String, starts: Starts) {
     var tab by remember { mutableIntStateOf(when (start) { "search", "find" -> 1; "library" -> 2; else -> 0 }) }
     // Every tab keeps its own pages, as on Spotify: switch tabs and come back to where you were.
     val stacks = remember { mutableStateListOf<List<Dest>>(emptyList(), emptyList(), emptyList()).also { s -> startDest(start)?.let { s[tab] = listOf(it) } } }
-    var player by remember { mutableStateOf(start == "player" || start == "devices") }
+    var player by remember { mutableStateOf(start in listOf("player", "devices", "queue", "lyrics")) }
     var devices by remember { mutableStateOf(start == "devices") }
     var create by remember { mutableStateOf(start == "create") }
+    var queue by remember { mutableStateOf(start == "queue") }
+    var lyrics by remember { mutableStateOf(start == "lyrics") }
     var query by rememberSaveable { mutableStateOf("") }
     val menu = Menus.open
     var lastMenu by remember { mutableStateOf<Menu?>(null) }
     if (menu != null) lastMenu = menu
+    val ask = Ask.open
+    var lastAsk by remember { mutableStateOf<Ask.Kind?>(null) }
+    if (ask != null) lastAsk = ask
     val stack = stacks[tab]
+    val sheet = menu != null || devices || create || ask != null
 
     fun back() {
         when {
+            ask != null -> Ask.open = null
             menu != null -> Menus.open = null
             devices -> devices = false
             create -> create = false
+            lyrics -> lyrics = false
+            queue -> queue = false
             player -> player = false
             stacks[tab].isNotEmpty() -> stacks[tab] = stacks[tab].dropLast(1)
             else -> tab = 0
         }
     }
-    // Back closes the top layer first: a sheet, the player, a page, then the tab goes back to Home.
-    BackHandler(enabled = menu != null || devices || create || player || stack.isNotEmpty() || tab != 0) { back() }
+    // Back closes the top layer first: a sheet, lyrics, the queue, the player, a page, then the tab goes back to Home.
+    BackHandler(enabled = sheet || lyrics || queue || player || stack.isNotEmpty() || tab != 0) { back() }
 
-    // No sound yet, but time runs: the line moves and the next song comes, so the screens can be tried as if it played.
-    LaunchedEffect(Now.playing, Now.index, Now.queue) {
-        while (Now.playing) {
-            delay(250)
-            Now.position += 0.25f / Now.item.track.seconds
-            if (Now.position >= 1f) {
-                if (Now.loop) Now.position = 0f else Now.next()
-            }
+    // The position line follows the player a few times a second while something plays.
+    LaunchedEffect(Now.playing) {
+        while (true) {
+            Now.tick()
+            delay(if (Now.playing) 250 else 1000)
         }
     }
 
     val push: (Dest) -> Unit = { stacks[tab] = stacks[tab] + it }
-    val open: (Ref) -> Unit = { push(Dest.Page(it)) }
+    val open: (Ref) -> Unit = { ref -> player = false; queue = false; lyrics = false; Store.opened(ref); push(Dest.Page(ref)) }
+    val withLogin = starts.copy(connect = { push(Dest.Login) })
+    val profile = { push(Dest.Settings) }
     val homeList = rememberLazyListState()
     val searchList = rememberLazyListState()
     val libraryList = rememberLazyListState()
@@ -134,10 +233,12 @@ fun App(start: String) {
                 when (val d = s.dest) {
                     is Dest.Page -> CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
                     Dest.Find -> FindScreen(query, { query = it }, onBack = ::back, open = open)
+                    Dest.Settings -> SettingsScreen(onBack = ::back, onLogin = { push(Dest.Login) }, starts = starts)
+                    Dest.Login -> LoginScreen(onBack = ::back)
                     null -> when (s.tab) {
-                        1 -> SearchScreen(searchList, open) { push(Dest.Find) }
-                        2 -> LibraryScreen(libraryList, open, onSearch = { tab = 1; stacks[1] = listOf(Dest.Find) }, onCreate = { create = true })
-                        else -> HomeScreen(homeList, open)
+                        1 -> SearchScreen(searchList, open, onFind = { push(Dest.Find) }, onProfile = profile)
+                        2 -> LibraryScreen(libraryList, open, onSearch = { tab = 1; stacks[1] = listOf(Dest.Find) }, onCreate = { create = true }, onProfile = profile, start = withLogin)
+                        else -> HomeScreen(homeList, open, onProfile = profile, start = withLogin)
                     }
                 }
             }
@@ -150,39 +251,53 @@ fun App(start: String) {
             onCreate = { create = true },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-        AnimatedVisibility(
-            player,
-            enter = slideInVertically(Motion.enter) { it },
-            exit = slideOutVertically(Motion.exit) { it },
-        ) {
-            PlayerScreen(onClose = { player = false }, onDevices = { devices = true })
+        AnimatedVisibility(player && Now.item != null, enter = slideInVertically(Motion.enter) { it }, exit = slideOutVertically(Motion.exit) { it }) {
+            PlayerScreen(onClose = { player = false }, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { lyrics = true })
         }
-        AnimatedVisibility(devices || create || menu != null, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tap { devices = false; create = false; Menus.open = null })
+        AnimatedVisibility(queue && Now.item != null, enter = slideInVertically(Motion.enter) { it }, exit = slideOutVertically(Motion.exit) { it }) {
+            QueueScreen(onClose = { queue = false })
         }
-        AnimatedVisibility(
-            devices,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(Motion.enter) { it },
-            exit = slideOutVertically(Motion.exit) { it },
-        ) {
-            DevicesSheet(onDone = { devices = false })
+        AnimatedVisibility(lyrics && Now.item != null, enter = slideInVertically(Motion.enter) { it } + fadeIn(Motion.fadeIn), exit = slideOutVertically(Motion.exit) { it } + fadeOut(Motion.fadeOut)) {
+            LyricsScreen(onClose = { lyrics = false })
         }
-        AnimatedVisibility(
-            create,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(Motion.enter) { it },
-            exit = slideOutVertically(Motion.exit) { it },
-        ) {
-            CreateSheet(onDone = { create = false })
+        AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
         }
-        AnimatedVisibility(
-            menu != null,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(Motion.enter) { it },
-            exit = slideOutVertically(Motion.exit) { it },
-        ) {
-            lastMenu?.let { m -> MenuSheet(m, open = { player = false; open(it) }, done = { Menus.open = null }) }
+        Toaster(Modifier.align(Alignment.BottomCenter))
+        Slide(devices) { DevicesSheet(onDone = { devices = false }) }
+        Slide(create) { CreateSheet(onDone = { create = false }) }
+        Slide(menu != null) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
+        Slide(ask != null) { lastAsk?.let { k -> AskSheet(k, open = open) } }
+    }
+}
+
+/** A sheet that slides up from the bottom and back down. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.Slide(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        enter = slideInVertically(Motion.enter) { it },
+        exit = slideOutVertically(Motion.exit) { it },
+    ) { content() }
+}
+
+/** The confirming line above the mini player; it goes by itself after a moment. */
+@Composable
+private fun Toaster(modifier: Modifier) {
+    var shown by remember { mutableStateOf("") }
+    Toast.text?.let { shown = it }
+    LaunchedEffect(Toast.serial) {
+        if (Toast.text != null) { delay(2200); Toast.text = null }
+    }
+    AnimatedVisibility(
+        Toast.text != null,
+        modifier = modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 150.dp, start = 16.dp, end = 16.dp),
+        enter = fadeIn(Motion.fadeIn) + slideInVertically(Motion.enter) { it / 2 },
+        exit = fadeOut(Motion.fadeOut) + slideOutVertically(Motion.exit) { it / 2 },
+    ) {
+        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Txt(shown, 14f, color = Color.Black, weight = Medium)
         }
     }
 }

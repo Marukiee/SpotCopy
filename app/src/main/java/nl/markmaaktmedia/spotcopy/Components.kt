@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -52,28 +53,43 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Tap with Spotify's press: the thing shrinks a touch and dims while the finger is on it. */
-fun Modifier.press(scale: Float = 0.97f, onClick: () -> Unit): Modifier = composed {
+fun Modifier.press(scale: Float = 0.97f, onClick: () -> Unit): Modifier = hold(scale, null, onClick)
+
+/** [press], and holding it does something else (opens the menu), with a little buzz. */
+fun Modifier.hold(scale: Float = 0.97f, onLong: (() -> Unit)?, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) scale else 1f, tween(if (pressed) 90 else 160), label = "press")
-    graphicsLayer { scaleX = s; scaleY = s; alpha = if (pressed) 0.7f else 1f }
-        .clickable(interactionSource = source, indication = null, onClick = onClick)
+    val feel = androidx.compose.ui.platform.LocalHapticFeedback.current
+    graphicsLayer { scaleX = s; scaleY = s; alpha = if (pressed) 0.7f else 1f }.then(
+        if (onLong == null) Modifier.clickable(interactionSource = source, indication = null, onClick = onClick)
+        else Modifier.combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = {
+            feel.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLong()
+        }),
+    )
 }
 
+/** A cover from wherever it lives (this phone, the server, a drawable), on a grey tile while it loads. */
 @Composable
-fun Cover(res: Int, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier) {
-    Image(painterResource(res), null, modifier.size(size).clip(RoundedCornerShape(radius)), contentScale = ContentScale.Crop)
+fun Cover(model: Any?, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(RoundedCornerShape(radius)).background(C.tile), contentAlignment = Alignment.Center) {
+        if (model == null) Icon(G.Note, size * 0.36f, C.dim)
+        else coil.compose.AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
 }
 
 @Composable
 fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier) {
     when (art) {
-        is Art.One -> Cover(art.res, size, radius, modifier)
-        is Art.Round -> Cover(art.res, size, size / 2, modifier)
+        is Art.One -> Cover(art.model, size, radius, modifier)
+        is Art.Round -> Cover(art.model, size, size / 2, modifier)
         is Art.Four -> Column(modifier.size(size).clip(RoundedCornerShape(radius))) {
             for (row in 0..1) Row {
-                for (col in 0..1) Cover(art.res[row * 2 + col], size / 2, 0.dp)
+                for (col in 0..1) Cover(art.models[row * 2 + col], size / 2, 0.dp)
             }
+        }
+        Art.Blank -> Box(modifier.size(size).clip(RoundedCornerShape(radius)).background(Color(0xFF333333)), contentAlignment = Alignment.Center) {
+            Icon(G.Note, size * 0.36f, C.sub)
         }
         Art.Liked -> Box(
             modifier.size(size).clip(RoundedCornerShape(radius))
@@ -81,7 +97,7 @@ fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier
             contentAlignment = Alignment.Center,
         ) { Icon(G.Heart, size * 0.36f, Color.White) }
         is Art.Mix -> Box(modifier.size(size).clip(RoundedCornerShape(radius))) {
-            Cover(art.res, size, 0.dp)
+            Cover(art.model, size, 0.dp)
             // Our own mix mark: a band in the cover's colour along the bottom with the number.
             Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().height(size * 0.3f).background(tintColor(art.tint, 0.5f, 0.55f)),
@@ -95,7 +111,7 @@ fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier
 
 /** The round letter for the person whose library this is. */
 @Composable
-fun Avatar(size: Dp = 32.dp, letter: String = Lib.user.take(1)) {
+fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter) {
     Box(Modifier.size(size).clip(CircleShape).background(Color(0xFFF59B4C)), contentAlignment = Alignment.Center) {
         Txt(letter, size.value * 0.45f, color = Color(0xFF121212), weight = Bold)
     }
@@ -113,7 +129,7 @@ fun Chip(label: String, selected: Boolean = false, onClick: () -> Unit = {}) {
 /** The round cross in front of a chosen chip that takes the choice away again. */
 @Composable
 fun ClearChip(onClick: () -> Unit) {
-    Box(Modifier.size(32.dp).clip(CircleShape).background(C.chip).press(0.95f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(32.dp).clip(CircleShape).background(C.chip).label("Clear filter").press(0.95f, onClick), contentAlignment = Alignment.Center) {
         Icon(G.Close, 12.dp, C.text)
     }
 }
@@ -129,7 +145,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, small: String? = n
 /** The big round play in the accent green with a black triangle. */
 @Composable
 fun GreenPlay(size: Dp = 56.dp, playing: Boolean = false, onClick: () -> Unit = {}) {
-    Box(Modifier.size(size).clip(CircleShape).background(C.green).press(0.94f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(CircleShape).background(C.green).label(if (playing) "Pause" else "Play").press(0.94f, onClick), contentAlignment = Alignment.Center) {
         if (playing) Icon(G.Pause, size * 0.36f, Color.Black)
         else Icon(G.Play, size * 0.38f, Color.Black, Modifier.padding(start = size * 0.04f))
     }
@@ -139,7 +155,7 @@ fun GreenPlay(size: Dp = 56.dp, playing: Boolean = false, onClick: () -> Unit = 
 @Composable
 fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier) {
     val liked = Now.liked(item)
-    Box(modifier.size(size + 20.dp).press(0.9f) { Now.toggleLike(item) }, contentAlignment = Alignment.Center) {
+    Box(modifier.size(size + 20.dp).label(if (liked) "Remove from Liked Songs" else "Add to Liked Songs").press(0.9f) { Now.toggleLike(item) }, contentAlignment = Alignment.Center) {
         if (liked) Icon(G.Check, size, C.green, back = back) else Icon(G.AddCircle, size, C.text)
     }
 }
@@ -147,13 +163,13 @@ fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier)
 /** The player above the tabs: in the colour of the cover, a thin line for the position along its bottom. Swipe for the next song. */
 @Composable
 fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit) {
-    val item = Now.item
+    val item = Now.item ?: return
     val back by animateColorAsState(tintColor(item.album.tint, 0.3f, 0.5f), tween(400), label = "mini")
     val slide = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     Box(
         Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(56.dp).clip(RoundedCornerShape(6.dp))
-            .background(back).press(0.98f, onOpen)
+            .background(back).label("Now playing").press(0.98f, onOpen)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -185,11 +201,11 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit) {
                     }
                 }
             }
-            Box(Modifier.size(42.dp).press(0.9f, onDevices), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp).label("Devices").press(0.9f, onDevices), contentAlignment = Alignment.Center) {
                 Icon(G.Connect, 21.dp, if (Now.onPhone) C.text else C.green)
             }
             LikeButton(item, 22.dp, back, Modifier.offset(x = (-2).dp))
-            Box(Modifier.size(42.dp).press(0.9f) { Now.playing = !Now.playing }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {
                 Icon(if (Now.playing) G.Pause else G.Play, 20.dp, C.text)
             }
         }
@@ -247,11 +263,11 @@ fun Sheet(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 
 /** An outlined pill, as Spotify's Follow button. */
 @Composable
-fun OutlinePill(label: String, onClick: () -> Unit) {
+fun OutlinePill(label: String, tall: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.height(32.dp).clip(CircleShape).border(1.dp, C.sub, CircleShape).press(0.95f, onClick).padding(horizontal = 15.dp),
+        Modifier.height(if (tall) 48.dp else 32.dp).clip(CircleShape).border(1.dp, C.sub, CircleShape).press(0.95f, onClick).padding(horizontal = if (tall) 28.dp else 15.dp),
         contentAlignment = Alignment.Center,
-    ) { Txt(label, 13f, weight = Bold) }
+    ) { Txt(label, if (tall) 15f else 13f, weight = Bold) }
 }
 
 /** The equaliser beside what plays: it moves while the music plays and stands still when paused. */
@@ -287,7 +303,7 @@ fun AppMark(size: Dp) {
 @Composable
 fun OwnerMark(c: Collection, size: Dp) {
     when {
-        c.album != null -> Cover(c.album.cover, size, size / 2)
+        c.album != null -> Cover(Lib.cover(c.album.artist) ?: c.album.cover, size, size / 2)
         c.owner == "SpotCopy" -> AppMark(size)
         else -> Avatar(size, c.owner.take(1))
     }

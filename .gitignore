@@ -16,5 +16,5 @@ local.properties
 *.keystore
 keystore.properties
 
-# Personal data set: your own covers and titles, never committed (see docs/PERSONAL.md)
+# An old local data set from the design build; kept out of git in case it is still on a machine
 app/src/personal/

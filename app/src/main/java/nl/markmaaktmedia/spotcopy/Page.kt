@@ -54,7 +54,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
     // How far the header has gone: 0 at rest, 1 once the title has passed under the bar.
     val gone by remember { derivedStateOf { if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / headerPx).coerceIn(0f, 1f) } }
     val playingHere = Now.from == c.ref
-    val play = { if (playingHere) Now.playing = !Now.playing else Now.play(c, 0) }
+    val play = { if (playingHere) Now.toggle() else Now.play(c, 0) }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
@@ -103,9 +103,9 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
                             Icon(G.Download, 26.dp, if (c.local) C.green else C.sub)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Box(Modifier.size(40.dp).press(0.9f) { Menus.open = Menu(list = c) }, contentAlignment = Alignment.Center) { Icon(G.More, 22.dp, C.sub) }
+                        Box(Modifier.size(40.dp).label("More").press(0.9f) { Menus.open = Menu(list = c) }, contentAlignment = Alignment.Center) { Icon(G.More, 22.dp, C.sub) }
                         Spacer(Modifier.weight(1f))
-                        Box(Modifier.size(44.dp).press(0.9f) { Now.shuffle = !Now.shuffle }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(44.dp).label("Shuffle").press(0.9f) { if (playingHere) Now.toggleShuffle() else Now.play(c, -1, shuffled = true) }, contentAlignment = Alignment.Center) {
                             Icon(G.Shuffle, 24.dp, if (Now.shuffle && playingHere) C.green else C.sub)
                         }
                         Spacer(Modifier.width(8.dp))
@@ -114,12 +114,22 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
                     if (c.kind == Kind.Artist) Txt("Popular", 22f, Modifier.padding(top = 12.dp, bottom = 6.dp), weight = Bold)
                 }
             }
+            if (c.items.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(top = 32.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Txt(if (c.ref == Ref.Liked) "Songs you like show up here" else "Nothing in here yet", 18f, weight = Bold, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    Spacer(Modifier.height(8.dp))
+                    Txt(
+                        if (c.ref == Ref.Liked) "Tap the plus beside a song to save it." else "Add songs with the three dots beside any song, or by holding it.",
+                        14f, color = C.sub, lines = 3, align = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
             itemsIndexed(if (c.kind == Kind.Artist) c.items.take(10) else c.items) { i, item -> TrackRow(c, i, item) }
         }
         // The bar at the top: the back arrow always, the colour and the title once the header has gone.
         Box(Modifier.fillMaxWidth().height(top + 56.dp).graphicsLayer { alpha = ((gone - 0.6f) / 0.4f).coerceIn(0f, 1f) }.background(tintColor(c.tint, 0.3f)))
         Row(Modifier.padding(top = top, start = 8.dp, end = 16.dp).height(56.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = if (c.kind == Kind.Artist) 0.3f * (1f - gone) else 0f)).press(0.9f, onBack), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = if (c.kind == Kind.Artist) 0.3f * (1f - gone) else 0f)).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) {
                 Icon(G.Back, 22.dp)
             }
             Spacer(Modifier.width(10.dp))
@@ -129,7 +139,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
 }
 
 private fun meta(c: Collection) = when (c.kind) {
-    Kind.Album -> "Album • ${c.album!!.year} • " + if (c.local) "On this phone" else "Navidrome"
+    Kind.Album -> listOf("Album", c.album!!.year, if (c.local) "On this phone" else "Navidrome").filter { it.isNotEmpty() }.joinToString(" • ")
     Kind.Playlist -> "${c.items.size} songs • ${hours(c.minutes)}"
     Kind.Artist -> "${c.items.size} songs • " + if (c.local) "On this phone" else "Navidrome"
 }
@@ -140,9 +150,9 @@ private fun hours(min: Int) = if (min >= 60) "${min / 60} h ${min % 60} min" els
 @Composable
 private fun ArtistHeader(c: Collection, top: androidx.compose.ui.unit.Dp, gone: Float) {
     BoxWithConstraints(Modifier.fillMaxWidth().height(320.dp + top)) {
-        androidx.compose.foundation.Image(
-            painterResource(c.items.first().album.cover), null,
-            Modifier.fillMaxSize().graphicsLayer { alpha = 1f - gone * 0.8f },
+        coil.compose.AsyncImage(
+            c.items.firstOrNull()?.album?.cover, null,
+            Modifier.fillMaxSize().background(C.tile).graphicsLayer { alpha = 1f - gone * 0.8f },
             contentScale = ContentScale.Crop,
         )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 0.22f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
@@ -152,9 +162,9 @@ private fun ArtistHeader(c: Collection, top: androidx.compose.ui.unit.Dp, gone: 
 
 @Composable
 private fun TrackRow(c: Collection, i: Int, item: Item) {
-    val current = Now.from == c.ref && Now.item.key == item.key
+    val current = Now.from == c.ref && Now.item?.key == item.key
     Row(
-        Modifier.fillMaxWidth().press(0.98f) { Now.play(c, i) }.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().hold(0.98f, onLong = { Menus.open = Menu(item = item, from = c.ref) }) { Now.play(c, i) }.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (c.kind == Kind.Artist) {
@@ -175,6 +185,6 @@ private fun TrackRow(c: Collection, i: Int, item: Item) {
                 Txt(if (c.kind == Kind.Artist) item.album.title else item.track.artistLine(), 13.5f, color = C.sub)
             }
         }
-        Box(Modifier.size(40.dp).press(0.9f) { Menus.open = Menu(item = item) }, contentAlignment = Alignment.Center) { Icon(G.MoreVert, 18.dp, C.sub) }
+        Box(Modifier.size(40.dp).label("More for ${item.track.title}").press(0.9f) { Menus.open = Menu(item = item, from = c.ref) }, contentAlignment = Alignment.Center) { Icon(G.MoreVert, 18.dp, C.sub) }
     }
 }

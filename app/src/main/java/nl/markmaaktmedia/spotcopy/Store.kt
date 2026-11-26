@@ -1,0 +1,113 @@
+package nl.markmaaktmedia.spotcopy
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A playlist you made: a name and the keys of its songs, in order. */
+data class Mine(val id: String, val name: String, val songs: List<String>, val created: Long)
+
+/**
+ * What the app remembers between runs, in its own private storage: likes, your playlists, what you opened last,
+ * how often you play each artist, your name and the Navidrome login. Nothing of this leaves the phone.
+ */
+object Store {
+    private lateinit var prefs: SharedPreferences
+
+    /** Liked songs by key, newest first. */
+    val likes = mutableStateListOf<String>()
+    val playlists = mutableStateListOf<Mine>()
+    /** What was opened or played last, newest first. */
+    val recents = mutableStateListOf<Ref>()
+    val plays = mutableStateMapOf<String, Int>()
+    var name by mutableStateOf("")
+    var lastFrom by mutableStateOf<Ref?>(null)
+
+    fun init(context: Context) {
+        prefs = context.getSharedPreferences("spotcopy", Context.MODE_PRIVATE)
+        likes.addAll(strings("likes"))
+        recents.addAll(strings("recents").mapNotNull(Ref::parse))
+        name = prefs.getString("name", "") ?: ""
+        lastFrom = prefs.getString("lastFrom", null)?.let(Ref::parse)
+        JSONObject(prefs.getString("plays", "{}") ?: "{}").let { o -> o.keys().forEach { plays[it] = o.getInt(it) } }
+        JSONArray(prefs.getString("playlists", "[]") ?: "[]").let { a ->
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                val songs = o.getJSONArray("songs").let { s -> List(s.length()) { s.getString(it) } }
+                playlists.add(Mine(o.getString("id"), o.getString("name"), songs, o.optLong("created")))
+            }
+        }
+    }
+
+    private fun strings(key: String): List<String> =
+        JSONArray(prefs.getString(key, "[]") ?: "[]").let { a -> List(a.length()) { a.getString(it) } }
+
+    private fun put(key: String, list: List<String>) = prefs.edit().putString(key, JSONArray(list).toString()).apply()
+
+    fun liked(key: String) = key in likes
+    fun toggleLike(key: String) {
+        if (key in likes) likes.remove(key) else likes.add(0, key)
+        put("likes", likes)
+    }
+
+    fun opened(ref: Ref) {
+        recents.remove(ref)
+        recents.add(0, ref)
+        while (recents.size > 30) recents.removeAt(recents.lastIndex)
+        put("recents", recents.map { it.code() })
+    }
+
+    fun played(artist: String, from: Ref?) {
+        plays[artist] = (plays[artist] ?: 0) + 1
+        prefs.edit().putString("plays", JSONObject(plays.toMap()).toString()).putString("lastFrom", from?.code()).apply()
+        lastFrom = from
+    }
+
+    fun rename(value: String) {
+        name = value.trim()
+        prefs.edit().putString("name", name).apply()
+    }
+
+    fun newPlaylist(name: String, songs: List<String> = emptyList()): Mine {
+        val mine = Mine("p" + System.currentTimeMillis().toString(36), name.trim().ifEmpty { "My playlist #${playlists.size + 1}" }, songs, System.currentTimeMillis())
+        playlists.add(0, mine)
+        savePlaylists()
+        return mine
+    }
+
+    fun addToPlaylist(id: String, keys: List<String>) = editPlaylist(id) { it.copy(songs = it.songs + keys.filter { k -> k !in it.songs }) }
+    fun removeFromPlaylist(id: String, key: String) = editPlaylist(id) { it.copy(songs = it.songs - key) }
+    fun renamePlaylist(id: String, name: String) = editPlaylist(id) { it.copy(name = name.trim().ifEmpty { it.name }) }
+    fun deletePlaylist(id: String) { playlists.removeAll { it.id == id }; recents.remove(Ref.Playlist(id)); savePlaylists() }
+
+    private fun editPlaylist(id: String, change: (Mine) -> Mine) {
+        val i = playlists.indexOfFirst { it.id == id }
+        if (i >= 0) { playlists[i] = change(playlists[i]); savePlaylists() }
+    }
+
+    private fun savePlaylists() {
+        val a = JSONArray()
+        playlists.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name).put("songs", JSONArray(p.songs)).put("created", p.created)) }
+        prefs.edit().putString("playlists", a.toString()).apply()
+    }
+
+    /** Navidrome: the server, the user and a salted token, never the password itself. */
+    fun navidrome(): Triple<String, String, Pair<String, String>>? {
+        val url = prefs.getString("nd.url", null) ?: return null
+        return Triple(url, prefs.getString("nd.user", "") ?: "", (prefs.getString("nd.token", "") ?: "") to (prefs.getString("nd.salt", "") ?: ""))
+    }
+
+    fun saveNavidrome(url: String, user: String, token: String, salt: String) =
+        prefs.edit().putString("nd.url", url).putString("nd.user", user).putString("nd.token", token).putString("nd.salt", salt).apply()
+
+    fun forgetNavidrome() = prefs.edit().remove("nd.url").remove("nd.user").remove("nd.token").remove("nd.salt").apply()
+
+    fun flag(key: String, default: Boolean) = prefs.getBoolean(key, default)
+    fun setFlag(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
+}

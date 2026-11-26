@@ -43,12 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun SearchScreen(list: LazyListState, open: (Ref) -> Unit, onFind: () -> Unit) {
+fun SearchScreen(list: LazyListState, open: (Ref) -> Unit, onFind: () -> Unit, onProfile: () -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     LazyColumn(state = list, contentPadding = PaddingValues(top = top + 4.dp, bottom = 190.dp)) {
         item {
             Row(Modifier.padding(horizontal = 16.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar()
+                Box(Modifier.label("Settings").press(0.92f, onProfile)) { Avatar() }
                 Spacer(Modifier.width(12.dp))
                 Txt("Search", 24f, Modifier.weight(1f), weight = Bold)
             }
@@ -66,8 +66,10 @@ fun SearchScreen(list: LazyListState, open: (Ref) -> Unit, onFind: () -> Unit) {
         }
         item { Txt("Start browsing", 16f, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 12.dp), weight = Bold) }
         item { TileGrid(Lib.startTiles, 64.dp, small = true, open) }
-        item { Txt("Browse all", 16f, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 12.dp), weight = Bold) }
-        item { TileGrid(Picks.genres, 100.dp, small = false, open) }
+        if (Lib.genres.isNotEmpty()) {
+            item { Txt("Browse all", 16f, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 12.dp), weight = Bold) }
+            item { TileGrid(Lib.genres, 100.dp, small = false, open) }
+        }
     }
 }
 
@@ -80,7 +82,7 @@ private fun TileGrid(tiles: List<TilePick>, height: Dp, small: Boolean, open: (R
                     Box(Modifier.weight(1f).height(height).clip(RoundedCornerShape(6.dp)).background(Color(t.color)).press(0.96f) { open(Ref.Tile(t.title)) }) {
                         Txt(t.title, if (small) 15f else 16.5f, Modifier.padding(12.dp).fillMaxWidth(if (small) 0.62f else 0.7f), weight = Bold, lines = 2)
                         val size = if (small) 44.dp else 72.dp
-                        val art: Art = if (t.artists.isEmpty()) Art.Liked else Art.One(Lib.cover(t.artists.first()))
+                        val art: Art = if (t.title == "Liked Songs") Art.Liked else Art.One(t.albums.firstOrNull()?.cover)
                         ArtView(
                             art, size, 3.dp,
                             Modifier.align(Alignment.BottomEnd).offset(x = size * 0.16f, y = size * (if (small) 0.18f else 0.06f)).rotate(25f),
@@ -116,7 +118,13 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
     val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
     val hits = find(query)
-    val recent = remember { (Picks.favourites.take(2).map(Hit::Artist) + Picks.jumpBackIn.take(3).map { Hit.Record(Lib.by(it)) }) }
+    val recent = Store.recents.mapNotNull { r ->
+        when (r) {
+            is Ref.Artist -> Hit.Artist(r.name).takeIf { Lib.albumsBy(r.name).isNotEmpty() }
+            is Ref.AlbumOf -> Lib.album(r.id)?.let(Hit::Record)
+            else -> null
+        }
+    }.take(8)
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Row(
             Modifier.background(Color(0xFF282828)).padding(top = top).fillMaxWidth().height(60.dp).padding(start = 6.dp, end = 8.dp),
@@ -139,8 +147,16 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
         val pad = PaddingValues(top = 8.dp, bottom = 190.dp + WindowInsets.ime.asPaddingValues().calculateBottomPadding())
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             if (query.isBlank()) {
-                item { Txt("Recent searches", 16f, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp), weight = Bold) }
-                items(recent) { h -> HitRow(h, open, focusManager::clearFocus) }
+                if (recent.isNotEmpty()) {
+                    item { Txt("Recently opened", 16f, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp), weight = Bold) }
+                    items(recent) { h -> HitRow(h, open, focusManager::clearFocus) }
+                } else item {
+                    Column(Modifier.fillMaxWidth().padding(top = 80.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Txt("Play what you love", 18f, weight = Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Txt("Search for artists, albums and songs.", 14f, color = C.sub)
+                    }
+                }
             } else if (hits.isEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(top = 80.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -166,15 +182,15 @@ private fun HitRow(h: Hit, open: (Ref) -> Unit, done: () -> Unit) {
             done()
             when (h) {
                 is Hit.Artist -> open(Ref.Artist(h.name))
-                is Hit.Record -> open(Ref.AlbumBy(h.album.artist))
-                is Hit.Song -> Lib.open(Ref.AlbumBy(h.item.album.artist)).let { c -> Now.play(c, c.items.indexOfFirst { it.key == h.item.key }) }
+                is Hit.Record -> open(Ref.AlbumOf(h.album.id))
+                is Hit.Song -> Lib.open(Ref.AlbumOf(h.item.album.id)).let { c -> Now.play(c, c.items.indexOfFirst { it.key == h.item.key }.coerceAtLeast(0)) }
             }
         }.padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtView(art, 52.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            val playing = h is Hit.Song && Now.item.key == h.item.key
+            val playing = h is Hit.Song && Now.item?.key == h.item.key
             Txt(title, 16f, color = if (playing) C.green else C.text, weight = Medium)
             Spacer(Modifier.height(3.dp))
             Txt(sub, 13.5f, color = C.sub)
