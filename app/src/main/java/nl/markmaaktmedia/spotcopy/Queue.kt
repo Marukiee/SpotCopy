@@ -141,8 +141,15 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
         val list = rememberLazyListState()
         val nested = remember(full, half, h) {
             object : NestedScrollConnection {
+                // A dead zone of 24 dp: a swipe sideways that starts a little slanted (removing a song) no longer
+                // nudges the sheet down and back; a real pull still moves it.
+                val dead = with(density) { 24.dp.toPx() }
+                var slack = 0f
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput || available.y >= 0f || y <= full) return Offset.Zero
+                    if (slack > 0f) slack = 0f
+                    slack += available.y
+                    if (-slack < dead) return Offset(0f, available.y)
                     job?.cancel()
                     val to = (y + available.y).coerceAtLeast(full)
                     val used = to - y
@@ -151,6 +158,9 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                 }
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                    if (slack < 0f) slack = 0f
+                    slack += available.y
+                    if (slack < dead) return Offset(0f, available.y)
                     job?.cancel()
                     val to = (y + available.y).coerceAtMost(h)
                     val used = to - y
@@ -158,7 +168,8 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                     return Offset(0f, used)
                 }
                 override suspend fun onPreFling(available: Velocity): Velocity {
-                    if (y <= full + 0.5f) return Velocity.Zero
+                    slack = 0f
+                    if (y <= full + 0.5f || kotlin.math.abs(y - half) < 1f) return Velocity.Zero
                     settle(available.y)
                     return available
                 }

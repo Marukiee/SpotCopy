@@ -61,7 +61,10 @@ fun HomeScreen(list: LazyListState, open: (Ref) -> Unit, onProfile: () -> Unit, 
                 Fold(filter == 0 || filter == i) { Chip(label, selected = filter == i && i != 0) { filter = if (i == 0) 0 else i } }
             }
         }
-        if (Lib.empty) Empty(start)
+        // Right after opening the library is still being read: show nothing then, not "Looking for music" for a moment.
+        val reading = !start.needsAccess && (!Lib.scanned || (Navidrome.connected && Navidrome.loading && Navidrome.albums.isEmpty()))
+        if (Lib.empty && reading) Spacer(Modifier.fillMaxSize())
+        else if (Lib.empty) Empty(start)
         else AnimatedContent(filter, transitionSpec = { fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut) }, label = "filter") { f ->
             if (f == 0) Feed(list, open) else Filtered(local = f == 1, open, start)
         }

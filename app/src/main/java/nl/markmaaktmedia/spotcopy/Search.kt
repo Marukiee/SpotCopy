@@ -27,6 +27,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,17 +112,81 @@ private sealed interface Hit {
 }
 
 /** Letters without their marks and in lower case, so "hakan" finds Håkan and "trädgården" finds tradgarden. */
-fun fold(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-    .replace("ø", "o").replace("Ø", "o").replace("æ", "ae").replace("Æ", "ae").replace("ß", "ss").replace("ł", "l").replace("đ", "d").lowercase()
+fun fold(s: String): String {
+    if (s.all { it.code < 128 }) return s.lowercase()
+    return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(marks, "")
+        .replace("ø", "o").replace("Ø", "o").replace("æ", "ae").replace("Æ", "ae").replace("ß", "ss").replace("ł", "l").replace("đ", "d").lowercase()
+}
+private val marks = Regex("\\p{Mn}+")
 
-private fun find(query: String): List<Hit> {
-    val q = fold(query.trim())
-    if (q.isEmpty()) return emptyList()
-    fun has(s: String) = fold(s).contains(q)
-    val artists = Lib.artists.filter(::has).map(Hit::Artist)
-    val albums = Lib.albums.filter { has(it.title) || has(it.artist) }.map(Hit::Record)
-    val songs = Lib.all.filter { has(it.track.title) || has(it.track.artist) }.map(Hit::Song)
-    return (artists + albums + songs).take(40)
+/** Only the letters and digits, so "acdc" finds AC/DC and "guns n roses" finds Guns N' Roses. */
+private fun squash(s: String) = s.filter { it.isLetterOrDigit() }
+
+/** Whether [q] starts a word here, as "story" does in "(What's the Story)". */
+private fun String.wordStart(q: String): Boolean {
+    var i = indexOf(q)
+    while (i >= 0) {
+        if (i == 0 || !this[i - 1].isLetterOrDigit()) return true
+        i = indexOf(q, i + 1)
+    }
+    return false
+}
+
+/** One thing search can find, with its name and who it's by folded once. Kind: 0 artist, 1 album, 2 song. */
+private class Entry(val hit: Hit, name: String, by: String, val kind: Int, val plays: Int) {
+    val name = fold(name); val by = fold(by)
+    val nameSq = squash(this.name); val bySq = squash(this.by)
+
+    /** How well it matches: the whole name first, then the name's start, a word in it, anywhere; then who it's by. */
+    fun score(q: String, sq: String, words: List<String>): Int = when {
+        name == q -> 100
+        name.startsWith(q) -> 80
+        name.wordStart(q) -> 60
+        name.contains(q) -> 40
+        sq.length > 1 && nameSq.contains(sq) -> 35
+        words.size > 1 && words.all { name.contains(it) || by.contains(it) } -> 30
+        by.wordStart(q) -> 20
+        by.contains(q) || (sq.length > 1 && bySq.contains(sq)) -> 10
+        else -> 0
+    }
+}
+
+/**
+ * Everything search looks through, made once per library on a background thread (not at every letter), so typing stays
+ * smooth with many thousands of songs. Only what Your Library shows: a server song you also have here is found once.
+ */
+private class Index(val artists: List<String>, val albums: List<Album>) {
+    val entries: List<Entry> = buildList {
+        artists.forEachIndexed { i, a -> add(Entry(Hit.Artist(a), a, "", 0, artists.size - i)) }
+        albums.forEach { add(Entry(Hit.Record(it), it.title, it.artist, 1, 0)) }
+        albums.forEach { al -> Lib.items(al).forEach { add(Entry(Hit.Song(it), it.track.title, it.track.artist, 2, 0)) } }
+    }
+
+    fun find(query: String, plays: Map<String, Int>): List<Hit> {
+        val q = fold(query).trim().replace(spaces, " ")
+        if (q.isEmpty()) return emptyList()
+        val sq = squash(q)
+        val words = q.split(' ')
+        val found = ArrayList<Pair<Entry, Int>>()
+        for (e in entries) {
+            val s = e.score(q, sq, words)
+            if (s > 0) found += e to s
+        }
+        // Best match first; on a tie artists, then albums, then songs, and what you play most first.
+        return found.sortedWith(
+            compareByDescending<Pair<Entry, Int>> { it.second }.thenBy { it.first.kind }
+                .thenByDescending { (e) -> if (e.kind == 2) plays[(e.hit as Hit.Song).item.key] ?: 0 else e.plays },
+        ).map { it.first.hit }.distinctBy { it.code() }.take(50)
+    }
+
+    companion object {
+        private val spaces = Regex("\\s+")
+        @Volatile private var last: Index? = null
+        /** The index for this library, the last one again when the library hasn't changed. */
+        fun of(artists: List<String>, albums: List<Album>): Index =
+            last?.takeIf { it.artists === artists && it.albums === albums } ?: Index(artists, albums).also { last = it }
+        fun cached(artists: List<String>, albums: List<Album>): Index? = last?.takeIf { it.artists === artists && it.albums === albums }
+    }
 }
 
 private fun Hit.code() = when (this) {
@@ -141,8 +212,24 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
-    val hits = find(query)
     val recent = Store.searches.mapNotNull(::hit)
+    // The index is made off the main thread; results are worked out there too, a moment after the last letter, and the
+    // ones shown stay until the new ones are ready, so the list never flashes empty while you type.
+    val artists = Lib.artists
+    val albums = Lib.albums
+    val index by produceState(Index.cached(artists, albums), artists, albums) {
+        if (value?.albums !== albums || value?.artists !== artists) value = withContext(Dispatchers.Default) { Index.of(artists, albums) }
+    }
+    var shown by remember { mutableStateOf("" to emptyList<Hit>()) }
+    LaunchedEffect(query, index) {
+        val ix = index ?: return@LaunchedEffect
+        if (query.isBlank()) { shown = query to emptyList(); return@LaunchedEffect }
+        if (shown.first.isNotBlank()) delay(60)
+        val plays = Store.songPlays.toMap()
+        shown = query to withContext(Dispatchers.Default) { ix.find(query, plays) }
+    }
+    val hits = shown.second
+    val settled = shown.first == query
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Row(
             Modifier.background(Color(0xFF282828)).padding(top = top).fillMaxWidth().height(60.dp).padding(start = 6.dp, end = 8.dp),
@@ -162,7 +249,16 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
             }
             if (query.isNotEmpty()) Box(Modifier.size(44.dp).press(0.9f) { onQuery("") }, contentAlignment = Alignment.Center) { Icon(G.Close, 15.dp) }
         }
-        val pad = PaddingValues(top = 8.dp, bottom = 190.dp + WindowInsets.ime.asPaddingValues().calculateBottomPadding())
+        // The keyboard's height is read while laying out, not composing, so its slide doesn't redo the whole screen.
+        val ime = WindowInsets.ime.asPaddingValues()
+        val pad = remember(ime) {
+            object : PaddingValues {
+                override fun calculateTopPadding() = 8.dp
+                override fun calculateBottomPadding() = 190.dp + ime.calculateBottomPadding()
+                override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+                override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+            }
+        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             if (query.isBlank()) {
                 if (recent.isNotEmpty()) {
@@ -182,14 +278,14 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
                     }
                 }
             } else if (hits.isEmpty()) {
-                item {
+                if (settled && index != null) item {
                     Column(Modifier.fillMaxWidth().padding(top = 80.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Txt("Couldn't find \"${query.trim()}\"", 18f, weight = Bold, lines = 2)
                         Spacer(Modifier.height(8.dp))
                         Txt("Check the spelling, or try fewer words.", 14f, color = C.sub)
                     }
                 }
-            } else items(hits) { h -> HitRow(h, open, focusManager::clearFocus) }
+            } else items(hits, key = { it.code() }) { h -> HitRow(h, open, focusManager::clearFocus) }
         }
     }
 }
