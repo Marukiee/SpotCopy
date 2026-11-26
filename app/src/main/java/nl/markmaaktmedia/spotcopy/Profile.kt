@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,30 +29,39 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** The side panel behind your picture: your account on top, then Recents, Listening stats and Settings. Nothing else. */
+/**
+ * The side panel behind your picture: your account on top, then Recents, Listening stats and Settings. Nothing else.
+ * Measured on Spotify's own panel: 370 dp of #1F1F1F, the account in a #2A2A2A card 8 dp in from the sides and 16 dp
+ * under the status bar, rows of 48 dp with white icons centred 28.4 dp in and the label from 54 dp.
+ */
 @Composable
 fun ProfilePanel(go: (Dest) -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Column(Modifier.fillMaxHeight().width(320.dp).background(Color(0xFF181818)).tap().padding(top = top + 12.dp)) {
-        Row(Modifier.fillMaxWidth().press(0.98f) { go(Dest.Account) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val panel = Color(0xFF1F1F1F)
+    Column(Modifier.fillMaxHeight().width(370.dp).background(panel).tap().padding(top = top + 16.dp)) {
+        Row(
+            Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(64.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF2A2A2A))
+                .press(0.98f) { go(Dest.Account) }.padding(start = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Avatar(48.dp)
-            Column(Modifier.padding(start = 14.dp)) {
-                Txt(Store.name.ifBlank { "Your name" }, 20f, weight = Bold)
-                Txt(if (Navidrome.connected) "Account • Navidrome connected" else "Account", 13.5f, color = C.sub)
+            Column(Modifier.padding(start = 12.dp)) {
+                Txt(Store.name.ifBlank { "Your name" }, 18f, weight = Bold)
+                Txt("View account", 13f, color = C.sub)
             }
         }
-        Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-        PanelRow(G.Clock, "Recents") { go(Dest.Recents) }
-        PanelRow(G.Bars, "Listening stats") { go(Dest.Stats) }
-        PanelRow(G.Settings, "Settings") { go(Dest.Settings) }
+        Spacer(Modifier.height(1.dp))
+        PanelRow(G.Recents, 22.5.dp, "Recents", panel) { go(Dest.Recents) }
+        PanelRow(G.Stats, 20.2.dp, "Listening stats", panel) { go(Dest.Stats) }
+        PanelRow(G.Gear, 24.dp, "Settings", panel) { go(Dest.Settings) }
     }
 }
 
 @Composable
-private fun PanelRow(icon: G, label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(icon, 22.dp, C.sub, back = Color(0xFF181818)) }
-        Txt(label, 16f, Modifier.padding(start = 16.dp), weight = Medium)
+private fun PanelRow(icon: G, size: androidx.compose.ui.unit.Dp, label: String, back: Color, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(48.dp).press(0.98f, onClick).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.8.dp), contentAlignment = Alignment.Center) { Icon(icon, size, Color.White, back = back) }
+        Txt(label, 16f, Modifier.padding(start = 13.2.dp))
     }
 }
 

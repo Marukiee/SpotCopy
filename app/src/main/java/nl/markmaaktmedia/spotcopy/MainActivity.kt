@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Now.connect(this)
+        Navidrome.wake()
     }
 
     override fun onResume() {
@@ -157,6 +158,7 @@ sealed interface Dest {
     data class Page(val ref: Ref) : Dest
     data object Find : Dest
     data object Settings : Dest
+    data class SettingsPage(val section: Section) : Dest
     data object Login : Dest
     data object Recents : Dest
     data object Stats : Dest
@@ -271,7 +273,9 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         }
         handled()
     }
-    val open: (Ref) -> Unit = { ref -> closePlayer(); queue = false; lyrics = false; Store.opened(ref); push(Dest.Page(ref)) }
+    // What you open moves to the front of Home and Your Library, but only once the page covers them: otherwise the
+    // tiles swap places under the finger while the page fades in (Mix 1 turned into Mix 2).
+    val open: (Ref) -> Unit = { ref -> closePlayer(); queue = false; lyrics = false; push(Dest.Page(ref)); scope.launch { delay(700); Store.opened(ref) } }
     val withLogin = starts.copy(connect = { push(Dest.Login) })
     val profile = { drawer = true }
     val homeList = rememberLazyListState()
@@ -310,7 +314,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                 when (val d = s.dest) {
                     is Dest.Page -> CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
                     Dest.Find -> FindScreen(query, { query = it }, onBack = ::back, open = open)
-                    Dest.Settings -> SettingsScreen(onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = { push(Dest.Account) }, starts = starts)
+                    Dest.Settings -> SettingsScreen(onBack = ::back, onAccount = { push(Dest.Account) }, onSection = { push(Dest.SettingsPage(it)) })
+                    is Dest.SettingsPage -> SettingsSection(d.section, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = { push(Dest.Account) }, starts = starts)
                     Dest.Login -> LoginScreen(onBack = ::back)
                     Dest.Recents -> RecentsScreen(onBack = ::back, open = open)
                     Dest.Stats -> StatsScreen(onBack = ::back, open = open)
@@ -342,10 +347,9 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             )
         }
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
-        ConnectSheet(open = devices, onClose = { devices = false })
-        AnimatedVisibility(lyrics && Now.item != null, enter = slideInVertically(Motion.enter) { it } + fadeIn(Motion.fadeIn), exit = slideOutVertically(Motion.exit) { it } + fadeOut(Motion.fadeOut)) {
-            LyricsScreen(onClose = { lyrics = false })
-        }
+        ConnectSheet(open = devices, onClose = { devices = false }, onQuality = { closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(Section.Quality)) })
+        // Spotify's lyrics page is there in one frame, no slide.
+        if (lyrics && Now.item != null) LyricsScreen(onClose = { lyrics = false })
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
         }

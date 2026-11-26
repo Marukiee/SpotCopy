@@ -31,6 +31,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +47,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -112,19 +120,20 @@ fun PlayerScreen(
                     }
                     Box(
                         Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 13.dp).size(42.dp).label("More")
-                            .press(0.9f) { Menus.open = Menu(item = Now.item, from = Now.from) },
+                            .press(0.9f) { Menus.open = Menu(item = Now.item, from = Now.from, player = true) },
                         contentAlignment = Alignment.Center,
                     ) { Icon(G.MoreVert, 19.8.dp) }
                 }
-                // The cover: 317 dp with the line being sung under it when the song has synced lyrics, else the full width.
+                // The cover: 348.6 dp with the line being sung under it when the song has synced lyrics (and the line is on),
+                // else the full width and lower, centred between the top bar and the title. The title stays where it is.
                 // While the lyrics are still being looked up it keeps the size it had, and any change glides.
                 val looking = Lyrics.of(item) == Lyrics.State.Looking
                 val held = remember { booleanArrayOf(false) }
-                if (!looking) held[0] = words?.synced == true && Store.flag("lyricLine", true)
+                if (!looking) held[0] = words?.synced == true && LyricLine.on
                 val withLine = held[0]
-                val side by androidx.compose.animation.core.animateDpAsState(if (withLine) 47.2.dp else 24.dp, tween(300), label = "cover")
+                val side by androidx.compose.animation.core.animateDpAsState(if (withLine) 31.4.dp else 24.dp, tween(300), label = "cover")
                 val above by androidx.compose.animation.core.animateDpAsState(if (withLine) 0.dp else 40.8.dp, tween(300), label = "above")
-                val lineSpace by androidx.compose.animation.core.animateDpAsState(if (withLine) 144.dp else 57.2.dp, tween(300), label = "line")
+                val lineSpace by androidx.compose.animation.core.animateDpAsState(if (withLine) 112.4.dp else 57.2.dp, tween(300), label = "line")
                 Spacer(Modifier.height(above))
                 Box(Modifier.fillMaxWidth().padding(horizontal = side)) {
                     coil.compose.AsyncImage(
@@ -132,10 +141,8 @@ fun PlayerScreen(
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(C.tile), contentScale = ContentScale.Crop,
                     )
                 }
-                Box(Modifier.fillMaxWidth().height(lineSpace)) {
-                    if (withLine) Box(Modifier.fillMaxWidth().height(103.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterStart) {
-                        Txt(line ?: "", 16f, Modifier.fillMaxWidth(), weight = Bold, lines = 2)
-                    }
+                Box(Modifier.fillMaxWidth().height(lineSpace), contentAlignment = Alignment.Center) {
+                    if (withLine) LyricTicker(line)
                 }
                 // Title and artist, with the like button at the right.
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -229,6 +236,47 @@ fun PlayerScreen(
             }
         }
         }
+    }
+}
+
+/**
+ * The line being sung under the cover, as Spotify's: a new line pushes the old one up out of a 94 dp window (175 ms,
+ * ease in and out) and slides in from under it (260 ms, slowing down), no fading. Measured on the Oppo at 120 fps.
+ */
+@Composable
+private fun LyricTicker(text: String?) {
+    var shown by remember { mutableStateOf(text) }
+    var leaving by remember { mutableStateOf<String?>(null) }
+    val out = remember { androidx.compose.animation.core.Animatable(1f) }
+    val come = remember { androidx.compose.animation.core.Animatable(0f) }
+    var high by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var highOut by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(text) {
+        if (text == shown) return@LaunchedEffect
+        leaving = shown
+        shown = text
+        out.snapTo(0f); come.snapTo(1f)
+        launch { out.animateTo(1f, tween(175, easing = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.6f, 1f))) }
+        delay(114)
+        come.animateTo(0f, tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0f, 0f, 0.2f, 1f)))
+        leaving = null
+    }
+    val density = LocalDensity.current
+    val window = 94.dp
+    Box(Modifier.fillMaxWidth().height(window).clipToBounds(), contentAlignment = Alignment.CenterStart) {
+        val half = with(density) { window.toPx() / 2f }
+        leaving?.let { l ->
+            Txt(
+                l, 16f, Modifier.fillMaxWidth().padding(horizontal = 24.dp).onSizeChanged { highOut = it.height }
+                    .graphicsLayer { translationY = -(half + highOut / 2f) * out.value },
+                weight = Bold, lines = 2,
+            )
+        }
+        if (shown != null) Txt(
+            shown!!, 16f, Modifier.fillMaxWidth().padding(horizontal = 24.dp).onSizeChanged { high = it.height }
+                .graphicsLayer { translationY = (half + high / 2f) * come.value },
+            weight = Bold, lines = 2,
+        )
     }
 }
 

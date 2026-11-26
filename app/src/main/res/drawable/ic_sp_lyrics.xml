@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spotify's lyrics switch in the player menu: a rounded square with two bars cut out (traced on the Oppo, 420 dpi). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22.48dp" android:height="20.19dp" android:viewportWidth="59" android:viewportHeight="53">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M5,0 H54 A5,5 0 0 1 59,5 V48 A5,5 0 0 1 54,53 H5 A5,5 0 0 1 0,48 V5 A5,5 0 0 1 5,0 Z M11,34.5 V41 H32 V34.5 Z M39,34.5 V41 H48 V34.5 Z" />
+</vector>

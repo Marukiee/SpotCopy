@@ -1,7 +1,9 @@
 package nl.markmaaktmedia.spotcopy
 
 import android.content.Context
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,14 @@ import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /** One line of a song's text, with when it is sung (0 for every line when the lyrics are not synced). */
+/** Spotify's switch for the line of lyrics under the cover in the player (its menu, and Settings). */
+object LyricLine {
+    private var shown by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+    var on: Boolean
+        get() = shown ?: Store.flag("lyricLine", true).also { shown = it }
+        set(v) { shown = v; Store.setFlag("lyricLine", v) }
+}
+
 data class Line(val ms: Long, val text: String)
 data class Words(val lines: List<Line>, val synced: Boolean)
 

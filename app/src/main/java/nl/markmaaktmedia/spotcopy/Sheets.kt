@@ -48,7 +48,7 @@ private val Card = Color(0xFF2A2A2A)
  * bottom Find Bluetooth devices and Add a speaker, where Spotify has Jam.
  */
 @Composable
-fun ConnectSheet(open: Boolean, onClose: () -> Unit) {
+fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val audio = remember { context.getSystemService(android.media.AudioManager::class.java) }
     val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
@@ -86,6 +86,17 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit) {
                                 ) {
                                     Txt(Now.device, 24f, Modifier.weight(1f, fill = false), weight = Bold)
                                     if (active != null) { Spacer(Modifier.width(10.dp)); Icon(G.Chevron, 15.6.dp) }
+                                    // On this phone, Spotify's grey tag with the streaming quality and an arrow to its setting.
+                                    if (active == null && Remote.active == null) Row(
+                                        Modifier.padding(start = 9.1.dp).press(0.95f) { onClose(); onQuality() },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(Modifier.height(18.7.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF404040)).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+                                            Txt(QUALITY_TAGS[Navidrome.quality] ?: "Original", 11f, color = C.sub, weight = Bold)
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Icon(G.Chevron, 15.dp, C.sub, back = Card)
+                                    }
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Now.item?.let { Txt("${it.track.title} \u2013 ${it.track.artistLine()}", 14f, color = C.green) }
@@ -247,8 +258,8 @@ private fun CreateRow(icon: G, title: String, sub: String, onClick: () -> Unit) 
     }
 }
 
-/** What the three dots open: one song, or a whole list. */
-data class Menu(val item: Item? = null, val list: Collection? = null, val from: Ref? = null)
+/** What the three dots open: one song, or a whole list. From the player (and its lyrics) it also has Spotify's lyrics switch. */
+data class Menu(val item: Item? = null, val list: Collection? = null, val from: Ref? = null, val player: Boolean = false)
 
 object Menus {
     var open by androidx.compose.runtime.mutableStateOf<Menu?>(null)
@@ -289,6 +300,14 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumOf(item.album.id)) }
             MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(item.album.artist)) }
             MenuRow(G.Share, "Share") { done(); share(context, "${item.track.title} by ${item.track.artistLine()}") }
+            // As in Spotify's player menu: the line of lyrics under the cover, on or off.
+            if (menu.player && (Lyrics.of(item) as? Lyrics.State.Found)?.words?.synced == true) {
+                val on = LyricLine.on
+                Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f) { LyricLine.on = !on; done() }.padding(start = 16.4.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(G.LyricsTile, 20.2.dp, if (on) C.green else C.sub, back = C.sheet) }
+                    Txt(if (on) "Lyrics \u2022 On" else "Lyrics \u2022 Off", 16f, Modifier.padding(start = 12.6.dp))
+                }
+            }
             SleepRow { done(); Ask.open = Ask.Kind.Sleep }
         } else if (list != null) {
             if (list.kind == Kind.Album) MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(list.owner)) }
