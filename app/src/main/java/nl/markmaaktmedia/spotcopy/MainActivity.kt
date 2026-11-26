@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -276,9 +278,20 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     val searchList = rememberLazyListState()
     val libraryList = rememberLazyListState()
 
-    Box(Modifier.fillMaxSize().background(C.bg).onSizeChanged { height = it.height.toFloat() }) {
+    // Spotify's player stays upright; the rest follows the phone, with a rail on the left when it lies on its side.
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    val upright = sheetUp.targetValue > 0f || queue || lyrics
+    LaunchedEffect(upright) {
+        activity?.requestedOrientation = if (upright) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWide provides wide) {
+    // On its side the camera hole sits left or right; Spotify keeps its rail and pages clear of it.
+    val cutout = if (wide) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)) else Modifier
+    Box(Modifier.fillMaxSize().background(C.bg).then(cutout).onSizeChanged { height = it.height.toFloat() }) {
         AnimatedContent(
             targetState = Screen(tab, stack.size, stack.lastOrNull()),
+            modifier = Modifier.padding(start = if (wide) RailWidth else 0.dp),
             transitionSpec = {
                 when {
                     targetState.tab != initialState.tab -> fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut)
@@ -310,7 +323,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                 }
             }
         }
-        BottomBar(
+        if (wide) Rail(tab, onTab = { if (it == tab) stacks[tab] = emptyList() else tab = it }, onOpenPlayer = ::openPlayer, onDevices = { devices = true }, open = open)
+        else BottomBar(
             tab,
             onTab = { if (it == tab) stacks[tab] = emptyList() else tab = it },
             onOpenPlayer = ::openPlayer,
@@ -345,6 +359,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         Toaster(Modifier.align(Alignment.BottomCenter))
         Slide(menu != null) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null) { lastAsk?.let { k -> AskSheet(k, open = open) } }
+    }
     }
 }
 

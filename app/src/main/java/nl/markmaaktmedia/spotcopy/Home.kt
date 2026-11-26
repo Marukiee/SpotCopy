@@ -164,11 +164,13 @@ private fun Filtered(local: Boolean, open: (Ref) -> Unit, start: Starts) {
 
 @Composable
 private fun ShortcutGrid(refs: List<Ref>, open: (Ref) -> Unit) {
+    // Two shortcuts a row, four with the phone on its side (as Spotify).
+    val n = if (LocalWide.current) 4 else 2
     Column(Modifier.padding(start = 16.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        refs.map(Lib::open).chunked(2).forEach { pair ->
+        refs.map(Lib::open).chunked(n).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { c -> Shortcut(c, Modifier.weight(1f)) { open(c.ref) } }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                repeat(n - pair.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

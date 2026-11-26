@@ -75,8 +75,10 @@ fun SearchScreen(list: LazyListState, open: (Ref) -> Unit, onFind: () -> Unit, o
 
 @Composable
 private fun TileGrid(tiles: List<TilePick>, height: Dp, small: Boolean, open: (Ref) -> Unit) {
+    // Two tiles a row, three with the phone on its side (as Spotify).
+    val n = if (LocalWide.current) 3 else 2
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.chunked(2).forEach { pair ->
+        tiles.chunked(n).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { t ->
                     Box(Modifier.weight(1f).height(height).clip(RoundedCornerShape(6.dp)).background(Color(t.color)).press(0.96f) { open(Ref.Tile(t.title)) }) {
@@ -89,6 +91,7 @@ private fun TileGrid(tiles: List<TilePick>, height: Dp, small: Boolean, open: (R
                         )
                     }
                 }
+                repeat(n - pair.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
             }
         }
     }
