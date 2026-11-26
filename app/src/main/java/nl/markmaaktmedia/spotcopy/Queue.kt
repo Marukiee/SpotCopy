@@ -8,6 +8,8 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -92,7 +94,7 @@ private val RaisedOff = Color(0xFF262626)
 private val TextOff = Color(0xFF626262)
 private val Grapple = Color(0xFF636363)
 private val BoxLine = Color(0xFF7C7C7C)
-private val Remove = Color(0xFFE91429)
+private val Remove = Color(0xFFED2C3F)
 
 /**
  * Spotify's queue: a sheet over the player. It opens at a third from the top, drags up to the status bar and down
@@ -199,7 +201,7 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                 }
             }
             Box(
-                Modifier.padding(top = listTop).fillMaxSize().queueDrag(list, keysNow, drag, with(density) { 56.dp.toPx() }) {
+                Modifier.padding(top = listTop).fillMaxSize().queueDrag(list, keysNow, drag, with(density) { 56.dp.toPx() }, scope) {
                     feel.performHapticFeedback(HapticFeedbackType.LongPress)
                 },
             ) {
@@ -208,16 +210,30 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                         if (next.isEmpty()) item(key = "empty") {
                             Txt("Nothing after this song.", 14f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = C.sub)
                         }
+                        // A drop is waiting for the player to report the new order; once it does, rows land without sliding.
+                        val landed = drag.dropped != null && drag.dropped != keys
                         itemsIndexed(next, key = { p, _ -> keys[p] }) { p, i ->
                             val q = queue.getOrNull(i) ?: return@itemsIndexed
                             val k = keys[p]
-                            Box(Modifier.animateItem(fadeInSpec = tween(220), placementSpec = tween(320, easing = FastOutSlowInEasing), fadeOutSpec = tween(180))) {
+                            // While a song is held, the rows between where it was and where it would land move aside by one row.
+                            val room = when {
+                                landed || drag.from < 0 || p == drag.from -> 0f
+                                drag.gap > drag.from && p > drag.from && p < drag.gap -> -drag.height.toFloat()
+                                drag.gap <= drag.from && p >= drag.gap && p < drag.from -> drag.height.toFloat()
+                                else -> 0f
+                            }
+                            val aside by animateFloatAsState(room, if (landed) snap() else tween(250, easing = FastOutSlowInEasing), label = "room")
+                            Box(
+                                Modifier.animateItem(fadeInSpec = tween(220), placementSpec = if (landed || drag.dropped != null) null else tween(320, easing = FastOutSlowInEasing), fadeOutSpec = tween(180))
+                                    .graphicsLayer { translationY = aside },
+                            ) {
+                                // Right adds the song to the queue (again), left takes it out, as in Spotify's queue.
                                 Swipe(
-                                    toRight = false, color = Remove, icon = G.Trash, iconColor = Color.White, back = SheetColor, removes = true, enabled = !editing,
-                                    onSwipe = { Now.upNext.getOrNull(keysNow.value.indexOf(k))?.let(Now::remove) },
+                                    back = SheetColor, enabled = !editing, right = queueSwipe(q),
+                                    left = SwipeAction(Remove, G.Trash, removes = true, reach = 0.5f) { Now.upNext.getOrNull(keysNow.value.indexOf(k))?.let(Now::remove) },
                                 ) {
                                     QueueRow(
-                                        q, editing, k in selected, Modifier.graphicsLayer { alpha = if (drag.from == p) 0.35f else 1f },
+                                        q, editing, k in selected, Modifier.graphicsLayer { alpha = if (drag.from == p && !landed) 0f else 1f },
                                         onClick = { if (editing) selected = if (k in selected) selected - k else selected + k else Now.jump(i) },
                                     )
                                 }
@@ -225,14 +241,11 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                         }
                     }
                 }
-                // The song under your finger, and a green line where it lands.
-                Now.upNext.getOrNull(drag.from)?.let(Now.queue::getOrNull)?.let { q ->
-                    QueueRow(q, editing, keys.getOrNull(drag.from) in selected, Modifier.offset { IntOffset(0, (drag.y - drag.grab).roundToInt()) }.graphicsLayer { alpha = 0.9f }.background(C.lift), onClick = {})
+                // The song under your finger, lifted; on letting go it glides into its place.
+                if (drag.dropped == null || !landedNow(drag, keys)) Now.upNext.getOrNull(drag.from)?.let(Now.queue::getOrNull)?.let { q ->
+                    QueueRow(q, editing, keys.getOrNull(drag.from) in selected, Modifier.offset { IntOffset(0, (drag.y - drag.grab).roundToInt()) }.background(androidx.compose.ui.graphics.lerp(SheetColor, C.lift, drag.lift)), onClick = {})
                 }
-                val line = drag.lineY
-                if (drag.from >= 0 && line != null && drag.gap != drag.from && drag.gap != drag.from + 1) {
-                    Box(Modifier.offset { IntOffset(0, line - 1.dp.roundToPx()) }.padding(horizontal = 16.dp).fillMaxWidth().height(2.dp).background(C.green))
-                }
+                LaunchedEffect(keys) { if (drag.dropped != null && drag.dropped != keys) drag.clear() }
             }
             // The top: grapple, title, Edit, and the song playing now. Dragging here moves the sheet.
             Box(Modifier.fillMaxWidth().height(listTop).background(SheetColor).draggable(headDrag, Orientation.Vertical, onDragStopped = { v -> settle(v) })) {
@@ -393,36 +406,51 @@ private class QueueDrag {
     var height = 0
     /** The slot it would land in: 0 is before the first song, n after the last. */
     var gap by mutableIntStateOf(-1)
-    var lineY by mutableStateOf<Int?>(null)
+    /** Where the lifted row's top goes when let go, from the top of the list. */
+    private var slot = 0f
+    /** How far the held row is lifted (its lighter colour), 0 to 1. */
+    var lift by mutableFloatStateOf(0f)
+    /** After letting go: the order of the songs before the move, until the player reports the new one. */
+    var dropped by mutableStateOf<List<String>?>(null)
 
     fun measure(list: LazyListState, keys: List<String>) {
         val at = keys.withIndex().associate { (p, k) -> k to p }
         val rows = list.layoutInfo.visibleItemsInfo.mapNotNull { info -> at[info.key]?.let { it to info } }
         if (rows.isEmpty()) return
         val middle = y - grab + height / 2f
-        val below = rows.firstOrNull { (_, info) -> info.offset + info.size / 2f > middle }
-        gap = below?.first ?: (rows.last().first + 1)
-        lineY = below?.second?.offset ?: rows.last().second.let { it.offset + it.size }
+        gap = rows.firstOrNull { (_, info) -> info.offset + info.size / 2f > middle }?.first ?: (rows.last().first + 1)
+        val q = if (gap > from) gap - 1 else gap
+        slot = rows.firstOrNull { it.first == q }?.second?.offset?.toFloat() ?: (y - grab)
     }
 
-    fun end() {
+    /** Glides the lifted row into its slot, then moves the song (or puts everything back when it stayed). */
+    suspend fun end(keys: List<String>) {
         val p = from
         val q = if (gap > p) gap - 1 else gap
+        kotlinx.coroutines.coroutineScope {
+            launch { animate(y, slot + grab, animationSpec = tween(200, easing = FastOutSlowInEasing)) { v, _ -> y = v } }
+            launch { animate(lift, 0f, animationSpec = tween(250)) { v, _ -> lift = v } }
+        }
         val next = Now.upNext.toMutableList()
         if (gap >= 0 && q != p && p in next.indices && q in next.indices) {
+            dropped = keys
             next.add(q, next.removeAt(p))
             Now.reorder(next)
-        }
-        from = -1; gap = -1; lineY = null
+        } else clear()
     }
+
+    fun clear() { from = -1; gap = -1; dropped = null }
 }
+
+/** The player has reported the order after a drop. */
+private fun landedNow(drag: QueueDrag, keys: List<String>) = drag.dropped != null && drag.dropped != keys
 
 /**
  * Drag a song up or down: grab its handle on the right, or press and hold anywhere on the row, as in Spotify.
  * Watched on the whole list, not on the row, so the drag keeps going when the row itself scrolls out of view.
  * Holding waits without taking the touch, so scrolling, swiping and tapping work as before until it fires.
  */
-private fun Modifier.queueDrag(list: LazyListState, keys: State<List<String>>, drag: QueueDrag, zone: Float, onStart: () -> Unit): Modifier = pointerInput(Unit) {
+private fun Modifier.queueDrag(list: LazyListState, keys: State<List<String>>, drag: QueueDrag, zone: Float, scope: kotlinx.coroutines.CoroutineScope, onStart: () -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val ks = keys.value
@@ -445,6 +473,8 @@ private fun Modifier.queueDrag(list: LazyListState, keys: State<List<String>>, d
         drag.height = hit.size
         drag.y = down.position.y
         drag.from = ks.indexOf(hit.key)
+        drag.lift = 0f
+        scope.launch { animate(0f, 1f, animationSpec = tween(120)) { v, _ -> if (drag.from >= 0) drag.lift = v } }
         onStart()
         drag.measure(list, ks)
         while (true) {
@@ -455,6 +485,7 @@ private fun Modifier.queueDrag(list: LazyListState, keys: State<List<String>>, d
             drag.y = change.position.y.coerceIn(0f, size.height.toFloat())
             drag.measure(list, keys.value)
         }
-        drag.end()
+        val order = keys.value
+        scope.launch { drag.end(order) }
     }
 }
