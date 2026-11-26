@@ -56,7 +56,7 @@ object Now {
     }
 
     fun connect(context: Context) {
-        if (controller != null) return
+        if (controller != null) { sync(); return }
         from = from ?: Store.lastFrom
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()

@@ -114,19 +114,24 @@ fun PlayerScreen(
                     ) { Icon(G.MoreVert, 19.8.dp) }
                 }
                 // The cover: 317 dp with the line being sung under it when the song has synced lyrics, else the full width.
-                val withLine = words?.synced == true
-                Box(Modifier.fillMaxWidth().padding(horizontal = if (withLine) 47.2.dp else 24.dp)) {
+                // While the lyrics are still being looked up it keeps the size it had, and any change glides.
+                val looking = Lyrics.of(item) == Lyrics.State.Looking
+                val held = remember { booleanArrayOf(false) }
+                if (!looking) held[0] = words?.synced == true
+                val withLine = held[0]
+                val side by androidx.compose.animation.core.animateDpAsState(if (withLine) 47.2.dp else 24.dp, tween(300), label = "cover")
+                val lineSpace by androidx.compose.animation.core.animateDpAsState(if (withLine) 144.dp else 36.dp, tween(300), label = "line")
+                Box(Modifier.fillMaxWidth().padding(horizontal = side)) {
                     coil.compose.AsyncImage(
                         album.cover, null,
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(C.tile), contentScale = ContentScale.Crop,
                     )
                 }
-                if (withLine) {
-                    Box(Modifier.fillMaxWidth().height(103.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().height(lineSpace)) {
+                    if (withLine) Box(Modifier.fillMaxWidth().height(103.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterStart) {
                         Txt(line ?: "", 16f, Modifier.fillMaxWidth(), weight = Bold, lines = 2)
                     }
-                    Spacer(Modifier.height(41.dp))
-                } else Spacer(Modifier.height(36.dp))
+                }
                 // Title and artist, with the like button at the right.
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -204,7 +209,8 @@ fun PlayerScreen(
             }
         }
         // The compact bar once the controls have scrolled away.
-        if (compact) Row(
+        androidx.compose.animation.AnimatedVisibility(compact, enter = androidx.compose.animation.fadeIn(Motion.fadeIn), exit = androidx.compose.animation.fadeOut(Motion.fadeOut)) {
+        Row(
             Modifier.fillMaxWidth().background(tint).padding(top = top).height(64.dp).padding(start = 24.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -216,6 +222,7 @@ fun PlayerScreen(
             Box(Modifier.size(44.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {
                 if (Now.playing) Icon(G.Pause, 17.5.dp) else Icon(G.Play, 16.4.dp)
             }
+        }
         }
     }
 }
