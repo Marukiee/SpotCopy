@@ -1,0 +1,339 @@
+package nl.markmaaktmedia.spotcopy
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/** One room, and the rooms it plays together with (its group). */
+data class Speaker(val uuid: String, val name: String, val host: String, val coordinator: String, val group: List<String>, val model: String = "")
+
+/**
+ * Sonos, the way PixelPlayer does it: found with SSDP (and any address added by hand), rooms and groups from the
+ * zone group topology, played with UPnP AVTransport. Navidrome songs go to the speaker as their stream url; songs on
+ * this phone through a small web server here. The phone's own player keeps the queue and stays paused meanwhile.
+ */
+object Sonos {
+    val speakers = mutableStateListOf<Speaker>()
+    var active by mutableStateOf<Speaker?>(null)
+    var playing by mutableStateOf(false)
+    var positionMs by mutableStateOf(0L)
+    var durationMs by mutableStateOf(0L)
+    var volume by mutableIntStateOf(30)
+    var searching by mutableStateOf(false)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val http = OkHttpClient.Builder().connectTimeout(3, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+    private var poll: Job? = null
+    private var sentKey: String? = null
+    /** Seen playing since the last song was sent: only then does a stop mean the song ended. */
+    private var heard = false
+    private lateinit var app: Context
+
+    fun init(context: Context) { app = context.applicationContext; Files.start(app) }
+
+    /** Look for speakers: SSDP on the Wi-Fi, plus the addresses added by hand, then ask one for the groups. */
+    fun discover() {
+        if (searching) return
+        searching = true
+        scope.launch {
+            val hosts = withContext(Dispatchers.IO) { (ssdp() + Store.sonosHosts()).distinct() }
+            val found = mutableListOf<Speaker>()
+            for (host in hosts) {
+                val groups = runCatching { topology(host) }.getOrNull() ?: continue
+                found += groups
+                break
+            }
+            if (found.isEmpty()) hosts.forEach { h -> runCatching { single(h) }.getOrNull()?.let(found::add) }
+            speakers.clear(); speakers.addAll(found.distinctBy { it.uuid }.sortedBy { it.name })
+            active = active?.let { a -> speakers.firstOrNull { it.uuid == a.uuid } ?: a }
+            searching = false
+        }
+    }
+
+    private fun ssdp(): List<String> {
+        val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = wifi?.createMulticastLock("spotcopy-sonos")?.apply { setReferenceCounted(false); acquire() }
+        val found = LinkedHashSet<String>()
+        try {
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 1500
+                val ask = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\n" +
+                    "ST: urn:schemas-upnp-org:device:ZonePlayer:1\r\n\r\n").toByteArray()
+                repeat(2) { socket.send(DatagramPacket(ask, ask.size, InetAddress.getByName("239.255.255.250"), 1900)) }
+                val buf = ByteArray(2048)
+                val end = System.currentTimeMillis() + 2000
+                while (System.currentTimeMillis() < end) {
+                    val p = DatagramPacket(buf, buf.size)
+                    try { socket.receive(p) } catch (e: Exception) { break }
+                    val text = String(p.data, 0, p.length)
+                    Regex("(?i)LOCATION:\\s*http://([^/\\s]+)/").find(text)?.groupValues?.get(1)?.let(found::add)
+                }
+            }
+        } catch (_: Exception) {
+        } finally { lock?.release() }
+        return found.toList()
+    }
+
+    private suspend fun topology(host: String): List<Speaker> {
+        val state = call(host, ZGT, "GetZoneGroupState")["ZoneGroupState"] ?: return emptyList()
+        val out = mutableListOf<Speaker>()
+        Regex("<ZoneGroup [^>]*Coordinator=\"([^\"]+)\"[^>]*>(.*?)</ZoneGroup>", RegexOption.DOT_MATCHES_ALL).findAll(state).forEach { g ->
+            val coordinator = g.groupValues[1]
+            val members = Regex("<ZoneGroupMember ([^>]*)/?>").findAll(g.groupValues[2]).mapNotNull { m ->
+                val a = m.groupValues[1]
+                fun attr(n: String) = Regex("$n=\"([^\"]*)\"").find(a)?.groupValues?.get(1)
+                if (attr("Invisible") == "1") return@mapNotNull null
+                val uuid = attr("UUID") ?: return@mapNotNull null
+                val location = attr("Location") ?: return@mapNotNull null
+                Triple(uuid, attr("ZoneName") ?: "Sonos", Regex("http://([^/]+)/").find(location)?.groupValues?.get(1) ?: return@mapNotNull null)
+            }.toList()
+            val names = members.map { it.second }
+            members.forEach { (uuid, name, h) -> out += Speaker(uuid, name, h, coordinator, names) }
+        }
+        return out
+    }
+
+    /** A speaker that does not tell its group (or a pretend one): just itself. */
+    private suspend fun single(host: String): Speaker? {
+        val xml = withContext(Dispatchers.IO) { http.newCall(Request.Builder().url("http://$host/xml/device_description.xml").build()).execute().use { it.body.string() } }
+        val name = Regex("<roomName>([^<]*)</roomName>").find(xml)?.groupValues?.get(1) ?: return null
+        val uuid = Regex("<UDN>uuid:([^<]*)</UDN>").find(xml)?.groupValues?.get(1) ?: host
+        return Speaker(uuid, name, host, uuid, listOf(name), Regex("<modelName>([^<]*)</modelName>").find(xml)?.groupValues?.get(1).orEmpty())
+    }
+
+    /** The speaker that plays for a group: commands go to it. */
+    private fun coordinatorOf(s: Speaker) = speakers.firstOrNull { it.uuid == s.coordinator } ?: s
+
+    /** Play here: the song that plays now continues on the speaker, from where it was. */
+    fun choose(s: Speaker?) {
+        active = s?.let(::coordinatorOf)
+        sentKey = null
+        poll?.cancel()
+        if (s == null) { playing = false; return }
+        Now.localPause()
+        Now.item?.let { send(it, Now.millis, play = true) }
+        poll = scope.launch { while (isActive) { refresh(); delay(1000) } }
+        scope.launch { runCatching { volume = call(active!!.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() ?: volume } }
+    }
+
+    /** Stop on the speaker and let go of it (the phone takes over). */
+    fun stopHere() {
+        val s = active ?: return
+        poll?.cancel(); active = null; playing = false; sentKey = null
+        scope.launch { runCatching { call(s.host, AVT, "Pause", "InstanceID" to "0") } }
+    }
+
+    /** Called when the queue moves on: the new song goes to the speaker. */
+    fun follow(item: Item?) {
+        if (active == null || item == null || item.key == sentKey) return
+        send(item, 0, play = true)
+    }
+
+    private fun send(item: Item, fromMs: Long, play: Boolean) {
+        val s = active ?: return
+        sentKey = item.key
+        heard = false
+        scope.launch {
+            runCatching {
+                val url = streamUrl(item) ?: return@runCatching
+                call(s.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to url, "CurrentURIMetaData" to didl(item, url))
+                if (fromMs > 2000) call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(fromMs))
+                if (play) call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
+                playing = play
+            }.onFailure { Toast.show("${s.name} didn't take the song") }
+        }
+    }
+
+    fun toggle() {
+        val s = active ?: return
+        scope.launch { runCatching { if (playing) call(s.host, AVT, "Pause", "InstanceID" to "0") else call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1"); playing = !playing } }
+    }
+
+    fun seek(ms: Long) {
+        val s = active ?: return
+        positionMs = ms
+        scope.launch { runCatching { call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(ms)) } }
+    }
+
+    fun changeVolume(v: Int) {
+        val s = active ?: return
+        volume = v.coerceIn(0, 100)
+        scope.launch { runCatching { call(s.host, RC, "SetVolume", "InstanceID" to "0", "Channel" to "Master", "DesiredVolume" to volume.toString()) } }
+    }
+
+    /** Put a room in the group that plays now, or take it out again. */
+    fun join(room: Speaker) {
+        val lead = active ?: return
+        scope.launch { runCatching { call(room.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to "x-rincon:${lead.uuid}", "CurrentURIMetaData" to "") }; discover() }
+    }
+
+    fun leave(room: Speaker) {
+        scope.launch { runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }; discover() }
+    }
+
+    /** Position and state from the speaker; at the end of a song the queue moves on. */
+    private suspend fun refresh() {
+        val s = active ?: return
+        runCatching {
+            val pos = call(s.host, AVT, "GetPositionInfo", "InstanceID" to "0")
+            positionMs = ms(pos["RelTime"]); durationMs = ms(pos["TrackDuration"])
+            val state = call(s.host, AVT, "GetTransportInfo", "InstanceID" to "0")["CurrentTransportState"]
+            if (state == "PLAYING") heard = true
+            playing = state == "PLAYING" || state == "TRANSITIONING"
+            // The song ended on the speaker: the queue moves on, which sends the next one.
+            if (heard && state == "STOPPED") { heard = false; Now.next() }
+        }
+    }
+
+    private fun streamUrl(item: Item): String? = when {
+        item.key.startsWith("nd:") -> item.track.uri
+        item.key.startsWith("local:") -> Files.url("song/" + item.key.removePrefix("local:"))
+        else -> null
+    }
+
+    private fun didl(item: Item, url: String): String {
+        val art = when (val c = item.album.cover) {
+            is String -> c
+            is android.net.Uri -> if (item.album.id.startsWith("local:")) Files.url("art/" + item.album.id.removePrefix("local:")) else c.toString()
+            else -> null
+        }
+        fun e(v: String) = v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        return "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" " +
+            "xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\" xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">" +
+            "<item id=\"${e(item.key)}\" parentID=\"spotcopy\" restricted=\"true\"><dc:title>${e(item.track.title)}</dc:title>" +
+            "<dc:creator>${e(item.track.artistLine())}</dc:creator><upnp:album>${e(item.album.title)}</upnp:album>" +
+            (art?.let { "<upnp:albumArtURI>${e(it)}</upnp:albumArtURI>" } ?: "") +
+            "<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:audio/mpeg:*\">${e(url)}</res></item></DIDL-Lite>"
+    }
+
+    private const val AVT = "/MediaRenderer/AVTransport/Control|urn:schemas-upnp-org:service:AVTransport:1"
+    private const val RC = "/MediaRenderer/RenderingControl/Control|urn:schemas-upnp-org:service:RenderingControl:1"
+    private const val ZGT = "/ZoneGroupTopology/Control|urn:schemas-upnp-org:service:ZoneGroupTopology:1"
+
+    /** One UPnP SOAP call; gives back the answer's fields by name. */
+    private suspend fun call(host: String, service: String, action: String, vararg args: Pair<String, String>): Map<String, String> = withContext(Dispatchers.IO) {
+        val (path, urn) = service.split("|")
+        fun e(v: String) = v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+        val body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+            "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:$action xmlns:u=\"$urn\">" +
+            args.joinToString("") { (k, v) -> "<$k>${e(v)}</$k>" } + "</u:$action></s:Body></s:Envelope>"
+        val request = Request.Builder().url("http://$host$path").header("SOAPACTION", "\"$urn#$action\"").header("Connection", "close")
+            .post(body.toRequestBody("text/xml; charset=\"utf-8\"".toMediaType())).build()
+        http.newCall(request).execute().use { r ->
+            val text = r.body.string()
+            if (!r.isSuccessful) throw java.io.IOException("$action ${r.code}")
+            val inner = Regex("<u:${action}Response[^>]*>(.*)</u:${action}Response>", RegexOption.DOT_MATCHES_ALL).find(text)?.groupValues?.get(1).orEmpty()
+            Regex("<(\\w+)>(.*?)</\\1>", RegexOption.DOT_MATCHES_ALL).findAll(inner).associate { it.groupValues[1] to unescape(it.groupValues[2]) }
+        }
+    }
+
+    private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    private fun hms(ms: Long) = "%d:%02d:%02d".format(ms / 3600000, ms / 60000 % 60, ms / 1000 % 60)
+    private fun ms(t: String?): Long = t?.split(":")?.mapNotNull { it.substringBefore(".").toLongOrNull() }?.takeIf { it.size == 3 }?.let { (h, m, s) -> (h * 3600 + m * 60 + s) * 1000 } ?: 0
+
+    /** A small web server so a speaker can fetch songs and covers that live on this phone. Only those two kinds of address. */
+    private object Files {
+        private var port = 0
+        private var ctx: Context? = null
+
+        fun start(context: Context) {
+            if (port != 0) return
+            ctx = context
+            val server = ServerSocket()
+            server.reuseAddress = true
+            // A fixed port when it is free, so the address stays the same between runs; any port otherwise.
+            runCatching { server.bind(InetSocketAddress(48765)) }.onFailure { server.bind(InetSocketAddress(0)) }
+            port = server.localPort
+            thread(isDaemon = true, name = "spotcopy-files") {
+                while (true) {
+                    val client = runCatching { server.accept() }.getOrNull() ?: continue
+                    thread(isDaemon = true) { runCatching { serve(client) }; runCatching { client.close() } }
+                }
+            }
+        }
+
+        fun url(path: String): String? = address()?.let { "http://$it:$port/$path" }
+
+        private fun address(): String? {
+            val cm = ctx?.getSystemService(ConnectivityManager::class.java) ?: return null
+            val net = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+                ?: cm.activeNetwork ?: return null
+            return cm.getLinkProperties(net)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress
+        }
+
+        private fun serve(socket: Socket) {
+            socket.soTimeout = 15000
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+            val first = reader.readLine() ?: return
+            var range: String? = null
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isEmpty()) break
+                if (line.startsWith("Range:", true)) range = line.substringAfter(":").trim()
+            }
+            val path = first.split(" ").getOrNull(1) ?: return
+            val head = first.startsWith("HEAD")
+            val id = path.substringAfterLast("/").toLongOrNull()
+            val uri = when {
+                path.startsWith("/song/") && id != null -> "content://media/external/audio/media/$id"
+                path.startsWith("/art/") && id != null -> "content://media/external/audio/albumart/$id"
+                else -> null
+            }
+            val out = socket.getOutputStream()
+            val resolver = ctx?.contentResolver
+            val fd = uri?.let { u -> runCatching { resolver?.openAssetFileDescriptor(u.toUri(), "r") }.getOrNull() }
+            if (fd == null) { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); return }
+            fd.use {
+                val size = fd.length.takeIf { it > 0 } ?: fd.parcelFileDescriptor.statSize
+                val type = if (path.startsWith("/art/")) "image/jpeg" else resolver?.getType(uri.toUri()) ?: "audio/mpeg"
+                var start = 0L
+                var end = size - 1
+                range?.removePrefix("bytes=")?.split("-")?.let { (a, b) -> start = a.toLongOrNull() ?: 0; end = b.toLongOrNull() ?: (size - 1) }
+                val partial = range != null
+                out.write(("HTTP/1.1 ${if (partial) "206 Partial Content" else "200 OK"}\r\nContent-Type: $type\r\nAccept-Ranges: bytes\r\n" +
+                    "Content-Length: ${end - start + 1}\r\n" + (if (partial) "Content-Range: bytes $start-$end/$size\r\n" else "") + "Connection: close\r\n\r\n").toByteArray())
+                if (head) return
+                fd.createInputStream().use { input ->
+                    input.skip(start)
+                    var left = end - start + 1
+                    val buf = ByteArray(64 * 1024)
+                    while (left > 0) {
+                        val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                        if (n < 0) break
+                        out.write(buf, 0, n); left -= n
+                    }
+                }
+            }
+        }
+    }
+}

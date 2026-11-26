@@ -9,13 +9,16 @@
 - [ ] Final name and app icon, then make the repository public
 
 ## Next: real music
-- [ ] Playback with Media3 (from PixelPlayer)
-- [ ] Music on this phone (MediaStore)
-- [ ] Navidrome (Subsonic API): library, covers, streaming, offline copies
-- [ ] Sonos: find speakers, play, group, volume (from PixelPlayer)
-- [ ] Settings: Navidrome server, sources, about
+- [x] Playback with Media3
+- [x] Music on this phone (MediaStore)
+- [x] Navidrome (Subsonic API): library, covers, streaming, lyrics
+- [ ] Navidrome: copies on the phone (download), stars and play counts back to the server (only after a test on a pretend server)
+- [x] Sonos: find speakers, play, group, volume (tried on pretend speakers only)
+- [ ] Sonos: try on the real speakers (with Mark), group volume
+- [x] Settings, account, recents, listening stats
 
 ## Later
 - [ ] Predictive back that follows the finger
-- [ ] Queue screen, lyrics
+- [x] Queue screen, lyrics
+- [ ] Pause icon traced from Spotify (needs a playing screen)
 - [ ] Release workflow, signing and the update card

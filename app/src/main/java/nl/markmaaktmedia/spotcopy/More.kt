@@ -220,6 +220,9 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, starts: Starts) {
             Group("Music on this phone")
             if (starts.needsAccess) SettingRow("Allow access to music", "SpotCopy can't see the music on this phone yet.", onClick = starts.allow)
             else SettingRow("Library", "${Lib.local.size} albums, ${Lib.local.sumOf { it.tracks.size }} songs" + if (Lib.scanning) " • reading" else "")
+            Group("Sonos")
+            SettingRow("Speakers", if (Sonos.speakers.isEmpty()) "None found yet. They show up in Connect to a device." else Sonos.speakers.joinToString(", ") { it.name })
+            SettingRow("Add a speaker by address", "For a network where speakers can't be found by themselves.", onClick = { Ask.open = Ask.Kind.SonosHost })
             Group("Playback")
             SettingRow("Look up lyrics online", "Asks LRCLIB for lyrics that aren't in the file or on your server. Sends the song's title and artist.", toggle = lrclib) {
                 lrclib = !lrclib; Store.setFlag("lrclib", lrclib)
@@ -324,6 +327,7 @@ object Ask {
         data class Rename(val id: String) : Kind
         data class Delete(val id: String) : Kind
         data object Name : Kind
+        data object SonosHost : Kind
     }
     var open by mutableStateOf<Kind?>(null)
 }
@@ -342,6 +346,7 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                 NameField("Rename playlist", p.name, "Save", start = p.name) { Store.renamePlaylist(p.id, it); done() }
             }
             Ask.Kind.Name -> NameField("What should SpotCopy call you?", "Your name", "Save", start = Store.name) { Store.rename(it); done() }
+            Ask.Kind.SonosHost -> NameField("Speaker address", "192.168.1.20", "Add") { Store.addSonosHost(it); Sonos.discover(); done(); Toast.show("Looking for the speaker") }
             is Ask.Kind.Delete -> {
                 val p = Store.playlists.firstOrNull { it.id == kind.id } ?: return@Sheet
                 Txt("Delete ${p.name}?", 20f, Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp), weight = Bold, lines = 2)

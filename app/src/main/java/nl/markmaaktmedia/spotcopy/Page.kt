@@ -260,8 +260,6 @@ private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null) {
             }
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // The green arrow: this song is on the phone. Without it, it streams from Navidrome.
-                if (item.album.local) { Icon(G.Download, 13.dp, C.green); Spacer(Modifier.width(6.dp)) }
                 val under = if (number != null) playsOf(item).takeIf { it > 0 }?.let { plays(it) } ?: item.album.title else item.track.artistLine()
                 Txt(under, 14f, color = C.sub)
             }

@@ -7,7 +7,7 @@ English | [Nederlands](README.nl.md)
 
 **A music player for Android that looks and feels like Spotify, for your own music.** It plays what is on your phone and on your Navidrome server, and sends it to your Sonos speakers. No Spotify account and no Spotify content: your own library in a familiar coat.
 
-SpotCopy is a working name and the app is young: it plays the music on your phone and on your Navidrome server, Sonos comes next.
+SpotCopy is a working name and the app is young: it plays the music on your phone and on your Navidrome server, here or on your Sonos speakers.
 
 ## Screenshots
 
@@ -24,7 +24,7 @@ SpotCopy is a working name and the app is young: it plays the music on your phon
 - **Real playback.** Media3 in the background, with the notification, lock screen and headphone controls, shuffle and repeat.
 - **Your own lists.** Liked Songs, playlists you make, mixes per genre and what you played last, kept on the phone.
 - **Your own sources.** Music on this phone and on a Navidrome (Subsonic) server side by side, with a filter for each.
-- **Sonos.** Coming: pick a speaker or a group in the device sheet, as PixelPlayer does.
+- **Sonos.** Pick a room in the device sheet and the song moves there; add rooms to the group, set the volume, or take it back to the phone.
 - **Not Spotify.** No Spotify name, logo or files: its own app icon, its own icons and drawn sample covers.
 
 ## Install

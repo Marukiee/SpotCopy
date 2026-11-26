@@ -126,6 +126,10 @@ object Store {
         return Triple(keys, prefs.getInt("queue.index", 0), prefs.getLong("queue.ms", 0))
     }
 
+    /** Sonos speakers added by address, for networks where they can't be found by themselves. */
+    fun sonosHosts(): List<String> = strings("sonos.hosts")
+    fun addSonosHost(host: String) { val h = host.trim().removePrefix("http://").trimEnd('/'); if (h.isNotEmpty()) put("sonos.hosts", (sonosHosts() - h) + h) }
+
     fun flag(key: String, default: Boolean) = prefs.getBoolean(key, default)
     fun setFlag(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 }

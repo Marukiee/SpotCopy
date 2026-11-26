@@ -17,6 +17,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,20 +30,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 
-/** Connect to a device: the speaker that plays on top with its volume, then everything else this phone can play on. */
+/**
+ * Connect to a device: what plays now on top with its volume, then this phone and the Sonos rooms on the Wi-Fi.
+ * While a speaker plays, the other rooms can be added to its group (or taken out) with the round button.
+ */
 @Composable
 fun DevicesSheet(onDone: () -> Unit) {
-    var volume by remember { mutableFloatStateOf(0.42f) }
-    val current = Now.device
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val audio = remember { context.getSystemService(android.media.AudioManager::class.java) }
+    var phoneVolume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { Sonos.discover() }
+    val active = Sonos.active
+    val volume = if (active != null) Sonos.volume / 100f else phoneVolume
+    fun setVolume(v: Float) {
+        if (active != null) Sonos.changeVolume((v * 100).toInt())
+        else { phoneVolume = v; audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (v * audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)).toInt(), 0) }
+    }
     Sheet {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(C.green.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(if (Now.onPhone) G.Phone else G.Speaker, 26.dp, C.green)
+                Icon(if (active == null) G.Phone else G.Speaker, 26.dp, C.green)
             }
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
                 Txt("Current device", 12.5f, color = C.sub)
-                Txt(current, 18f, color = C.green, weight = Bold)
-                Txt(if (Now.onPhone) Build.MODEL else "Sonos", 13f, color = C.sub)
+                Txt(Now.device, 18f, color = C.green, weight = Bold)
+                Txt(if (active == null) Build.MODEL else "Sonos" + active.model.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty(), 13f, color = C.sub)
             }
         }
         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -48,8 +62,8 @@ fun DevicesSheet(onDone: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Box(
                 Modifier.weight(1f).height(24.dp)
-                    .pointerInput(Unit) { detectTapGestures { volume = (it.x / size.width).coerceIn(0f, 1f) } }
-                    .pointerInput(Unit) { detectHorizontalDragGestures { c, _ -> volume = (c.position.x / size.width).coerceIn(0f, 1f) } },
+                    .pointerInput(active) { detectTapGestures { setVolume((it.x / size.width).coerceIn(0f, 1f)) } }
+                    .pointerInput(active) { detectHorizontalDragGestures { c, _ -> setVolume((c.position.x / size.width).coerceIn(0f, 1f)) } },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
@@ -62,25 +76,29 @@ fun DevicesSheet(onDone: () -> Unit) {
             Txt("${(volume * 100).toInt()}", 13f, Modifier.width(24.dp), color = C.sub)
         }
         Txt("Select a device", 16f, Modifier.padding(start = 20.dp, top = 26.dp, bottom = 6.dp), weight = Bold)
-        (listOf(PHONE) + SPEAKERS).filter { it != current }.forEach { name ->
-            val grouped = false
-            DeviceRow(
-                if (name == PHONE) G.Phone else G.Speaker, name,
-                when { name == PHONE -> Build.MODEL; grouped -> "Sonos • in this group"; else -> "Sonos" },
-                grouped,
-            ) { Now.device = name; onDone() }
-        }
-        if (SPEAKERS.isEmpty()) Txt("No speakers found on this Wi-Fi", 14f, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = C.sub)
-        Spacer(Modifier.height(6.dp))
-        if (SPEAKERS.size > 1) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Icon(G.Speaker, 24.dp, C.sub)
-                Box(Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(C.sheet), contentAlignment = Alignment.Center) {
-                    Icon(G.Plus, 10.dp, C.sub)
+        if (active != null) DeviceRow(G.Phone, PHONE, Build.MODEL, false) { Now.backToPhone(); onDone() }
+        // One row per group (its coordinator), named after all its rooms.
+        val groups = Sonos.speakers.groupBy { it.coordinator }.values.map { members -> members.firstOrNull { it.uuid == it.coordinator } ?: members.first() }
+        groups.filter { it.coordinator != active?.uuid }.forEach { s ->
+            val name = s.group.takeIf { it.size > 1 }?.joinToString(" + ") ?: s.name
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { DeviceRow(G.Speaker, name, "Sonos" + s.model.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty(), false) { Sonos.choose(s); onDone() } }
+                if (active != null && s.group.size == 1) Box(Modifier.padding(end = 16.dp).size(40.dp).label("Add ${s.name} to the group").press(0.9f) { Sonos.join(s) }, contentAlignment = Alignment.Center) {
+                    Icon(G.AddCircle, 22.5.dp, C.sub)
                 }
             }
-            Txt("Group speakers", 16f, Modifier.padding(start = 14.dp), color = C.sub)
         }
+        // Rooms in the group that plays now: take one out with the tick.
+        if (active != null) Sonos.speakers.filter { it.coordinator == active.uuid && it.uuid != active.uuid }.forEach { m ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { DeviceRow(G.Speaker, m.name, "Sonos • in this group", true) {} }
+                Box(Modifier.padding(end = 16.dp).size(40.dp).label("Take ${m.name} out of the group").press(0.9f) { Sonos.leave(m) }, contentAlignment = Alignment.Center) {
+                    Icon(G.Check, 22.5.dp, C.green)
+                }
+            }
+        }
+        if (Sonos.speakers.isEmpty()) Txt(if (Sonos.searching) "Looking for speakers on this Wi-Fi" else "No speakers found on this Wi-Fi", 14f, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = C.sub)
+        Spacer(Modifier.height(8.dp))
     }
 }
 

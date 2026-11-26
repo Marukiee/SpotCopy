@@ -37,12 +37,23 @@ object Now {
     /** The queue positions that play after this one, in the order they will play (shuffle included). */
     var upNext by mutableStateOf<List<Int>>(emptyList())
     var from by mutableStateOf<Ref?>(null)
-    var device by mutableStateOf(PHONE)
     /** True while a finger drags the position line, so the player's own position does not pull it back. */
     var dragging = false
     private var counted: String? = null
 
-    val onPhone get() = device == PHONE
+    val onPhone get() = Sonos.active == null
+    val device: String get() = Sonos.active?.let { s -> s.group.takeIf { it.size > 1 }?.joinToString(" + ") ?: s.name } ?: PHONE
+
+    /** Quiet the phone's own player (the queue stays), when a speaker takes over. */
+    fun localPause() { controller?.pause() }
+
+    /** Back to the phone: the speaker stops and the song continues here from where it was. */
+    fun backToPhone() {
+        val at = Sonos.positionMs
+        val wasPlaying = Sonos.playing
+        Sonos.stopHere()
+        controller?.let { c -> c.seekTo(at); if (wasPlaying) c.play() }
+    }
 
     fun connect(context: Context) {
         if (controller != null) return
@@ -73,11 +84,12 @@ object Now {
             queue = media.map { m -> Lib.item(m.mediaId) ?: placeholder(m) }
         }
         index = c.currentMediaItemIndex.coerceIn(0, (media.size - 1).coerceAtLeast(0))
-        playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED && c.playbackState != Player.STATE_IDLE
+        playing = if (Sonos.active != null) Sonos.playing else c.playWhenReady && c.playbackState != Player.STATE_ENDED && c.playbackState != Player.STATE_IDLE
         shuffle = c.shuffleModeEnabled
         repeat = c.repeatMode
         upNext = order(c)
         tick()
+        if (Sonos.active != null) Sonos.follow(item)
         item?.let { now -> if (playing && now.key != counted && now.album.id != "?") { counted = now.key; Store.countPlay(now.key, now.album.artist) } }
         if (media.isNotEmpty()) Store.saveQueue(media.map { it.mediaId }, index, c.currentPosition)
     }
@@ -98,6 +110,13 @@ object Now {
     fun tick() {
         val c = controller ?: return
         if (dragging) return
+        if (Sonos.active != null) {
+            playing = Sonos.playing
+            millis = Sonos.positionMs
+            val d = Sonos.durationMs.takeIf { it > 0 } ?: (item?.track?.seconds?.times(1000L) ?: 0L)
+            position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
+            return
+        }
         val d = c.duration
         millis = c.currentPosition.coerceAtLeast(0)
         position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
@@ -123,13 +142,14 @@ object Now {
         val start = if (at < 0) c.items.indices.random() else at
         ctl.setMediaItems(c.items.map(::media), start, 0)
         ctl.prepare()
-        ctl.play()
+        if (Sonos.active == null) ctl.play() else Sonos.follow(c.items[start])
         from = c.ref
         Store.played(c.ref)
         Store.opened(c.ref)
     }
 
     fun toggle() {
+        if (Sonos.active != null) return Sonos.toggle()
         val c = controller ?: return
         if (c.playWhenReady) c.pause() else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
@@ -140,9 +160,12 @@ object Now {
 
     fun next() { controller?.seekToNext() }
     fun previous() { controller?.seekToPrevious() }
-    fun seek(share: Float) { controller?.let { if (it.duration > 0) it.seekTo((share * it.duration).toLong()) } }
-    fun seekMs(ms: Long) { controller?.seekTo(ms) }
-    fun jump(i: Int) { controller?.let { it.seekTo(i, 0); it.play() } }
+    fun seek(share: Float) {
+        if (Sonos.active != null) { item?.let { Sonos.seek((share * (Sonos.durationMs.takeIf { d -> d > 0 } ?: it.track.seconds * 1000L)).toLong()) }; return }
+        controller?.let { if (it.duration > 0) it.seekTo((share * it.duration).toLong()) }
+    }
+    fun seekMs(ms: Long) { if (Sonos.active != null) Sonos.seek(ms) else controller?.seekTo(ms) }
+    fun jump(i: Int) { controller?.let { it.seekTo(i, 0); if (Sonos.active == null) it.play() } }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
 
     /** Off, then the whole list, then this one song, as Spotify's repeat button goes round. */
@@ -190,6 +213,5 @@ object Now {
     }
 }
 
-/** The speakers in the house, as PixelPlayer finds them on Sonos, and this phone itself. */
+/** The name for playing on the phone itself. */
 const val PHONE = "This phone"
-val SPEAKERS: List<String> get() = emptyList()

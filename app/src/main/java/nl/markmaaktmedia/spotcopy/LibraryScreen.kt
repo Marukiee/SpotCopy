@@ -109,7 +109,6 @@ private fun LibraryRow(c: Collection, pinned: Boolean, onClick: () -> Unit) {
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (pinned) { Icon(G.Pin, 12.2.dp, C.green); Spacer(Modifier.width(4.dp)) }
-                if (c.local && c.kind != Kind.Artist) { Icon(G.Download, 12.dp, C.green); Spacer(Modifier.width(6.dp)) }
                 Txt(c.subtitle, 13.5f, color = C.sub)
             }
         }

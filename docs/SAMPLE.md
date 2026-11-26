@@ -20,3 +20,12 @@ python3 tools/fake_navidrome.py 4590   # or on another port when 4533 is taken
 ```
 
 On an emulator the server is at `10.0.2.2:4533`.
+
+For Sonos there are two pretend speakers, Living Room and Kitchen:
+
+```bash
+python3 tools/fake_sonos.py           # ports 1400 and 1401; the emulator sees them at 10.0.2.2
+adb forward tcp:48765 tcp:48765       # so the pretend speaker can fetch songs from the emulator
+```
+
+Add one in Settings, Sonos, Add a speaker by address: `10.0.2.2:1400`. Real speakers are found by themselves on the Wi-Fi.

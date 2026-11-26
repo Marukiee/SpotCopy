@@ -12,6 +12,7 @@ class App : Application(), ImageLoaderFactory {
         Store.init(this)
         Tints.init(this, images)
         Lyrics.init(this)
+        Sonos.init(this)
         BuildInfo.version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     }
 
