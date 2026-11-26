@@ -10,7 +10,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -162,14 +165,18 @@ fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier)
 
 /** The player above the tabs: in the colour of the cover, a thin line for the position along its bottom. Swipe for the next song. */
 @Composable
-fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit) {
+fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Unit = {}, onRelease: (Float) -> Unit = {}, fade: () -> Float = { 0f }) {
     val item = Now.item ?: return
     val back by animateColorAsState(tintColor(item.album.tint, 0.3f, 0.5f), tween(400), label = "mini")
     val slide = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     Box(
-        Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(56.dp).clip(RoundedCornerShape(6.dp))
+        Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(56.dp)
+            .graphicsLayer { alpha = (1f - fade() * 2.5f).coerceIn(0f, 1f) }
+            .clip(RoundedCornerShape(6.dp))
             .background(back).label("Now playing").press(0.98f, onOpen)
+            // Up opens the player and it follows the finger, as on Spotify.
+            .draggable(rememberDraggableState { onPull(it) }, Orientation.Vertical, onDragStopped = { onRelease(it) })
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -215,14 +222,17 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit) {
 }
 
 @Composable
-fun BottomBar(tab: Int, onTab: (Int) -> Unit, onOpenPlayer: () -> Unit, onDevices: () -> Unit, onCreate: () -> Unit, modifier: Modifier = Modifier) {
+fun BottomBar(
+    tab: Int, onTab: (Int) -> Unit, onOpenPlayer: () -> Unit, onPull: (Float) -> Unit, onRelease: (Float) -> Unit, fade: () -> Float,
+    onDevices: () -> Unit, onCreate: () -> Unit, modifier: Modifier = Modifier,
+) {
     Column(
         modifier.fillMaxWidth().background(
             Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black.copy(alpha = 0.6f), 0.42f to Color.Black.copy(alpha = 0.93f), 0.52f to Color.Black.copy(alpha = 0.98f), 1f to Color.Black),
         ),
     ) {
         Spacer(Modifier.height(18.dp))
-        MiniPlayer(onOpenPlayer, onDevices)
+        MiniPlayer(onOpenPlayer, onDevices, onPull, onRelease, fade)
         Row(
             Modifier.fillMaxWidth().height(58.dp).padding(top = 9.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,

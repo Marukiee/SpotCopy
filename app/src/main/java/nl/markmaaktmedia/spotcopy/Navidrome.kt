@@ -112,7 +112,7 @@ object Navidrome {
                 }
             }
         }
-        result.onSuccess { albums = it }.onFailure { problem = "Can't reach your Navidrome server right now." }
+        result.onSuccess { albums = it; Now.sync(); Now.restore() }.onFailure { problem = "Can't reach your Navidrome server right now." }
         loading = false
     }
 

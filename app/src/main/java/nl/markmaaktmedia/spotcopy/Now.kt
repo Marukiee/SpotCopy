@@ -55,6 +55,7 @@ object Now {
                 override fun onEvents(player: Player, events: Player.Events) = sync()
             })
             sync()
+            if (Lib.scanned) restore()
         }, ContextCompat.getMainExecutor(context))
     }
 
@@ -76,6 +77,19 @@ object Now {
         repeat = c.repeatMode
         upNext = order(c)
         tick()
+        if (media.isNotEmpty()) Store.saveQueue(media.map { it.mediaId }, index, c.currentPosition)
+    }
+
+    /** After the library has loaded: when the player is empty, put back the queue from last time (paused). */
+    fun restore() {
+        val c = controller ?: return
+        if (c.mediaItemCount > 0) return
+        val (keys, at, ms) = Store.savedQueue() ?: return
+        val items = keys.mapNotNull(Lib::item)
+        if (items.isEmpty()) return
+        val start = items.indexOfFirst { it.key == keys.getOrNull(at) }.coerceAtLeast(0)
+        c.setMediaItems(items.map(::media), start, ms)
+        c.prepare()
     }
 
     /** Called a few times a second while the player shows, for the position line. */

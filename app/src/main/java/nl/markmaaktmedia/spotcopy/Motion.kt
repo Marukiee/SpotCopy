@@ -18,6 +18,8 @@ object Motion {
     val exit = tween<IntOffset>(220, easing = accelerate)
     val fadeIn = tween<Float>(260)
     val fadeOut = tween<Float>(200)
+    val up = tween<Float>(340, easing = decelerate)
+    val down = tween<Float>(260, easing = accelerate)
 }
 
 /** A tap without the grey press overlay. Also used to keep taps from falling through to what lies underneath. */

@@ -108,6 +108,15 @@ object Store {
 
     fun forgetNavidrome() = prefs.edit().remove("nd.url").remove("nd.user").remove("nd.token").remove("nd.salt").apply()
 
+    /** The queue as it was, so the app opens where you left off, as Spotify does. */
+    fun saveQueue(keys: List<String>, index: Int, ms: Long) =
+        prefs.edit().putString("queue", JSONArray(keys).toString()).putInt("queue.index", index).putLong("queue.ms", ms).apply()
+
+    fun savedQueue(): Triple<List<String>, Int, Long>? {
+        val keys = strings("queue").ifEmpty { return null }
+        return Triple(keys, prefs.getInt("queue.index", 0), prefs.getLong("queue.ms", 0))
+    }
+
     fun flag(key: String, default: Boolean) = prefs.getBoolean(key, default)
     fun setFlag(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 }

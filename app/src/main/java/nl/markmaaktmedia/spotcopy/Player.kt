@@ -54,7 +54,10 @@ import kotlinx.coroutines.launch
 
 /** Now playing. Pull it down from the top, or tap the arrow, to put it away again. */
 @Composable
-fun PlayerScreen(onClose: () -> Unit, onDevices: () -> Unit, onQueue: () -> Unit, onLyrics: () -> Unit) {
+fun PlayerScreen(
+    onClose: () -> Unit, onDevices: () -> Unit, onQueue: () -> Unit, onLyrics: () -> Unit,
+    pulled: () -> Boolean, onPull: (Float) -> Unit, onRelease: (Float) -> Unit,
+) {
     val item = Now.item ?: return
     val album = item.album
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -65,39 +68,34 @@ fun PlayerScreen(onClose: () -> Unit, onDevices: () -> Unit, onQueue: () -> Unit
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var drag by remember { mutableFloatStateOf(0f) }
+    // Pulled down from the top, the whole player follows the finger; let go and it goes down or back up.
     val pull = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0 && drag > 0) {
-                    val used = maxOf(available.y, -drag)
-                    drag += used
-                    return Offset(0f, used)
-                }
+                if (available.y < 0 && pulled()) { onPull(available.y); return Offset(0f, available.y) }
                 return Offset.Zero
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 0 && source == NestedScrollSource.UserInput) {
-                    drag += available.y
-                    return Offset(0f, available.y)
-                }
+                if (available.y > 0 && source == NestedScrollSource.UserInput) { onPull(available.y); return Offset(0f, available.y) }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (drag <= 0f) return Velocity.Zero
-                if (drag > 260f || available.y > 1800f) onClose() else animate(drag, 0f, animationSpec = tween(220)) { v, _ -> drag = v }
+                if (!pulled()) return Velocity.Zero
+                onRelease(available.y)
                 return available
             }
         }
     }
 
     Box(
-        Modifier.fillMaxSize().graphicsLayer { translationY = drag }
+        Modifier.fillMaxSize()
             .background(Brush.verticalGradient(0f to tint, 0.7f to deep, 1f to deep)).tap()
             .nestedScroll(pull),
     ) {
+        // No stretch at the top: a pull down there moves the whole player instead.
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.LocalOverscrollFactory provides null) {
         Column(Modifier.verticalScroll(scroll).padding(top = top).padding(horizontal = 24.dp)) {
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(40.dp).label("Close player").press(0.9f, onClose), contentAlignment = Alignment.CenterStart) { Icon(G.Down, 24.dp) }
@@ -180,6 +178,7 @@ fun PlayerScreen(onClose: () -> Unit, onDevices: () -> Unit, onQueue: () -> Unit
                 }
             }
             Spacer(Modifier.height(24.dp + bottom))
+        }
         }
     }
 }

@@ -40,6 +40,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -137,6 +144,7 @@ class MainActivity : ComponentActivity() {
             delay(delayMs)
             Lib.scan(this@MainActivity)
             Now.sync()
+            Now.restore()
         }
     }
 }
@@ -172,7 +180,29 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     var tab by remember { mutableIntStateOf(when (start) { "search", "find" -> 1; "library" -> 2; else -> 0 }) }
     // Every tab keeps its own pages, as on Spotify: switch tabs and come back to where you were.
     val stacks = remember { mutableStateListOf<List<Dest>>(emptyList(), emptyList(), emptyList()).also { s -> startDest(start)?.let { s[tab] = listOf(it) } } }
-    var player by remember { mutableStateOf(start in listOf("player", "devices", "queue", "lyrics")) }
+    // The player as a sheet over everything: 0 is down (only the mini player shows), 1 is fully up. It follows the finger.
+    val scope = rememberCoroutineScope()
+    val sheetUp = remember { Animatable(if (start in listOf("player", "devices", "queue", "lyrics")) 1f else 0f) }
+    var height by remember { mutableFloatStateOf(2400f) }
+    val player = sheetUp.targetValue > 0.5f
+    fun openPlayer() { scope.launch { sheetUp.animateTo(1f, Motion.up) } }
+    fun closePlayer() { scope.launch { sheetUp.animateTo(0f, Motion.down) } }
+    var pullFromOpen by remember { mutableStateOf<Boolean?>(null) }
+    // Where the finger has the sheet, kept here at once: the snaps run later and would otherwise read an old value.
+    val held = remember { floatArrayOf(0f) }
+    fun pull(dy: Float) {
+        if (pullFromOpen == null) { pullFromOpen = sheetUp.value > 0.5f; held[0] = sheetUp.value }
+        held[0] = (held[0] - dy / height).coerceIn(0f, 1f)
+        val to = held[0]
+        scope.launch { sheetUp.snapTo(to) }
+    }
+    // A quarter of the way, or a flick, is enough to go; less and it springs back.
+    fun release(velocity: Float) {
+        val fromOpen = pullFromOpen ?: (sheetUp.value > 0.5f)
+        pullFromOpen = null
+        val go = if (fromOpen) sheetUp.value < 0.75f || velocity > 900f else sheetUp.value > 0.25f || velocity < -900f
+        if (go == fromOpen) closePlayer() else openPlayer()
+    }
     var devices by remember { mutableStateOf(start == "devices") }
     var create by remember { mutableStateOf(start == "create") }
     var queue by remember { mutableStateOf(start == "queue") }
@@ -195,7 +225,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             create -> create = false
             lyrics -> lyrics = false
             queue -> queue = false
-            player -> player = false
+            player -> closePlayer()
             stacks[tab].isNotEmpty() -> stacks[tab] = stacks[tab].dropLast(1)
             else -> tab = 0
         }
@@ -215,23 +245,23 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     LaunchedEffect(request) {
         val r = request ?: return@LaunchedEffect
         when (r) {
-            "player" -> player = true
-            "queue" -> { player = true; queue = true }
-            "lyrics" -> { player = true; lyrics = true }
+            "player" -> openPlayer()
+            "queue" -> { openPlayer(); queue = true }
+            "lyrics" -> { openPlayer(); lyrics = true }
             "devices" -> devices = true
             "home", "search", "library" -> { tab = listOf("home", "search", "library").indexOf(r); stacks[tab] = emptyList() }
-            else -> startDest(r)?.let { player = false; push(it) }
+            else -> startDest(r)?.let { closePlayer(); push(it) }
         }
         handled()
     }
-    val open: (Ref) -> Unit = { ref -> player = false; queue = false; lyrics = false; Store.opened(ref); push(Dest.Page(ref)) }
+    val open: (Ref) -> Unit = { ref -> closePlayer(); queue = false; lyrics = false; Store.opened(ref); push(Dest.Page(ref)) }
     val withLogin = starts.copy(connect = { push(Dest.Login) })
     val profile = { push(Dest.Settings) }
     val homeList = rememberLazyListState()
     val searchList = rememberLazyListState()
     val libraryList = rememberLazyListState()
 
-    Box(Modifier.fillMaxSize().background(C.bg)) {
+    Box(Modifier.fillMaxSize().background(C.bg).onSizeChanged { height = it.height.toFloat() }) {
         AnimatedContent(
             targetState = Screen(tab, stack.size, stack.lastOrNull()),
             transitionSpec = {
@@ -265,13 +295,20 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         BottomBar(
             tab,
             onTab = { if (it == tab) stacks[tab] = emptyList() else tab = it },
-            onOpenPlayer = { player = true },
+            onOpenPlayer = ::openPlayer,
+            onPull = ::pull,
+            onRelease = ::release,
+            fade = { sheetUp.value },
             onDevices = { devices = true },
             onCreate = { create = true },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-        AnimatedVisibility(player && Now.item != null, enter = slideInVertically(Motion.enter) { it }, exit = slideOutVertically(Motion.exit) { it }) {
-            PlayerScreen(onClose = { player = false }, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { lyrics = true })
+        // Only the drawing moves, not where touches land: a finger dragging the player down keeps its full distance.
+        if (sheetUp.value > 0f && Now.item != null) Box(Modifier.fillMaxSize().drawWithContent { translate(top = (1f - sheetUp.value) * size.height) { this@drawWithContent.drawContent() } }) {
+            PlayerScreen(
+                onClose = ::closePlayer, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { lyrics = true },
+                pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release,
+            )
         }
         AnimatedVisibility(queue && Now.item != null, enter = slideInVertically(Motion.enter) { it }, exit = slideOutVertically(Motion.exit) { it }) {
             QueueScreen(onClose = { queue = false })
