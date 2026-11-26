@@ -96,13 +96,13 @@ fun OnboardingScreen(starts: Starts) {
                 no = "Log in to Navidrome", outlined = true, onNo = { login(Onboarding.Page.Welcome) },
             )
             Onboarding.Page.Music -> Step(
-                art = { Round(G.Note, 40.dp) }, title = "Music on this phone",
+                art = { PhoneArt() }, title = "Music on this phone",
                 text = "Let SpotCopy see the songs on this phone, so you can play them here.",
                 yes = "Allow access", onYes = { starts.allow(); next(Onboarding.Page.Music) },
                 no = "Not now", onNo = { next(Onboarding.Page.Music) },
             )
             Onboarding.Page.Server -> Step(
-                art = { Round(G.Connect, 40.dp) }, title = "Got a Navidrome server?",
+                art = { ServerArt() }, title = "Got a Navidrome server?",
                 text = "Log in to play your whole library here, with your likes, playlists and play counts.",
                 yes = "Log in", onYes = { login(Onboarding.Page.Server) },
                 no = "Skip", onNo = { next(Onboarding.Page.Server) },
@@ -117,7 +117,7 @@ fun OnboardingScreen(starts: Starts) {
             Onboarding.Page.Name -> {
                 var name by remember { mutableStateOf(Store.name.ifBlank { Navidrome.user.substringBefore('@').replaceFirstChar { it.uppercase() } }) }
                 Step(
-                    art = { Round(G.Person, 40.dp) }, title = "What should we call you?",
+                    art = null, title = "What should we call you?",
                     text = "Used in Made for you and on your playlists.",
                     extra = { NameInput(name) { name = it } },
                     yes = "Done", onYes = { if (name.isNotBlank()) Store.rename(name.trim()); Store.setFlag("askedName", true); next(Onboarding.Page.Name) },
@@ -129,20 +129,24 @@ fun OnboardingScreen(starts: Starts) {
     }
 }
 
-/** One step: the picture, the words in the middle, the green pill and the second choice at the bottom. */
+/**
+ * One step: the picture, the words under it, the green pill and the second choice at the bottom. Without a picture
+ * (your name) the words and the field stand in the middle of the screen.
+ */
 @Composable
-private fun Step(art: @Composable () -> Unit, title: String, text: String?, extra: (@Composable () -> Unit)? = null, yes: String, onYes: () -> Unit, no: String, outlined: Boolean = false, onNo: () -> Unit) {
+private fun Step(art: (@Composable () -> Unit)?, title: String, text: String?, extra: (@Composable () -> Unit)? = null, yes: String, onYes: () -> Unit, no: String, outlined: Boolean = false, onNo: () -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
         Modifier.fillMaxSize().background(C.bg).tap {}.imePadding().padding(top = top, bottom = bottom + 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { art() }
+        if (art != null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { art() }
+        else Spacer(Modifier.weight(1f))
         Txt(title, 28f, Modifier.padding(horizontal = 32.dp), weight = Bold, align = TextAlign.Center, lines = 3)
         if (text != null) Txt(text, 15f, Modifier.padding(start = 40.dp, end = 40.dp, top = 12.dp), color = C.sub, align = TextAlign.Center, lines = 4)
         extra?.invoke()
-        Spacer(Modifier.height(40.dp))
+        if (art == null) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(40.dp))
         Box(
             Modifier.padding(horizontal = 32.dp).fillMaxWidth().height(48.dp).clip(CircleShape).background(C.green).press(0.97f, onYes),
             contentAlignment = Alignment.Center,
@@ -173,18 +177,76 @@ private fun Welcome() {
     }
 }
 
-/** SpotCopy's icon as on the home screen: its picture on the dark ground, in a circle. */
+/** For choosing the app icon: "a", "b" or "c" from the test intent shows that one (until Mark has picked). */
+var iconTry: String? = null
+
+/** SpotCopy's logo: the green round of the app icon, as large as [size]. */
 @Composable
 private fun Logo(size: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size).clip(CircleShape).background(Color(0xFF121212)), contentAlignment = Alignment.Center) {
-        // The icon's picture is drawn for a 108 dp adaptive icon whose middle 72 dp always shows.
-        Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(size * 1.5f))
+    val icon = when (iconTry) { "a" -> R.drawable.ic_fg_a; "b" -> R.drawable.ic_fg_b; "c" -> R.drawable.ic_fg_c; "d" -> R.drawable.ic_fg_d; "e" -> R.drawable.ic_fg_e; else -> R.drawable.ic_fg }
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        // The icon is drawn for a 108 dp adaptive icon; its green round is 66 of that.
+        Image(painterResource(icon), null, Modifier.requiredSize(size * (108f / 66f)))
     }
 }
 
+/** The music page's picture: a phone with your albums on it, tilted, fading into the black. */
 @Composable
-private fun Round(icon: G, size: Dp) {
-    Box(Modifier.size(112.dp).clip(CircleShape).background(C.tile), contentAlignment = Alignment.Center) { Icon(icon, size, C.text, back = C.tile) }
+private fun PhoneArt() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(30.dp)
+        Column(
+            Modifier.offset(y = 20.dp).rotate(-8f).size(184.dp, 360.dp).clip(shape).background(Color(0xFF181818)).border(3.dp, Color(0xFF3A3A3A), shape).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Like Home: your round letter and the chips, then albums two by two.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xFFF59B4C)))
+                repeat(3) { Box(Modifier.size(width = if (it == 0) 18.dp else 34.dp, height = 12.dp).clip(CircleShape).background(Color(0xFF2E2E2E))) }
+            }
+            for (row in 0..3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (col in 0..1) {
+                    val (deep, light) = mixPair(row * 2 + col + 1)
+                    Box(Modifier.size(74.dp).clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(light, deep))))
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to C.bg.copy(alpha = 0.35f), 1f to C.bg)))
+    }
+}
+
+/** The server page's picture: your server on its own, three slabs with a green light each, in a soft green glow. */
+@Composable
+private fun ServerArt() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(360.dp).background(Brush.radialGradient(listOf(C.green.copy(alpha = 0.16f), Color.Transparent))))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(3) { i ->
+                val shape = RoundedCornerShape(14.dp)
+                Row(
+                    Modifier.size(260.dp, 64.dp).clip(shape)
+                        .background(Brush.verticalGradient(listOf(Color(0xFF2A2A2A), Color(0xFF1C1C1C))))
+                        .border(1.dp, Color(0xFF3A3A3A), shape).padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // The light, with a little glow of its own; the middle one blinks green-white as if busy.
+                    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(22.dp).background(Brush.radialGradient(listOf(C.green.copy(alpha = 0.5f), Color.Transparent))))
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(if (i == 1) Color(0xFFB8F5CF) else C.green))
+                    }
+                    Spacer(Modifier.size(14.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(Modifier.size(76.dp, 6.dp).clip(CircleShape).background(Color(0xFF444444)))
+                        Box(Modifier.size(48.dp, 6.dp).clip(CircleShape).background(Color(0xFF363636)))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    // Drive bays.
+                    repeat(5) { Box(Modifier.padding(start = 6.dp).size(5.dp, 26.dp).clip(CircleShape).background(Color(0xFF151515)).border(1.dp, Color(0xFF333333), CircleShape)) }
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.75f to Color.Transparent, 1f to C.bg)))
+    }
 }
 
 /** Two of your Daily Mixes fanned out (their real covers when the library is there already). */

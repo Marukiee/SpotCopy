@@ -364,7 +364,11 @@ private fun DeveloperPage() {
     Group("Start")
     SettingRow("Show the onboarding again", "The welcome pages from the first start. Your settings stay as they are.", onClick = { Onboarding.again() })
     Group("Mixes")
-    val last = if (MixSync.last == 0L) "Not saved yet." else "Last saved " + android.text.format.DateUtils.getRelativeTimeSpanString(MixSync.last, System.currentTimeMillis(), 60_000L) + "."
+    val last = when {
+        MixSync.last == 0L -> "Not saved yet."
+        System.currentTimeMillis() - MixSync.last < 60_000L -> "Saved just now."
+        else -> "Last saved " + android.text.format.DateUtils.getRelativeTimeSpanString(MixSync.last, System.currentTimeMillis(), 60_000L) + "."
+    }
     SettingRow(
         if (MixSync.busy) "Making mixes" else "Make mixes again now",
         (if (Prefs.mixSync) "Works out today's Daily Mixes again and saves them to Navidrome. " else "Saving mixes to Navidrome is off (Account). ") + last,
