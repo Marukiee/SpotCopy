@@ -67,8 +67,10 @@ private val pairs = listOf(
     0xFF102544 to 0xFF8CC8FF, // navy, sky
     0xFF4B0E3B to 0xFFFF9FD5, // plum, pink
 )
-private fun mixColours(n: Int): Pair<Color, Color> =
-    pairs[(n - 1).mod(pairs.size)].let { (d, l) -> Color(d) to Color(l) }
+private fun mixColours(n: Int): Pair<Color, Color> = mixPair(n - 1)
+
+/** The colour pair at this place in the list (the onboarding's welcome shows them all). */
+fun mixPair(i: Int): Pair<Color, Color> = pairs[i.mod(pairs.size)].let { (d, l) -> Color(d) to Color(l) }
 
 /** The colour of a mix's page (its header and the player behind it), the cover's deep colour. */
 fun mixTint(n: Int): Long = pairs[(n - 1).mod(pairs.size)].first

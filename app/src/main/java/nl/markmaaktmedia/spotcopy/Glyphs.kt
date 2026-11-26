@@ -30,7 +30,7 @@ enum class G(val aspect: Float = 1f) {
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
     Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle, Timer, Checkbox, CheckSmall, CloseSmall, Trash, SwipeQueue, DevicePhone(74f / 106f), DeviceSpeaker, DeviceGroup, Bluetooth, Dots, Chevron, LyricsTile(59f / 53f), Stats, Recents, Gear(63f / 62f),
     SetAccount, SetContent(19f / 42f), SetPlayback(61f / 59f), SetDevices(63f / 53f), SetOffline, SetQuality(53f / 58f), SetAbout,
-    SetPrivacy(47f / 56f), DataSaver(53f / 48f), OfflineTile(59f / 57f), PrivateTile(63f / 55f), Pencil, Link(56f / 57f), Queued,
+    SetPrivacy(47f / 56f), DataSaver(53f / 48f), OfflineTile(59f / 57f), PrivateTile(63f / 55f), Pencil, Link(56f / 57f), Queued, Code,
 }
 
 /**
@@ -231,6 +231,12 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             val lw = line(0.09f)
             drawCircle(c, w * 0.45f, center, style = Stroke(lw))
             drawCircle(c, w * 0.12f, center, style = Stroke(lw))
+        }
+        // Ours (Spotify has no developer options): two angle brackets in the weight of its settings icons.
+        G.Code -> {
+            val lw = line(0.085f)
+            stroke(Path().apply { moveTo(0.34f * w, 0.22f * h); lineTo(0.07f * w, 0.5f * h); lineTo(0.34f * w, 0.78f * h) }, c, lw)
+            stroke(Path().apply { moveTo(0.66f * w, 0.22f * h); lineTo(0.93f * w, 0.5f * h); lineTo(0.66f * w, 0.78f * h) }, c, lw)
         }
         G.SearchField, G.Expand -> {}
         G.Downloaded -> {

@@ -12,6 +12,7 @@ class App : Application(), ImageLoaderFactory {
         Store.init(this)
         Navidrome.init(this)
         Prefs.init(this)
+        MixSync.init()
         Tints.init(this, images)
         OwnFont.init(this)
         Loudness.init(this)

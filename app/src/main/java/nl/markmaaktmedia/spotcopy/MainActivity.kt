@@ -98,9 +98,11 @@ class MainActivity : ComponentActivity() {
         access = granted()
         if (access && !Lib.scanned) rescan()
         Navidrome.restore(lifecycleScope)
+        Onboarding.init(usedBefore = access || Store.flag("asked", false) || Navidrome.connected || Store.name.isNotBlank())
+        openOnboarding(intent)
         contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, changes)
         // A screen to open straight away, for tests and screenshots: home, search, find, library, settings, login,
-        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create.
+        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create, onboarding:<page>.
         val start = intent.getStringExtra("screen") ?: "home"
         setContent { App(start, Starts(!access, ::allow) { }, request) { request = null } }
     }
@@ -108,6 +110,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         request = intent.getStringExtra("screen")
+        openOnboarding(intent)
+    }
+
+    /** For tests and screenshots: "onboarding" or "onboarding:<page>" (welcome, music, server, login, mixes) shows that page. */
+    private fun openOnboarding(intent: Intent) {
+        val s = intent.getStringExtra("screen") ?: return
+        if (!s.startsWith("onboarding")) return
+        val name = s.substringAfter(":", "welcome")
+        Onboarding.show(Onboarding.Page.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: Onboarding.Page.Welcome)
     }
 
     override fun onStart() {
@@ -255,7 +266,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
 
     // First start: ask what to call you, once, so mixes and lists carry your name.
     LaunchedEffect(Unit) {
-        if (Store.name.isBlank() && !Store.flag("askedName", false)) { Store.setFlag("askedName", true); delay(600); Ask.open = Ask.Kind.Name }
+        if (Onboarding.page == null && Store.name.isBlank() && !Store.flag("askedName", false)) { Store.setFlag("askedName", true); delay(600); Ask.open = Ask.Kind.Name }
     }
 
     // The position line follows the player a few times a second while something plays.
@@ -353,6 +364,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                 pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = open,
             )
         }
+        // Today's mixes to Navidrome when that's on: once the library has been read, and again each time it's read.
+        LaunchedEffect(Prefs.mixSync, Navidrome.lastRead, Lib.mixes) { if (Prefs.mixSync) MixSync.soon() }
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
         Connect.settings = { s -> closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(s)) }
         ConnectSheet(open = devices, onClose = { devices = false })
@@ -372,6 +385,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         AnimatedVisibility(drawer, enter = slideInHorizontally(Motion.enter) { -it }, exit = slideOutHorizontally(Motion.exit) { -it }) {
             ProfilePanel { d -> drawer = false; push(d) }
         }
+        OnboardingScreen(starts)
         Toaster(Modifier.align(Alignment.BottomCenter))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }

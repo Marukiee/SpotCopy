@@ -167,7 +167,8 @@ object Navidrome {
                         val entries = get(base, user, token, salt, "getPlaylist", "id" to p.getString("id"))?.optJSONObject("playlist")?.optJSONArray("entry")
                         val keys = if (entries == null) emptyList() else List(entries.length()) { "nd:" + entries.getJSONObject(it).getString("id") }
                         lists += NdPlaylist(p.getString("id"), p.optString("name"), p.optString("owner"), keys,
-                            runCatching { Instant.parse(p.optString("changed")).epochSecond }.getOrDefault(0), p.optString("owner") == user)
+                            runCatching { Instant.parse(p.optString("changed")).epochSecond }.getOrDefault(0), p.optString("owner") == user,
+                            p.optString("comment"), runCatching { Instant.parse(p.optString("created")).epochSecond }.getOrDefault(0))
                     }
                 }
                 playlistsFound = lists
@@ -224,7 +225,7 @@ object Navidrome {
                     }))
                     .put("starred", JSONObject(starred as Map<*, *>))
                     .put("playlists", org.json.JSONArray(playlists.map { p ->
-                        JSONObject().put("id", p.id).put("name", p.name).put("owner", p.owner).put("songs", org.json.JSONArray(p.songs)).put("changed", p.changed).put("mine", p.mine)
+                        JSONObject().put("id", p.id).put("name", p.name).put("owner", p.owner).put("songs", org.json.JSONArray(p.songs)).put("changed", p.changed).put("mine", p.mine).put("comment", p.comment).put("created", p.created)
                     }))
                 val temp = java.io.File(file.path + ".new")
                 temp.writeText(json.toString())
@@ -260,7 +261,7 @@ object Navidrome {
             playlists = List(lists.length()) { i ->
                 val p = lists.getJSONObject(i)
                 val songs = p.getJSONArray("songs")
-                NdPlaylist(p.getString("id"), p.optString("name"), p.optString("owner"), List(songs.length()) { songs.getString(it) }, p.optLong("changed"), p.optBoolean("mine"))
+                NdPlaylist(p.getString("id"), p.optString("name"), p.optString("owner"), List(songs.length()) { songs.getString(it) }, p.optLong("changed"), p.optBoolean("mine"), p.optString("comment"), p.optLong("created"))
             }
             applied = quality
             Now.sync(); Now.restore()
@@ -302,6 +303,47 @@ object Navidrome {
         val problem = write("updatePlaylist", "playlistId" to id, "name" to name)
         if (problem == null) playlists = playlists.map { if (it.id == id) it.copy(name = name) else it }
         return problem
+    }
+
+    /** Forget the copy of the library saved on this phone (Developer options); the next read starts from nothing. */
+    fun forgetCache() { saved?.delete() }
+
+    /** The playlists as the server has them right now (names, comments, owners; not their songs), or null when it can't be reached. */
+    suspend fun playlistsNow(): List<NdPlaylist>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        val answer = runCatching { get(base, user, token, salt, "getPlaylists") }.getOrNull()
+        if (answer?.optString("status") != "ok") return@withContext null
+        val all = answer.optJSONObject("playlists")?.optJSONArray("playlist") ?: return@withContext emptyList()
+        fun time(s: String) = runCatching { Instant.parse(s).epochSecond }.getOrDefault(0)
+        List(all.length()) { i ->
+            all.getJSONObject(i).let { p ->
+                NdPlaylist(p.getString("id"), p.optString("name"), p.optString("owner"), emptyList(), time(p.optString("changed")), p.optString("owner") == user, p.optString("comment"), time(p.optString("created")))
+            }
+        }
+    }
+
+    /**
+     * Writes a mix as a playlist: a new one when [id] is null, else the same playlist with all its songs replaced
+     * (createPlaylist with playlistId replaces them in one go). Then its comment with the mix mark, and private. Gives
+     * back the playlist's id, or the problem in words.
+     */
+    suspend fun writeMix(id: String?, name: String, comment: String, keys: List<String>): Result<String> = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext Result.failure(Exception("Not connected to Navidrome."))
+        val songs = ids(keys).map { "songId" to it }.toTypedArray()
+        val made = runCatching { get(base, user, token, salt, "createPlaylist", *(if (id == null) arrayOf("name" to name) else arrayOf("playlistId" to id)), *songs) }.getOrNull()
+        if (made?.optString("status") != "ok") return@withContext Result.failure(Exception(made?.optJSONObject("error")?.optString("message")?.ifBlank { null } ?: "Navidrome didn't take the mix."))
+        val newId = id ?: made.optJSONObject("playlist")?.optString("id")?.ifBlank { null }
+            ?: return@withContext Result.failure(Exception("Navidrome made the playlist but didn't say which."))
+        val problem = write("updatePlaylist", "playlistId" to newId, "name" to name, "comment" to comment, "public" to "false")
+        if (problem != null) return@withContext Result.failure(Exception(problem))
+        val now = System.currentTimeMillis() / 1000
+        val songKeys = songs.map { "nd:" + it.second }
+        withContext(Dispatchers.Main) {
+            val old = playlists.firstOrNull { it.id == newId }
+            playlists = if (old != null) playlists.map { if (it.id == newId) it.copy(name = name, songs = songKeys, comment = comment, changed = now) else it }
+            else playlists + NdPlaylist(newId, name, user, songKeys, now, true, comment, now)
+        }
+        Result.success(newId)
     }
 
     suspend fun deletePlaylist(id: String): String? {
@@ -385,4 +427,4 @@ object Navidrome {
 }
 
 /** A playlist on the Navidrome server: its songs as keys ("nd:<id>"), in order. */
-data class NdPlaylist(val id: String, val name: String, val owner: String, val songs: List<String>, val changed: Long, val mine: Boolean)
+data class NdPlaylist(val id: String, val name: String, val owner: String, val songs: List<String>, val changed: Long, val mine: Boolean, val comment: String = "", val created: Long = 0)

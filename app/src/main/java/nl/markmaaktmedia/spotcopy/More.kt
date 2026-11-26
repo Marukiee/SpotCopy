@@ -204,6 +204,26 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
             }
         }
         }
+        // The card's own top ("Lyrics", share, full screen) rides on the growing panel's top-left corner and fades out in
+        // the first part (and back in when it closes), instead of vanishing at once.
+        if (flying && flyFrom != null) {
+            val fade = (1f - reveal / 0.4f).coerceIn(0f, 1f)
+            if (fade > 0f) with(density) {
+                val left = flyFrom.left * (1f - reveal)
+                val rise = flyFrom.top * (1f - reveal)
+                val wide = flyFrom.width + (screenW.toPx() - flyFrom.width) * reveal
+                Row(
+                    Modifier.offset { androidx.compose.ui.unit.IntOffset(left.toInt(), rise.toInt()) }.width(wide.toDp()).padding(16.dp).graphicsLayer { alpha = fade },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt("Lyrics", 16f, Modifier.weight(1f), weight = Bold)
+                    Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.29f)), contentAlignment = Alignment.Center) { Icon(G.Share, 15.2.dp) }
+                    Spacer(Modifier.width(16.dp))
+                    Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.29f)), contentAlignment = Alignment.Center) { Icon(G.Expand, 13.7.dp) }
+                    Spacer(Modifier.width(4.6.dp))
+                }
+            }
+        }
         val words = (state as? Lyrics.State.Found)?.words
         if (sharing && words != null) LyricShareSheet(
             item, chosen.sorted().mapNotNull { words.lines.getOrNull(it)?.text }, back,
@@ -349,7 +369,7 @@ fun LoginScreen(onBack: () -> Unit) {
         Column(Modifier.padding(horizontal = 24.dp)) {
             Txt("Connect Navidrome", 28f, weight = Bold)
             Spacer(Modifier.height(8.dp))
-            Txt("Log in to your own server to play its music here. SpotCopy only reads from it.", 14.5f, color = C.sub, lines = 3)
+            Txt("Log in to your own server to play its music here.", 14.5f, color = C.sub, lines = 3)
             Spacer(Modifier.height(28.dp))
             Field("Server address", address, { address = it }, "192.168.1.10:4533 or music.example.com", KeyboardType.Uri, Modifier.focusRequester(first))
             Field("Username", user, { user = it }, "", KeyboardType.Text)

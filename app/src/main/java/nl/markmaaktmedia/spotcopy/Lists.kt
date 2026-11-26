@@ -16,7 +16,7 @@ object Lists {
 
     /** The playlists you can add songs to: yours on the server, then the ones on the phone. */
     fun yours(): List<Pair<String, String>> =
-        Navidrome.playlists.filter { it.mine }.map { ("nd:" + it.id) to it.name } + Store.playlists.map { it.id to it.name }
+        Navidrome.playlists.filter { it.mine && !MixSync.isMix(it) }.map { ("nd:" + it.id) to it.name } + Store.playlists.map { it.id to it.name }
 
     fun size(id: String) = Navidrome.playlists.firstOrNull { "nd:" + it.id == id }?.songs?.size ?: Store.playlists.firstOrNull { it.id == id }?.songs?.size ?: 0
 
@@ -33,7 +33,7 @@ object Lists {
         scope.launch {
             val problem = Navidrome.createPlaylist(clean, serverKeys(items))
             if (problem != null) Toast.show(problem)
-            else Navidrome.playlists.filter { it.mine && it.name == clean }.maxByOrNull { it.changed }?.let { then("nd:" + it.id) }
+            else Navidrome.playlists.filter { it.mine && it.name == clean && !MixSync.isMix(it) }.maxByOrNull { it.changed }?.let { then("nd:" + it.id) }
         }
     }
 

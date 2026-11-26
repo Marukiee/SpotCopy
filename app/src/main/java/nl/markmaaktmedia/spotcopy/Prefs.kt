@@ -54,6 +54,12 @@ object Prefs {
     var reduce by mutableStateOf(false)
         private set
 
+    /** Your Daily Mixes as playlists on Navidrome, the same in every app (asked once, in the onboarding). */
+    var mixSync by mutableStateOf(false)
+        private set
+    var mixAsked by mutableStateOf(false)
+        private set
+
     /** Shuffle style: 0 "Fewer repeats" (Spotify's default), 1 "Standard". */
     var shuffleStyle by mutableIntStateOf(0)
         private set
@@ -82,6 +88,8 @@ object Prefs {
         normalise = Store.flag("normalise", true)
         reduce = Store.flag("reduce", false)
         level = Store.number("level", 1).toInt()
+        mixSync = Store.flag("mixSync", false)
+        mixAsked = Store.flag("mixAsked", false)
         Mono.on = mono
         cm = context.getSystemService(ConnectivityManager::class.java)
         read()
@@ -125,5 +133,10 @@ object Prefs {
     fun changeNormalise(on: Boolean) { normalise = on; Store.setFlag("normalise", on); PlaybackService.relevel(); if (on) Now.measureAhead() }
     fun changeLevel(v: Int) { level = v; Store.setNumber("level", v.toLong()); PlaybackService.relevel() }
     fun changeReduce(on: Boolean) { reduce = on; Store.setFlag("reduce", on) }
+    fun changeMixSync(on: Boolean) {
+        mixSync = on; mixAsked = true
+        Store.setFlag("mixSync", on); Store.setFlag("mixAsked", true)
+        if (on) MixSync.soon()
+    }
     fun changeShuffleStyle(v: Int) { shuffleStyle = v; Store.setNumber("shuffleStyle", v.toLong()); Now.reshuffle() }
 }

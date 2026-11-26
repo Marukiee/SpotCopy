@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -56,6 +57,7 @@ enum class Section(val title: String, val icon: G, val size: Float) {
     Data("Data-saving and offline", G.SetOffline, 22.5f),
     Quality("Media quality", G.SetQuality, 22.1f),
     About("About and support", G.SetAbout, 22.5f),
+    Developer("Developer options", G.Code, 22.5f),
 }
 
 /** Spotify's top bar on settings pages: #282828 under the status bar, the back arrow and the title in the middle. */
@@ -105,6 +107,7 @@ fun SettingsScreen(onBack: () -> Unit, onAccount: () -> Unit, onSection: (Sectio
                     Section.Data -> "Data Saver mode • Offline mode"
                     Section.Quality -> "Wi-Fi streaming quality • Cellular streaming quality"
                     Section.About -> "Version • Third-party licences"
+                    Section.Developer -> "Onboarding • Mixes • Cache"
                 }
                 Subject(sec.icon, sec.size, sec.title, sub) { if (sec == Section.Account) onAccount() else onSection(sec) }
             }
@@ -160,6 +163,7 @@ fun SettingsSection(section: Section, onBack: () -> Unit, onLogin: () -> Unit, o
                 Section.Data -> DataPage()
                 Section.Quality -> QualityPage()
                 Section.About -> AboutPage()
+                Section.Developer -> DeveloperPage()
             }
         }
     }
@@ -171,8 +175,10 @@ private fun AccountPage(onLogin: () -> Unit) {
     Group("Profile")
     SettingRow("Name", Store.name.ifBlank { "Not set yet" } + "\nUsed in Made for you and on your playlists.", onClick = { Ask.open = Ask.Kind.Name })
     Group("Navidrome")
-    if (!Navidrome.connected) SettingRow("Log in", "Play the music on your own server.", onClick = onLogin)
-    else {
+    if (!Navidrome.connected) {
+        SettingRow("Log in", "Play the music on your own server.", onClick = onLogin)
+        SettingRow("Save mixes to Navidrome", MIX_SYNC, toggle = false, dim = true) { Toast.show("Log in to Navidrome first") }
+    } else {
         val host = Navidrome.server.orEmpty().substringAfter("://").trimEnd('/')
         val state = when {
             Prefs.offline -> "Offline mode is on"
@@ -189,6 +195,7 @@ private fun AccountPage(onLogin: () -> Unit) {
         }
         SettingRow("Read the library again", "$read • ${Navidrome.albums.size} albums, $songs songs, ${Navidrome.playlists.size} playlists", onClick = { if (!Navidrome.loading) scope.launch { Navidrome.refresh() } })
         SettingRow("Show in your library", "Off: server music only plays from playlists and search.", toggle = Navidrome.library) { Navidrome.showInLibrary(!Navidrome.library) }
+        SettingRow("Save mixes to Navidrome", MIX_SYNC, toggle = Prefs.mixSync) { Prefs.changeMixSync(!Prefs.mixSync) }
         SettingRow("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs. ${Navidrome.starred.size} starred.", toggle = Navidrome.likes) { Navidrome.syncLikes(!Navidrome.likes) }
         SettingRow("Log out", "Forgets the server and your login on this phone.", onClick = { Ask.open = Ask.Kind.LogOut })
     }
@@ -348,6 +355,37 @@ private fun AboutPage() {
     ).forEach { (name, licence) -> ValueRow(name, licence) }
 }
 
+private const val MIX_SYNC = "Your Daily Mixes as playlists on your server, the same in every app you use. New every day."
+
+/** Ours, not Spotify's: tools for trying things out. */
+@Composable
+private fun DeveloperPage() {
+    val scope = rememberCoroutineScope()
+    Group("Start")
+    SettingRow("Show the onboarding again", "The welcome pages from the first start. Your settings stay as they are.", onClick = { Onboarding.again() })
+    Group("Mixes")
+    val last = if (MixSync.last == 0L) "Not saved yet." else "Last saved " + android.text.format.DateUtils.getRelativeTimeSpanString(MixSync.last, System.currentTimeMillis(), 60_000L) + "."
+    SettingRow(
+        if (MixSync.busy) "Making mixes" else "Make mixes again now",
+        (if (Prefs.mixSync) "Works out today's Daily Mixes again and saves them to Navidrome. " else "Saving mixes to Navidrome is off (Account). ") + last,
+        dim = !Prefs.mixSync || !Navidrome.connected,
+        onClick = { MixSync.soon(again = true) },
+    )
+    if (MixSync.log.isNotEmpty()) Column(Modifier.padding(start = 16.8.dp, end = 16.8.dp, bottom = 8.dp)) {
+        MixSync.log.take(8).forEach { Txt(it, 12.5f, Modifier.padding(vertical = 2.dp), color = C.sub, lines = 2) }
+    }
+    Group("Navidrome")
+    SettingRow(
+        "Clear the Navidrome cache", "Forgets the saved copy of your library on this phone and reads it again from the server.",
+        dim = !Navidrome.connected,
+        onClick = { if (Navidrome.connected && !Navidrome.loading) scope.launch { Navidrome.forgetCache(); Navidrome.refresh() } else Toast.show("Log in to Navidrome first") },
+    )
+    Group("App")
+    ValueRow("Version", BuildInfo.version)
+    ValueRow("Albums", "${Lib.albums.size} (${Lib.local.size} on this phone)")
+    ValueRow("Navidrome playlists", "${Navidrome.playlists.size}, of which ${Navidrome.playlists.count(MixSync::isMix)} mixes")
+}
+
 @Composable
 private fun ValueRow(title: String, value: String) {
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -435,6 +473,11 @@ private val INDEX = listOf(
     Found("Navidrome server", "Log in or out, and see if it's connected.", Section.Account, "Navidrome", "login log in server subsonic"),
     Found("Read the library again", "Picks up what was added to the server.", Section.Account, "Navidrome", "refresh sync reload"),
     Found("Show in your library", "Server music in Your Library, or only in playlists and search.", Section.Account, "Navidrome", "library albums"),
+    Found("Save mixes to Navidrome", MIX_SYNC, Section.Account, "Navidrome", "daily mix mixes playlists sync"),
+    Found("Developer options", "", null, words = "developer debug onboarding welcome mixes cache"),
+    Found("Show the onboarding again", "The welcome pages from the first start.", Section.Developer, "Start", "welcome setup first start"),
+    Found("Make mixes again now", "Works out today's Daily Mixes again and saves them to Navidrome.", Section.Developer, "Mixes", "daily mix regenerate sync"),
+    Found("Clear the Navidrome cache", "Forgets the saved copy of your library and reads it again.", Section.Developer, "Navidrome", "cache reload"),
     Found("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs.", Section.Account, "Navidrome", "favourites favorites liked heart"),
     Found("Log out", "Forgets the server and your login on this phone.", Section.Account, "Navidrome", "sign out logout"),
     Found("Content and display", "", null),
@@ -553,10 +596,12 @@ fun SettingsSearch(onBack: () -> Unit, open: (Section?) -> Unit) {
 @Composable
 private fun Group(title: String) = Txt(title, 20f, Modifier.padding(start = 16.8.dp, top = 24.dp, bottom = 8.dp), weight = Bold)
 
+/** A row: the name, a grey explanation, and a switch when it has one. [dim] when it can't be used now (a tap says why). */
 @Composable
-private fun SettingRow(title: String, sub: String? = null, toggle: Boolean? = null, onClick: (() -> Unit)? = null) {
+private fun SettingRow(title: String, sub: String? = null, toggle: Boolean? = null, dim: Boolean = false, onClick: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.press(0.98f, onClick) else Modifier).padding(start = 16.8.dp, end = 16.8.dp, top = 10.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.press(0.98f, onClick) else Modifier).graphicsLayer { alpha = if (dim) 0.4f else 1f }
+            .padding(start = 16.8.dp, end = 16.8.dp, top = 10.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

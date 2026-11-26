@@ -74,6 +74,13 @@ object Lib {
     fun albumsBy(artist: String) = byArtist[artist].orEmpty()
     fun cover(artist: String): Any? = albumsBy(artist).firstOrNull()?.cover
 
+    /** A Daily Mix's songs: today's playlist on Navidrome when an app wrote it (the same in every app), else worked out here. */
+    private fun mixToday(m: MixPick): List<Item> =
+        MixSync.ofToday("daily", m.n.toString())?.songs?.mapNotNull(::item)?.map(::here)?.takeIf { it.isNotEmpty() } ?: turns(m.artists)
+
+    /** A Daily Mix's songs as worked out here. */
+    fun mixSongs(m: MixPick): List<Item> = turns(m.artists)
+
     /** Songs from a few artists, taking turns, as a mix mixes them. */
     private fun turns(artists: List<String>): List<Item> {
         val lists = artists.map { a -> albumsBy(a).flatMap(::items) }
@@ -127,7 +134,7 @@ object Lib {
     val shelf: List<ShelfPick> by derivedStateOf {
         val you = Store.name.ifBlank { "You" }
         val lists = Store.playlists.map { ShelfPick(Ref.Playlist(it.id), kind = Kind.Playlist, title = it.name, owner = you, added = it.created / 1000) } +
-            Navidrome.playlists.map { ShelfPick(Ref.Playlist("nd:" + it.id), kind = Kind.Playlist, title = it.name, owner = it.owner, added = it.changed) }
+            Navidrome.playlists.filterNot(MixSync::isMix).map { ShelfPick(Ref.Playlist("nd:" + it.id), kind = Kind.Playlist, title = it.name, owner = it.owner, added = it.changed) }
         val pinned = listOf(ShelfPick(Ref.Liked, pinned = true, kind = Kind.Playlist, title = "Liked Songs", owner = you, added = Long.MAX_VALUE)) + lists
         val rest = (Store.recents + newest.map { Ref.AlbumOf(it.id) } + artists.map { Ref.Artist(it) })
             .distinct().filter { r -> pinned.none { it.ref == r } && exists(r) }
@@ -175,7 +182,7 @@ object Lib {
         is Ref.Mix -> {
             val m = mixes.firstOrNull { it.n == ref.n }
             if (m == null) gone(ref) else
-                Collection(ref, Kind.Playlist, "Daily Mix ${m.n}", "Playlist • Made for $user", me, mixArt(m), mixTint(m.n), turns(m.artists))
+                Collection(ref, Kind.Playlist, "Daily Mix ${m.n}", "Playlist • Made for $user", me, mixArt(m), mixTint(m.n), mixToday(m))
         }
         is Ref.AlbumOf -> {
             val a = album(ref.id)
