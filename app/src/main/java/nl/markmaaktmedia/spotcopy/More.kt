@@ -15,6 +15,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -110,8 +112,14 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
     // While growing out of the card: the card's colour turns into the page's, and what's on it shows from a third of the way.
     val ground = if (reveal < 1f && LyricsOpen.color != Color.Unspecified) androidx.compose.ui.graphics.lerp(LyricsOpen.color, back, reveal) else back
     val shown = ((reveal - 0.35f) / 0.65f).coerceIn(0f, 1f)
-    Box(Modifier.fillMaxSize().background(ground).tap().graphicsLayer { alpha = shown }) {
-        Box(Modifier.padding(top = top).fillMaxWidth().height(67.8.dp)) {
+    // The card's lines travel to their place on the page while it grows (same sizes, so they only move); the page's own
+    // list takes over at the very end, where both lie on top of each other. No moment without text.
+    val flyFrom = LyricsOpen.from
+    val flyWords = (state as? Lyrics.State.Found)?.words?.takeIf { it.synced }
+    val flying = reveal < 1f && flyFrom != null && flyWords != null && !picking
+    val listAlpha = if (flying) ((reveal - 0.82f) / 0.18f).coerceIn(0f, 1f) else shown
+    Box(Modifier.fillMaxSize().background(ground).tap()) {
+        Box(Modifier.padding(top = top).fillMaxWidth().height(67.8.dp).graphicsLayer { alpha = shown }) {
             Box(
                 Modifier.padding(start = 15.2.dp, top = 16.4.dp).size(42.dp).label("Close").press(0.9f) { if (picking) { picking = false; chosen.clear() } else onClose() },
                 contentAlignment = Alignment.Center,
@@ -131,7 +139,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
                 contentAlignment = Alignment.Center,
             ) { Icon(G.MoreVert, 17.9.dp) }
         }
-        Box(Modifier.padding(top = top + 67.8.dp, bottom = 149.dp + lift).fillMaxSize().clipToBounds()) {
+        Box(Modifier.padding(top = top + 67.8.dp, bottom = 149.dp + lift).fillMaxSize().clipToBounds().graphicsLayer { alpha = listAlpha }) {
             when (state) {
                 Lyrics.State.Looking -> LyricBars()
                 Lyrics.State.None -> Column(Modifier.align(Alignment.Center).padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -142,6 +150,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
                 is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back) else LyricList(state.words, dim)
             }
         }
+        if (flying) FlyingLines(flyWords!!, reveal, 1f - listAlpha, shade(ground, 0.86f), flyFrom!!, top)
         if (picking) {
             val ready = chosen.isNotEmpty()
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 32.4.dp + lift)) {
@@ -153,7 +162,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
             }
         } else {
         // The position line 131 dp above the bottom edge, the times under it, the play button and share at the bottom.
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = lift).fillMaxWidth()) {
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = lift).fillMaxWidth().graphicsLayer { alpha = shown }) {
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(24.dp)
                     .pointerInput(Unit) { detectTapGestures { Now.seek((it.x / size.width).coerceIn(0f, 1f)) } },
@@ -184,6 +193,54 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
             onEdit = { sharing = false },
             onClose = { sharing = false; picking = false; chosen.clear() },
         )
+    }
+}
+
+/**
+ * The lyric card's lines on their way to the full page: placed where they are on the card at the start (the line before
+ * the one being sung at the card's first line) and where the page will hold the line being sung (325 dp under its top
+ * bar) at the end, with the width going from the card's to the page's.
+ */
+@Composable
+private fun FlyingLines(words: Words, reveal: Float, alpha: Float, dim: Color, from: androidx.compose.ui.geometry.Rect, top: androidx.compose.ui.unit.Dp) {
+    val density = LocalDensity.current
+    // The same line as the page lights up: none before the first line is sung.
+    val at = words.lines.indexOfLast { it.ms <= Now.millis + 300 }
+    val anchor = at.coerceAtLeast(0)
+    val first = (anchor - 8).coerceAtLeast(0)
+    val last = (anchor + 12).coerceAtMost(words.lines.size)
+    val tops = remember(first, last) { mutableStateMapOf<Int, Float>() }
+    val cardFirst = (anchor - 1).coerceAtLeast(0)
+    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+    with(density) {
+        val startX = from.left + 20.4.dp.toPx()
+        val endX = 16.4.dp.toPx()
+        val startTop = from.top + 58.dp.toPx() - (tops[cardFirst] ?: 0f)
+        // Where the page will have that line: held 325 dp under the top bar, unless the list can't scroll that far
+        // (near the start, or nothing sung yet), then simply where it lies.
+        val listTop = (top + 67.8.dp).toPx()
+        val natural = listTop + 22.9.dp.toPx() + (tops[anchor] ?: 0f)
+        val held = listTop + 324.6.dp.toPx()
+        val land = when { at < 0 -> natural; first == 0 -> minOf(natural, held); else -> held }
+        val endTop = land - (tops[anchor] ?: 0f)
+        val cardW = from.width - 36.4.dp.toPx()
+        val pageW = (screenW - 40.4.dp).toPx()
+        // The lines arrive at 80 % of the way, so they lie still on the page's lines while the page takes over.
+        val t = androidx.compose.animation.core.FastOutSlowInEasing.transform((reveal / 0.8f).coerceIn(0f, 1f))
+        val x = startX + (endX - startX) * t
+        val y = startTop + (endTop - startTop) * t
+        val w = cardW + (pageW - cardW) * t
+        Column(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }.width(w.toDp()).graphicsLayer { this.alpha = alpha }) {
+            for (i in first until last) {
+                val now = i == at
+                androidx.compose.material3.Text(
+                    words.lines[i].text.ifBlank { "\u266A" },
+                    Modifier.fillMaxWidth().padding(bottom = 16.dp).onGloballyPositioned { tops[i] = it.positionInParent().y },
+                    color = if (now) Color.White else dim, fontSize = (if (now) 25f else 20.7f).sp, lineHeight = ((if (now) 25f else 20.7f) * 1.14f).sp,
+                    fontWeight = Bold, fontFamily = Sans, style = androidx.compose.ui.text.TextStyle(textGeometricTransform = narrow),
+                )
+            }
+        }
     }
 }
 
