@@ -156,7 +156,7 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit) {
                 else -> "${Navidrome.albums.size} albums"
             })
             Line("Read the library again", "Picks up what was added to the server.") { scope.launch { Navidrome.refresh() } }
-            Line("Log out", "SpotCopy forgets the server and your login.") { Navidrome.logout() }
+            Line("Log out", "SpotCopy forgets the server and your login.") { Ask.open = Ask.Kind.LogOut }
         } else Line("Connect Navidrome", "Play the music on your own server.", onLogin)
     }
 }

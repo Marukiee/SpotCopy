@@ -165,6 +165,8 @@ object Store {
             o.getJSONArray("group").let { g -> List(g.length()) { g.getString(it) } }, o.optString("model")) } }
     }.getOrDefault(emptyList())
 
+    fun number(key: String, default: Long) = prefs.getLong(key, default)
+    fun setNumber(key: String, value: Long) = prefs.edit().putLong(key, value).apply()
     fun flag(key: String, default: Boolean) = prefs.getBoolean(key, default)
     fun setFlag(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 }

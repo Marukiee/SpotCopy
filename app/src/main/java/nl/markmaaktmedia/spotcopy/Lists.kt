@@ -61,7 +61,7 @@ object Lists {
 
     /** Like or unlike: a star on the server when the song is there and you are connected, else a like on the phone. */
     fun like(item: Item, on: Boolean) {
-        val there = if (Navidrome.connected) Lib.onServer(item) else null
+        val there = if (Navidrome.connected && Navidrome.likes) Lib.onServer(item) else null
         if (there != null) {
             scope.launch { report(Navidrome.star(there.key, on), if (on) "Added to Liked Songs" else "Removed from Liked Songs") }
             Store.setLiked(Lib.here(item).key, false, starredElsewhere = false)

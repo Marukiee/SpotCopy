@@ -10,6 +10,7 @@ class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
+        Navidrome.init(this)
         Tints.init(this, images)
         Lyrics.init(this)
         Sonos.init(this)

@@ -41,6 +41,42 @@ object Navidrome {
 
     val connected get() = server != null
 
+    /** Settings, as PixelPlayer has them: server music mixed into the library, likes as stars, and streaming quality. */
+    var library by mutableStateOf(true)
+        private set
+    var likes by mutableStateOf(true)
+        private set
+    /** Highest bitrate to stream in kbps, transcoded to mp3 by the server; 0 plays the files as they are. */
+    var quality by mutableStateOf(0)
+        private set
+    /** When the library was last read from the server (milliseconds), 0 when never. */
+    var lastRead by mutableStateOf(0L)
+        private set
+    private val main = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+
+    fun init(context: android.content.Context) {
+        library = Store.flag("nd.library", true)
+        likes = Store.flag("nd.likes", true)
+        quality = Store.number("nd.quality", 0).toInt()
+        lastRead = Store.number("nd.read", 0)
+        // When the server couldn't be reached, try again as soon as there is a network.
+        context.getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                main.launch { if (connected && problem != null && !loading) refresh() }
+            }
+        })
+    }
+
+    fun showInLibrary(on: Boolean) { library = on; Store.setFlag("nd.library", on) }
+    fun syncLikes(on: Boolean) { likes = on; Store.setFlag("nd.likes", on) }
+
+    /** A new streaming quality: the songs get new addresses at once, no need to read the library again. */
+    fun streamAt(kbps: Int) {
+        quality = kbps
+        Store.setNumber("nd.quality", kbps.toLong())
+        if (server != null) albums = albums.map { a -> a.copy(tracks = a.tracks.map { t -> t.copy(uri = stream(t.key.removePrefix("nd:"))) }) }
+    }
+
     fun restore(scope: CoroutineScope) {
         if (connected) return
         val (url, u, ts) = Store.navidrome() ?: return
@@ -139,7 +175,11 @@ object Navidrome {
                 }
             }
         }
-        result.onSuccess { albums = it; starred = starredFound; playlists = playlistsFound; Now.sync(); Now.restore() }.onFailure { problem = "Can't reach your Navidrome server right now." }
+        result.onSuccess {
+            albums = it; starred = starredFound; playlists = playlistsFound
+            lastRead = System.currentTimeMillis(); Store.setNumber("nd.read", lastRead)
+            Now.sync(); Now.restore()
+        }.onFailure { problem = "Can't reach your Navidrome server right now." }
         loading = false
     }
 
@@ -193,7 +233,8 @@ object Navidrome {
         return problem
     }
 
-    fun stream(id: String) = url(server!!, user, token, salt, "stream", "id" to id).toString()
+    fun stream(id: String) = (if (quality > 0) url(server!!, user, token, salt, "stream", "id" to id, "maxBitRate" to "$quality", "format" to "mp3")
+        else url(server!!, user, token, salt, "stream", "id" to id)).toString()
     fun cover(id: String) = url(server!!, user, token, salt, "getCoverArt", "id" to id, "size" to "600").toString()
 
     /** Lyrics the server keeps for a song: synced (OpenSubsonic) when it has them, else plain. */

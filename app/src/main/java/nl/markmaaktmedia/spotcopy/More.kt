@@ -166,7 +166,7 @@ fun LyricsCard(item: Item, color: Color, onOpen: () -> Unit) {
 
 /** Settings, in Spotify's plain list style. */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, starts: Starts) {
+fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onAccount: () -> Unit, starts: Starts) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val scope = rememberCoroutineScope()
     var lrclib by remember { mutableStateOf(Store.flag("lrclib", true)) }
@@ -179,6 +179,28 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, starts: Starts) {
             Group("Music on this phone")
             if (starts.needsAccess) SettingRow("Allow access to music", "SpotCopy can't see the music on this phone yet.", onClick = starts.allow)
             else SettingRow("Library", "${Lib.local.size} albums, ${Lib.local.sumOf { it.tracks.size }} songs" + if (Lib.scanning) " • reading" else "")
+            Group("Navidrome")
+            if (!Navidrome.connected) SettingRow("Server", "Not connected. Tap to log in.", onClick = onLogin)
+            else {
+                val host = Navidrome.server.orEmpty().substringAfter("://").trimEnd('/')
+                val state = when {
+                    Navidrome.loading -> "Reading your library"
+                    Navidrome.problem != null -> "Can't reach the server right now. Tries again when the network is back."
+                    else -> "Connected"
+                }
+                SettingRow("Server", "${Navidrome.user} • $host\n$state", onClick = onAccount)
+                val songs = Navidrome.albums.sumOf { it.tracks.size }
+                val read = when {
+                    Navidrome.lastRead == 0L -> "Not read yet"
+                    System.currentTimeMillis() - Navidrome.lastRead < 60_000L -> "Read just now"
+                    else -> "Read " + android.text.format.DateUtils.getRelativeTimeSpanString(Navidrome.lastRead, System.currentTimeMillis(), 60_000L)
+                }
+                SettingRow("Read the library again", "$read • ${Navidrome.albums.size} albums, $songs songs, ${Navidrome.playlists.size} playlists", onClick = { if (!Navidrome.loading) scope.launch { Navidrome.refresh() } })
+                SettingRow("Show in your library", "Off: server music only plays from playlists and search.", toggle = Navidrome.library) { Navidrome.showInLibrary(!Navidrome.library) }
+                SettingRow("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs. ${Navidrome.starred.size} starred.", toggle = Navidrome.likes) { Navidrome.syncLikes(!Navidrome.likes) }
+                SettingRow("Streaming quality", QUALITIES.first { it.first == Navidrome.quality }.second, onClick = { Ask.open = Ask.Kind.Quality })
+                SettingRow("Log out", "Forgets the server and your login on this phone.", onClick = { Ask.open = Ask.Kind.LogOut })
+            }
             Group("Sonos")
             SettingRow("Speakers", if (Sonos.speakers.isEmpty()) "None found yet. They show up in Connect to a device." else Sonos.speakers.joinToString(", ") { it.name })
             SettingRow("Add a speaker by address", "For a network where speakers can't be found by themselves.", onClick = { Ask.open = Ask.Kind.SonosHost })
@@ -295,6 +317,8 @@ object Ask {
         data object Sort : Kind
         data class Room(val uuid: String) : Kind
         data class SavedIn(val key: String) : Kind
+        data object Quality : Kind
+        data object LogOut : Kind
     }
     var open by mutableStateOf<Kind?>(null)
 }
@@ -326,6 +350,27 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+            }
+            Ask.Kind.Quality -> {
+                Txt("Streaming quality", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
+                QUALITIES.forEach { (kbps, label) ->
+                    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Navidrome.streamAt(kbps); done() }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Txt(label, 16f, Modifier.weight(1f), color = if (Navidrome.quality == kbps) C.green else C.text)
+                        if (Navidrome.quality == kbps) Icon(G.Tick, 14.dp, C.green)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Ask.Kind.LogOut -> {
+                Txt("Log out of Navidrome?", 20f, Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp), weight = Bold, lines = 2)
+                Txt("Your playlists and stars stay on the server.", 14f, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = C.sub, lines = 2)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
+                    OutlinePill("Cancel", onClick = done)
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.height(32.dp).clip(CircleShape).background(C.green).press(0.95f) { Navidrome.logout(); done() }.padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
+                        Txt("Log out", 13f, color = Color.Black, weight = Bold)
+                    }
+                }
             }
             Ask.Kind.SonosHost -> NameField("Speaker address", "192.168.1.20", "Add") { Store.addSonosHost(it); Sonos.discover(); done(); Toast.show("Looking for the speaker") }
             is Ask.Kind.Delete -> {
@@ -403,6 +448,9 @@ object BuildInfo {
 }
 
 val SORTS = listOf("Recents", "Recently added", "Alphabetical", "Creator")
+
+/** Navidrome streaming quality: the highest bitrate in kbps (transcoded to mp3), 0 for the files as they are. */
+val QUALITIES = listOf(0 to "Original files", 320 to "Very high (320 kbps)", 192 to "High (192 kbps)", 128 to "Normal (128 kbps)")
 
 /** Spotify's "Saved in": Liked Songs and your playlists, each with a tick or a plus; New playlist at the top right. */
 @Composable

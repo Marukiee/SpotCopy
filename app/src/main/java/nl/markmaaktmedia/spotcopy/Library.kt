@@ -24,7 +24,7 @@ object Lib {
     private val localByName: Map<String, Item> by derivedStateOf { local.flatMap(::items).associateBy { norm(it.track.title) + "|" + norm(it.track.artist) } }
 
     /** Everything, once: the phone's albums, and the server's albums that are not also on the phone. */
-    val albums: List<Album> by derivedStateOf { local + Navidrome.albums.filter { norm(it.title) + "|" + norm(it.artist) !in localAlbumKeys } }
+    val albums: List<Album> by derivedStateOf { local + if (!Navidrome.library) emptyList() else Navidrome.albums.filter { norm(it.title) + "|" + norm(it.artist) !in localAlbumKeys } }
     private val byKey: Map<String, Item> by derivedStateOf { (local + Navidrome.albums).flatMap(::items).associateBy { it.key } }
 
     /** The phone's copy of a song when there is one (a server song you also have here), else the song itself. */
@@ -38,11 +38,11 @@ object Lib {
     /** Liked Songs: what you liked here, newest first, then your stars on Navidrome; the phone's copy where there is one. */
     val liked: List<Item> by derivedStateOf {
         val mine = Store.likes.mapNotNull(::item)
-        val stars = Navidrome.starred.entries.sortedByDescending { it.value }.mapNotNull { item(it.key) }.map(::here)
+        val stars = if (!Navidrome.likes) emptyList() else Navidrome.starred.entries.sortedByDescending { it.value }.mapNotNull { item(it.key) }.map(::here)
         (mine + stars).distinctBy { it.key }.filter { it.key !in Store.unliked }
     }
     private val likedKeys: Set<String> by derivedStateOf { liked.map { it.key }.toSet() }
-    fun isLiked(i: Item) = here(i).key in likedKeys || (onServer(i)?.key?.let { it in Navidrome.starred } ?: false)
+    fun isLiked(i: Item) = here(i).key in likedKeys || (Navidrome.likes && onServer(i)?.key?.let { it in Navidrome.starred } ?: false)
     private val byId: Map<String, Album> by derivedStateOf { albums.associateBy { it.id } }
 
     val user get() = Store.name.ifBlank { "you" }
@@ -151,7 +151,7 @@ object Lib {
     /** Start browsing: this phone, the server, what came in last, and your likes. */
     val startTiles: List<TilePick> by derivedStateOf { listOfNotNull(
         TilePick("On this phone", 0xFF1E7346, emptyList(), local).takeIf { local.isNotEmpty() },
-        TilePick("Navidrome", 0xFF2D46B9, emptyList(), Navidrome.albums).takeIf { Navidrome.albums.isNotEmpty() },
+        TilePick("Navidrome", 0xFF2D46B9, emptyList(), Navidrome.albums).takeIf { Navidrome.library && Navidrome.albums.isNotEmpty() },
         TilePick("Recently added", 0xFF477D95, emptyList(), newest.take(12)).takeIf { albums.isNotEmpty() },
         TilePick("Liked Songs", 0xFF5038A0, emptyList()),
     ) }

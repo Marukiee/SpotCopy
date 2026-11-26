@@ -297,7 +297,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                 when (val d = s.dest) {
                     is Dest.Page -> CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
                     Dest.Find -> FindScreen(query, { query = it }, onBack = ::back, open = open)
-                    Dest.Settings -> SettingsScreen(onBack = ::back, onLogin = { push(Dest.Login) }, starts = starts)
+                    Dest.Settings -> SettingsScreen(onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = { push(Dest.Account) }, starts = starts)
                     Dest.Login -> LoginScreen(onBack = ::back)
                     Dest.Recents -> RecentsScreen(onBack = ::back, open = open)
                     Dest.Stats -> StatsScreen(onBack = ::back, open = open)
