@@ -15,7 +15,8 @@ The albums marked as on Navidrome land in `build/sample-music/server`. `tools/fa
 pretend Navidrome server on your computer, so the login and streaming can be tried without a real server:
 
 ```bash
-python3 tools/fake_navidrome.py   # http://127.0.0.1:4533, user "sample", password "sample"
+python3 tools/fake_navidrome.py        # http://127.0.0.1:4533, user "sample", password "sample"
+python3 tools/fake_navidrome.py 4590   # or on another port when 4533 is taken
 ```
 
 On an emulator the server is at `10.0.2.2:4533`.

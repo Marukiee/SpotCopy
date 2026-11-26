@@ -59,6 +59,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val audio = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     private var access by mutableStateOf(false)
+    /** A screen asked for while the app was already open (tests and screenshots). */
+    private var request by mutableStateOf<String?>(null)
     private var scan: Job? = null
 
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -86,7 +88,12 @@ class MainActivity : ComponentActivity() {
         // A screen to open straight away, for tests and screenshots: home, search, find, library, settings, login,
         // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create.
         val start = intent.getStringExtra("screen") ?: "home"
-        setContent { App(start, Starts(!access, ::allow) { }) }
+        setContent { App(start, Starts(!access, ::allow) { }, request) { request = null } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        request = intent.getStringExtra("screen")
     }
 
     override fun onStart() {
@@ -161,7 +168,7 @@ private fun startDest(start: String): Dest? {
 private data class Screen(val tab: Int, val depth: Int, val dest: Dest?)
 
 @Composable
-fun App(start: String, starts: Starts) {
+fun App(start: String, starts: Starts, request: String? = null, handled: () -> Unit = {}) {
     var tab by remember { mutableIntStateOf(when (start) { "search", "find" -> 1; "library" -> 2; else -> 0 }) }
     // Every tab keeps its own pages, as on Spotify: switch tabs and come back to where you were.
     val stacks = remember { mutableStateListOf<List<Dest>>(emptyList(), emptyList(), emptyList()).also { s -> startDest(start)?.let { s[tab] = listOf(it) } } }
@@ -205,6 +212,18 @@ fun App(start: String, starts: Starts) {
     }
 
     val push: (Dest) -> Unit = { stacks[tab] = stacks[tab] + it }
+    LaunchedEffect(request) {
+        val r = request ?: return@LaunchedEffect
+        when (r) {
+            "player" -> player = true
+            "queue" -> { player = true; queue = true }
+            "lyrics" -> { player = true; lyrics = true }
+            "devices" -> devices = true
+            "home", "search", "library" -> { tab = listOf("home", "search", "library").indexOf(r); stacks[tab] = emptyList() }
+            else -> startDest(r)?.let { player = false; push(it) }
+        }
+        handled()
+    }
     val open: (Ref) -> Unit = { ref -> player = false; queue = false; lyrics = false; Store.opened(ref); push(Dest.Page(ref)) }
     val withLogin = starts.copy(connect = { push(Dest.Login) })
     val profile = { push(Dest.Settings) }
