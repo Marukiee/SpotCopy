@@ -179,7 +179,7 @@ private fun LyricList(words: Words, dim: Color) {
             androidx.compose.material3.Text(
                 line.text.ifBlank { "\u266A" },
                 Modifier.fillMaxWidth().padding(bottom = 16.dp).then(if (words.synced) Modifier.press(0.98f) { Now.seekMs(line.ms) } else Modifier),
-                color = color, fontSize = size.sp, lineHeight = (size * 1.14f).sp, fontWeight = Bold, fontFamily = Sans,
+                color = color, fontSize = size.sp, lineHeight = (size * 1.14f).sp, fontWeight = Bold, fontFamily = Sans, style = androidx.compose.ui.text.TextStyle(textGeometricTransform = narrow),
             )
         }
         if (!words.synced) item { Txt("These lyrics aren't synced to the song.", 13f, Modifier.padding(top = 24.dp), color = dim, lines = 2) }
@@ -229,7 +229,7 @@ fun LyricsCard(item: Item, color: Color, onOpen: () -> Unit) {
             androidx.compose.material3.Text(
                 line.text.ifBlank { "\u266A" }, Modifier.padding(start = 4.4.dp, bottom = 16.dp),
                 color = if (now || !words.synced) Color.White else dim, fontSize = (if (now) 25f else 20.7f).sp,
-                lineHeight = ((if (now) 25f else 20.7f) * 1.14f).sp, fontWeight = Bold, fontFamily = Sans, maxLines = 2,
+                lineHeight = ((if (now) 25f else 20.7f) * 1.14f).sp, fontWeight = Bold, fontFamily = Sans, style = androidx.compose.ui.text.TextStyle(textGeometricTransform = narrow), maxLines = 2,
             )
         }
     }

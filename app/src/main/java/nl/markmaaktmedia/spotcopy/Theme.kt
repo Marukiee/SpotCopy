@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 
@@ -41,8 +42,15 @@ private val Figtree = FontFamily(figtree(FontWeight.Normal), figtree(FontWeight.
 /** The typeface: one you imported in Settings (Spotify Mix), else Figtree. Read in composition, so a switch shows at once. */
 val Sans: FontFamily get() = OwnFont.family ?: Figtree
 
+/**
+ * Spotify's own letter is Spotify Mix drawn 0.967 as wide (measured by the Mac session over 70 letters per weight on
+ * open.spotify.com, and it fits "This phone" on the Oppo); with an imported Mix the text is narrowed the same way.
+ */
+val narrow: TextGeometricTransform? get() = if (OwnFont.family != null) TextGeometricTransform(scaleX = 0.967f) else null
+
 private val tight get() = TextStyle(
     fontFamily = Sans,
+    textGeometricTransform = narrow,
     platformStyle = PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
@@ -68,9 +76,9 @@ fun Txt(
         fontWeight = if (size >= 36f && weight >= FontWeight.Bold) FontWeight.ExtraBold else weight,
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
-        // Titles (big and bold): weight 800, as Spotify's measured. Figtree also sits 0.019 em tighter to look like Spotify
-        // Mix; an imported Mix has its own spacing, so then nothing is changed.
-        letterSpacing = (spacing ?: if (OwnFont.family == null && size >= 20f && weight >= FontWeight.Bold) -0.019f * size else 0f).sp,
+        // Titles (bold from 20 sp) are Spotify's title letter: every letter 0.019 em closer at 700 and 0.015 em at 800
+        // (measured on open.spotify.com). Figtree was set 0.019 em closer at every title size to look like it.
+        letterSpacing = (spacing ?: if (size >= 20f && weight >= FontWeight.Bold) (if (OwnFont.family != null && size >= 36f) -0.015f else -0.019f) * size else 0f).sp,
         textAlign = align,
         lineHeight = (size * 1.25f).sp,
         style = tight,
