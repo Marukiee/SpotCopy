@@ -194,7 +194,7 @@ private fun LyricPick(words: Words, chosen: androidx.compose.runtime.snapshots.S
                     .then(if (line.text.isBlank()) Modifier else Modifier.press(0.98f) {
                         if (on) chosen.remove(i) else if (chosen.size >= 5) Toast.show("You can share up to 5 lines") else chosen.add(i)
                     })
-                    .padding(horizontal = 17.dp, vertical = 5.dp),
+                    .padding(horizontal = 15.5.dp, vertical = 5.dp),
                 color = if (on) back else Color.White, fontSize = 20.7f.sp, lineHeight = (20.7f * 1.14f).sp, fontWeight = Bold, fontFamily = Sans,
                 style = androidx.compose.ui.text.TextStyle(textGeometricTransform = narrow),
             )

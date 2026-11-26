@@ -75,17 +75,19 @@ fun LyricShareSheet(item: Item, lines: List<String>, color: Color, onEdit: () ->
             Box(Modifier.padding(top = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(Color(0xFF636363)))
             Spacer(Modifier.height(20.dp))
             // The card as it will look.
-            Column(Modifier.padding(horizontal = 34.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(color).padding(20.dp)) {
+            // Measured on Spotify's: 347 dp wide, 25 dp inside, a 48.6 dp cover with title and "Song · artist" at 19 sp,
+            // the lines at 31.5 sp bold.
+            Column(Modifier.padding(horizontal = 32.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(color).padding(24.8.dp)) {
                 if (lyricsCard) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Cover(item.album.cover, 40.dp, 4.dp)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Txt(item.track.title, 15f, weight = Bold)
-                            Txt("Song · " + item.track.artistLine(), 13f, color = Color.White.copy(alpha = 0.85f))
+                        Cover(item.album.cover, 48.6.dp, 4.dp)
+                        Column(Modifier.padding(start = 20.dp)) {
+                            Txt(item.track.title, 19f, weight = Bold)
+                            Txt("Song · " + item.track.artistLine(), 19f)
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                        Txt(lines.joinToString("\n"), if (lines.sumOf { it.length } > 90) 22f else 28f, weight = Bold, lines = 8)
+                        Txt(lines.joinToString("\n"), if (lines.sumOf { it.length } > 90) 25f else 31.5f, weight = Bold, lines = 8)
                     }
                 } else {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Cover(item.album.cover, 170.dp, 6.dp) }
@@ -97,11 +99,11 @@ fun LyricShareSheet(item: Item, lines: List<String>, color: Color, onEdit: () ->
             }
             Spacer(Modifier.height(14.dp))
             // Song or Lyrics, as Spotify's switch.
-            Row(Modifier.height(30.dp).clip(CircleShape).background(Color(0xFF2A2A2A)).padding(3.dp)) {
+            Row(Modifier.height(34.dp).clip(CircleShape).background(Color(0xFF2A2A2A)).padding(2.dp)) {
                 listOf("Song" to false, "Lyrics" to true).forEach { (label, lyr) ->
                     val on = lyricsCard == lyr
                     Box(
-                        Modifier.width(150.dp).fillMaxSize().clip(CircleShape).background(if (on) Color.White else Color.Transparent).press(0.97f) { lyricsCard = lyr },
+                        Modifier.width(157.dp).fillMaxSize().clip(CircleShape).background(if (on) Color.White else Color.Transparent).press(0.97f) { lyricsCard = lyr },
                         contentAlignment = Alignment.Center,
                     ) { Txt(label, 13f, color = if (on) Color.Black else Color.White, weight = if (on) Bold else androidx.compose.ui.text.font.FontWeight.Normal) }
                 }
@@ -185,7 +187,7 @@ private suspend fun card(context: Context, item: Item, lines: List<String>, colo
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bitmap)
     c.drawColor(color.toArgb())
-    val pad = 72f
+    val pad = 77f
     val bold = OwnFont.typeface(context, 700)
     val regular = OwnFont.typeface(context, 400)
     val cover = runCatching {
@@ -195,12 +197,12 @@ private suspend fun card(context: Context, item: Item, lines: List<String>, colo
     fun text(s: String, px: Float, face: android.graphics.Typeface, alpha: Int = 255) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = px; typeface = face; this.color = android.graphics.Color.WHITE; this.alpha = alpha }
     fun layout(s: String, p: TextPaint, w: Int) = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.05f).build()
     if (lyricsCard) {
-        val coverPx = 120f
+        val coverPx = 152f
         cover?.let { c.drawBitmap(it, null, RectF(pad, pad, pad + coverPx, pad + coverPx), Paint(Paint.FILTER_BITMAP_FLAG)) }
-        c.drawText(item.track.title, pad + coverPx + 32f, pad + 50f, text(item.track.title, 44f, bold))
-        c.drawText("Song · " + item.track.artistLine(), pad + coverPx + 32f, pad + 104f, text("", 38f, regular, 220))
+        c.drawText(item.track.title, pad + coverPx + 62f, pad + 66f, text(item.track.title, 59f, bold))
+        c.drawText("Song · " + item.track.artistLine(), pad + coverPx + 62f, pad + 136f, text("", 59f, regular))
         val body = lines.joinToString("\n")
-        val big = layout(body, text(body, if (body.length > 90) 64f else 84f, bold), (size - 2 * pad).toInt())
+        val big = layout(body, text(body, if (body.length > 90) 78f else 98f, bold), (size - 2 * pad).toInt())
         c.save(); c.translate(pad, (size - big.height) / 2f + 20f); big.draw(c); c.restore()
     } else {
         val coverPx = 560f
@@ -208,7 +210,7 @@ private suspend fun card(context: Context, item: Item, lines: List<String>, colo
         c.drawText(item.track.title, pad, pad + 40f + coverPx + 110f, text(item.track.title, 60f, bold))
         c.drawText(item.track.artistLine(), pad, pad + 40f + coverPx + 170f, text("", 42f, regular, 220))
     }
-    c.drawText("SpotCopy", pad, size - pad, text("SpotCopy", 38f, bold))
+    c.drawText("SpotCopy", pad, size - pad, text("SpotCopy", 46f, bold))
     val dir = File(context.cacheDir, "share").apply { mkdirs() }
     val file = File(dir, "lyrics.png")
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
