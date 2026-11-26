@@ -271,7 +271,7 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                     }
                 }
                 Crossfade(editing, Modifier.align(Alignment.TopEnd), animationSpec = tween(200), label = "edit") { e ->
-                    if (!e) Row(Modifier.padding(top = 24.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!e) Row(Modifier.padding(top = 24.dp, end = 14.9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // With songs you added yourself, Spotify's Clear takes them all out again.
                         if (Now.upNext.any { it in Now.queued }) Box(
                             Modifier.height(34.dp).clip(CircleShape).background(Raised).label("Clear queue").press(0.94f) {
