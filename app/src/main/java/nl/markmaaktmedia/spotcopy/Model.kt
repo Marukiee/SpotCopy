@@ -13,6 +13,8 @@ data class Track(
     val uri: String,
     /** How often the server counted it as played (Navidrome); plays here are counted apart, in [Store.songPlays]. */
     val plays: Int = 0,
+    /** Where the file sits on this phone, as "Music/Artist/Album/01 Song.mp3"; empty for a server song. */
+    val path: String = "",
 )
 
 data class Album(

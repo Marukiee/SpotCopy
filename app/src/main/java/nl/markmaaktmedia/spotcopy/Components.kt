@@ -220,7 +220,7 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
                 } else {
                     Txt("${item.track.title} • ${item.track.artistLine()}", 13.5f, weight = Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(G.Speaker, 12.dp, C.green)
+                        Icon(if (Remote.active != null) G.DevicePhone else G.Speaker, 12.dp, C.green)
                         Spacer(Modifier.width(5.dp))
                         Txt(Now.device, 12.5f, color = C.green, weight = Semi)
                     }

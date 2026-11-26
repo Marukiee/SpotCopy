@@ -15,7 +15,7 @@ object LocalSource {
         val columns = buildList {
             addAll(listOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.ALBUM_ARTIST, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.TRACK,
-                MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.DATE_ADDED))
+                MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.DISPLAY_NAME))
             if (Build.VERSION.SDK_INT >= 30) add(MediaStore.Audio.Media.GENRE)
         }.toTypedArray()
         data class Row(val albumId: Long, val album: String, val albumArtist: String, val year: String, val genre: String, val added: Long, val track: Track)
@@ -33,7 +33,10 @@ object LocalSource {
                     year = c.getInt(8).takeIf { it > 0 }?.toString() ?: "",
                     genre = if (genre >= 0) c.getString(genre) ?: "" else "",
                     added = c.getLong(9),
-                    track = Track("local:$id", c.getString(1) ?: "Unknown", (c.getLong(6) / 1000).toInt(), artist, number, ContentUris.withAppendedId(media, id).toString()),
+                    track = Track(
+                        "local:$id", c.getString(1) ?: "Unknown", (c.getLong(6) / 1000).toInt(), artist, number, ContentUris.withAppendedId(media, id).toString(),
+                        path = (c.getString(10) ?: "") + (c.getString(11) ?: ""),
+                    ),
                 )
             }
         }

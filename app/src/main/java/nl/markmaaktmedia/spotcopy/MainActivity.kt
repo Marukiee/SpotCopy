@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // While a speaker plays, the queue must keep moving with the screen off, so the link to the player stays.
-        if (Sonos.active == null && !Sleep.on) Now.disconnect()
+        if (Sonos.active == null && Remote.active == null && !Sleep.on) Now.disconnect()
         super.onStop()
     }
 

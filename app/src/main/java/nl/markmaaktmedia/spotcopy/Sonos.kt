@@ -148,6 +148,8 @@ object Sonos {
 
     /** Play here: the song that plays now continues on the speaker, from where it was. */
     fun choose(s: Speaker?) {
+        // One place plays at a time: a phone playing as remote player lets go first, and the speaker starts where it was.
+        if (s != null && Remote.active != null) Remote.release(playHere = false)
         active = s?.let(::coordinatorOf)
         sentKey = null
         poll?.cancel()

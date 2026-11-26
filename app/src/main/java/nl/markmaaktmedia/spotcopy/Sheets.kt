@@ -53,7 +53,13 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit) {
     val audio = remember { context.getSystemService(android.media.AudioManager::class.java) }
     val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
     var phoneVolume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / max.toFloat()) }
-    androidx.compose.runtime.LaunchedEffect(open) { if (open) { Sonos.readVolumes(); Sonos.discover() } }
+    // Phones with PixelPlayer as remote player are found over Bluetooth, which Android lets an app use once allowed.
+    val allowBluetooth = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { if (it) Remote.lookAgain() }
+    androidx.compose.runtime.LaunchedEffect(open) {
+        if (open) { Sonos.readVolumes(); Sonos.discover() }
+        Remote.look(open)
+        if (open && Remote.needsPermission(context)) allowBluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+    }
     PullSheet(open, onClose, top = 0.30f, bottom = { ConnectTiles(context) }) { pull ->
         val active = Sonos.active
         val members = Sonos.members
@@ -83,6 +89,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit) {
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Now.item?.let { Txt("${it.track.title} \u2013 ${it.track.artistLine()}", 14f, color = C.green) }
+                                if (Remote.reconnecting) Txt("Reconnecting", 13f, Modifier.padding(top = 4.dp), color = C.sub)
                             }
                             Box(Modifier.padding(start = 12.dp, end = 26.dp, bottom = 6.dp)) {
                                 Icon(if (active == null) G.DevicePhone else if (grouped) G.DeviceGroup else G.DeviceSpeaker, 40.4.dp, C.green, back = Card)
@@ -92,11 +99,19 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit) {
                         if (active != null) VolumeBar(if (grouped) Sonos.groupVolume / 100f else Sonos.volume / 100f, Modifier.padding(top = 14.dp, end = 16.dp)) { v ->
                             if (grouped) Sonos.setGroupVolume((v * 100).toInt()) else Sonos.changeVolume((v * 100).toInt())
                         }
+                        // A phone playing as remote player: its media volume.
+                        if (Remote.active != null) VolumeBar(Remote.volume / 100f, Modifier.padding(top = 14.dp, end = 16.dp)) { Remote.changeVolume((it * 100).toInt()) }
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
-                if (active != null) item(key = "phone") {
+                if (!Now.onPhone) item(key = "phone") {
                     DeviceRow(G.DevicePhone, PHONE, on = false) { Now.backToPhone(); onClose() }
+                }
+                // Phones with PixelPlayer as remote player: tap one to play the queue there.
+                Remote.devices.forEach { phone ->
+                    item(key = phone.key) {
+                        DeviceRow(G.DevicePhone, phone.name, on = Remote.active?.key == phone.key) { Remote.choose(phone) }
+                    }
                 }
                 val rooms = Sonos.speakers.sortedWith(compareByDescending<Speaker> { it.uuid in favs }.thenBy { it.name })
                 rooms.forEach { room ->

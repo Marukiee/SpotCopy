@@ -15,6 +15,8 @@
 - [ ] Navidrome: copies on the phone (download), stars and play counts back to the server (only after a test on a pretend server)
 - [x] Sonos: find speakers, play, group, volume (tried on pretend speakers only)
 - [ ] Sonos: try on the real speakers (with Mark), group volume
+- [x] PixelPlayer's remote player: another phone plays the queue over Bluetooth (tried on a pretend phone only)
+- [ ] Remote player: try with the Xperia (with Mark); keep the link with the screen off (foreground service); pick the session up again after the app was closed
 - [x] Settings, account, recents, listening stats
 
 ## Later

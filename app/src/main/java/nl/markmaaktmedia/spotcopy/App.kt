@@ -14,6 +14,7 @@ class App : Application(), ImageLoaderFactory {
         Tints.init(this, images)
         Lyrics.init(this)
         Sonos.init(this)
+        Remote.init(this)
         BuildInfo.version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     }
 

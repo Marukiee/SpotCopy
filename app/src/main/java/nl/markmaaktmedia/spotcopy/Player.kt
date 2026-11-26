@@ -178,7 +178,7 @@ fun PlayerScreen(
                         Spacer(Modifier.width(13.dp))
                         if (Now.onPhone) Icon(G.Connect, 17.1.dp, C.text)
                         else {
-                            Icon(G.Speaker, 16.dp, C.green)
+                            Icon(if (Remote.active != null) G.DevicePhone else G.Speaker, 16.dp, C.green)
                             Spacer(Modifier.width(8.dp))
                             Txt(Now.device.uppercase(), 11.5f, color = C.green, weight = Bold, spacing = 1f)
                         }

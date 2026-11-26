@@ -29,3 +29,17 @@ adb forward tcp:48765 tcp:48765       # so the pretend speaker can fetch songs f
 ```
 
 Add one in Settings, Sonos, Add a speaker by address: `10.0.2.2:1400`. Real speakers are found by themselves on the Wi-Fi.
+
+For PixelPlayer's remote player (another phone that plays the queue, reached over Bluetooth) there is a pretend
+phone that speaks the same language over TCP. It finds each song in `build/sample-music/phone` the way PixelPlayer
+does: by the end of the path, then by title and artist.
+
+```bash
+python3 tools/fake_remote_player.py   # port 5590, commands on port 5591
+echo "10.0.2.2:5590 Xperia" > remote_hosts.txt
+adb push remote_hosts.txt /sdcard/Android/data/nl.markmaaktmedia.spotcopy/files/
+```
+
+Open Connect: the pretend phone shows up as a row. While it plays, `echo away | nc 127.0.0.1 5591` takes it out of
+reach (it plays on) and `echo back | nc 127.0.0.1 5591` brings it back; `bye`, `foreign`, `next` and `pause` act as
+if done on the phone itself. `--hide <text>` leaves songs out, `--tags-only` finds songs by their tags only.
