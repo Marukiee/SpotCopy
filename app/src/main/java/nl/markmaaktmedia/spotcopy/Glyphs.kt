@@ -28,7 +28,7 @@ enum class G(val aspect: Float = 1f) {
     Home, HomeOn, Search, SearchOn, Library, LibraryOn, Create,
     Shuffle(160f / 146f), Loop(160f / 148f), Prev, Next, Queue, Connect(160f / 150f),
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
-    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f),
+    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded,
 }
 
 /**
@@ -222,6 +222,14 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawCircle(c, w * 0.12f, center, style = Stroke(lw))
         }
         G.SearchField, G.Expand -> {}
+        G.Downloaded -> {
+            // Spotify's downloaded state: a filled circle with the arrow cut out in the background colour,
+            // the arrow at the traced download icon's proportions (line 0.085 of the width).
+            drawCircle(c, w * 0.5f, center)
+            val lw = w * 0.085f
+            drawLine(back, n(0.5f, 0.26f), n(0.5f, 0.7f), lw, StrokeCap.Round)
+            stroke(Path().apply { moveTo(0.32f * w, 0.53f * h); lineTo(0.5f * w, 0.71f * h); lineTo(0.68f * w, 0.53f * h) }, back, lw)
+        }
         G.Tick -> stroke(Path().apply { moveTo(0.06f * w, 0.52f * h); lineTo(0.36f * w, 0.86f * h); lineTo(0.94f * w, 0.12f * h) }, c, h * 0.13f)
         G.AddQueue -> {
             // As PixelPlayer Mac's addQueue (desktop Spotify): a plus, the hook of the queue, and two lines.

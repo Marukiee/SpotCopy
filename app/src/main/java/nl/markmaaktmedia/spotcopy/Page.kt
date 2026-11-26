@@ -130,7 +130,7 @@ private fun CollectionHead(c: Collection, playingHere: Boolean, play: () -> Unit
             if (c.items.isNotEmpty()) {
                 // Green when every song is on this phone; grey when it streams from Navidrome.
                 Box(Modifier.size(48.4.dp).label(if (c.local) "On this phone" else "Streams from Navidrome"), contentAlignment = Alignment.Center) {
-                    Icon(G.Download, 22.5.dp, if (c.local) C.green else C.sub)
+                    if (c.local) Icon(G.Downloaded, 22.5.dp, C.green, back = C.bg) else Icon(G.Download, 22.5.dp, C.sub)
                 }
                 Box(
                     Modifier.size(48.4.dp).label("Share").press(0.9f) { share(context, if (c.kind == Kind.Album) "${c.title} by ${c.owner}" else c.title) },
