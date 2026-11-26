@@ -210,7 +210,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         val go = if (fromOpen) sheetUp.value < 0.75f || velocity > 900f else sheetUp.value > 0.25f || velocity < -900f
         if (go == fromOpen) closePlayer() else openPlayer()
     }
-    var devices by remember { mutableStateOf(start == "devices") }
+    remember { if (start == "devices") Connect.open = true }
+    var devices by Connect::open
     var create by remember { mutableStateOf(start == "create") }
     var queue by remember { mutableStateOf(start == "queue") }
     var lyrics by remember { mutableStateOf(start == "lyrics") }
@@ -223,7 +224,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     var lastAsk by remember { mutableStateOf<Ask.Kind?>(null) }
     if (ask != null) lastAsk = ask
     val stack = stacks[tab]
-    val sheet = menu != null || devices || create || ask != null
+    val sheet = menu != null || create || ask != null
 
     fun back() {
         when {
@@ -327,6 +328,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             )
         }
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
+        ConnectSheet(open = devices, onClose = { devices = false })
         AnimatedVisibility(lyrics && Now.item != null, enter = slideInVertically(Motion.enter) { it } + fadeIn(Motion.fadeIn), exit = slideOutVertically(Motion.exit) { it } + fadeOut(Motion.fadeOut)) {
             LyricsScreen(onClose = { lyrics = false })
         }
@@ -341,7 +343,6 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             ProfilePanel { d -> drawer = false; push(d) }
         }
         Toaster(Modifier.align(Alignment.BottomCenter))
-        Slide(devices) { DevicesSheet(onDone = { devices = false }) }
         Slide(menu != null) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null) { lastAsk?.let { k -> AskSheet(k, open = open) } }
     }

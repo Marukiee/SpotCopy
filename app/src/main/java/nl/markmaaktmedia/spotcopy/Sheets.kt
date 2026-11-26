@@ -32,72 +32,120 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.layout.fillMaxSize
+
+/** Whether Spotify's Connect sheet is open; the speaker menu goes back to it. */
+object Connect { var open by androidx.compose.runtime.mutableStateOf(false) }
+
+private val Card = Color(0xFF2A2A2A)
 
 /**
- * Connect to a device. What plays now on top with its volume (the group's when rooms play together), then this phone
- * and the Sonos rooms. As in PixelPlayer: tap a room to play there, tap more rooms to add them to the group (a tick
- * shows where it plays) and tap again to take one out; each room in a group gets its own volume under it. The dots
- * next to a room: Play here, Group rooms, Add to favourites.
+ * Connect to a device, laid out as Spotify's sheet (measured on the phone): "Connect", a card with the device playing
+ * now (green song line and icon, and its volume when it is a speaker), then this phone and the Sonos rooms, each with
+ * dots for its menu. As in PixelPlayer: tap a room to play there, tap more rooms to add them to the group (a tick
+ * shows where it plays) and tap again to take one out; each room in a group gets its own volume under it. At the
+ * bottom Find Bluetooth devices and Add a speaker, where Spotify has Jam.
  */
 @Composable
-fun DevicesSheet(onDone: () -> Unit) {
+fun ConnectSheet(open: Boolean, onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val audio = remember { context.getSystemService(android.media.AudioManager::class.java) }
     val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
     var phoneVolume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / max.toFloat()) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { Sonos.readVolumes(); Sonos.discover() }
-    val active = Sonos.active
-    val members = Sonos.members
-    val grouped = members.size > 1
-    Store.favTick
-    val favs = Store.sonosFavs()
-    Sheet {
-        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(C.green.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(if (active == null) G.Phone else G.Speaker, 26.dp, C.green)
+    androidx.compose.runtime.LaunchedEffect(open) { if (open) { Sonos.readVolumes(); Sonos.discover() } }
+    PullSheet(open, onClose, top = 0.30f, bottom = { ConnectTiles(context) }) { pull ->
+        val active = Sonos.active
+        val members = Sonos.members
+        val grouped = members.size > 1
+        Store.favTick
+        val favs = Store.sonosFavs()
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().height(64.dp).then(pull.head)) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 9.9.dp).size(36.2.dp, 4.2.dp).clip(CircleShape).background(Color(0xFF636363)))
+                Txt("Connect", 20f, Modifier.padding(start = 20.dp, top = 32.dp), weight = Bold)
             }
-            Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                Txt("Current device", 12.5f, color = C.sub)
-                Txt(Now.device, 18f, color = C.green, weight = Bold)
-                Txt(if (active == null) Build.MODEL else "Sonos" + active.model.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty(), 13f, color = C.sub)
-            }
-        }
-        // One volume on top: the phone's, the room's, or the whole group's (every room in proportion).
-        VolumeBar(
-            when { active == null -> phoneVolume; grouped -> Sonos.groupVolume / 100f; else -> Sonos.volume / 100f },
-            Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp),
-        ) { v ->
-            when {
-                active == null -> { phoneVolume = v; audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (v * max).toInt(), 0) }
-                grouped -> Sonos.setGroupVolume((v * 100).toInt())
-                else -> Sonos.changeVolume((v * 100).toInt())
-            }
-        }
-        Txt("Select a device", 16f, Modifier.padding(start = 20.dp, top = 26.dp, bottom = 6.dp), weight = Bold)
-        // The list scrolls inside the sheet, so the sheet never grows past most of the screen.
-        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-        DeviceRow(G.Phone, PHONE, null, on = active == null) { if (active != null) { Now.backToPhone(); onDone() } }
-        val rooms = Sonos.speakers.sortedWith(compareByDescending<Speaker> { it.uuid in favs }.thenBy { it.name })
-        rooms.forEach { room ->
-            val inGroup = members.any { it.uuid == room.uuid }
-            DeviceRow(
-                G.Speaker, room.name, null,
-                on = inGroup, more = { Ask.open = Ask.Kind.Room(room.uuid) },
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.weight(1f).nestedScroll(pull.nested),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 120.dp),
             ) {
-                when {
-                    active == null -> Sonos.choose(room)
-                    !inGroup -> Sonos.join(room)
-                    grouped && room.uuid != active.uuid -> Sonos.leave(room)
-                    grouped -> Toast.show("Take the other rooms out first, or choose Play here on one of them")
+                item {
+                    // The device playing now: Spotify's card.
+                    Column(Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(start = 16.dp, top = 16.dp, bottom = 16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Row(
+                                    Modifier.then(if (active != null) Modifier.press(0.97f) { onClose(); Ask.open = Ask.Kind.Room(active.uuid) } else Modifier),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Txt(Now.device, 24f, Modifier.weight(1f, fill = false), weight = Bold)
+                                    if (active != null) { Spacer(Modifier.width(10.dp)); Icon(G.Chevron, 15.6.dp) }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Now.item?.let { Txt("${it.track.title} \u2013 ${it.track.artistLine()}", 14f, color = C.green) }
+                            }
+                            Box(Modifier.padding(start = 12.dp, end = 26.dp, bottom = 6.dp)) {
+                                Icon(if (active == null) G.DevicePhone else if (grouped) G.DeviceGroup else G.DeviceSpeaker, 40.4.dp, C.green, back = Card)
+                            }
+                        }
+                        // A speaker's volume (the whole group's, every room in proportion); the phone uses its own buttons.
+                        if (active != null) VolumeBar(if (grouped) Sonos.groupVolume / 100f else Sonos.volume / 100f, Modifier.padding(top = 14.dp, end = 16.dp)) { v ->
+                            if (grouped) Sonos.setGroupVolume((v * 100).toInt()) else Sonos.changeVolume((v * 100).toInt())
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(12.dp)) }
+                if (active != null) item(key = "phone") {
+                    DeviceRow(G.DevicePhone, PHONE, on = false) { Now.backToPhone(); onClose() }
+                }
+                val rooms = Sonos.speakers.sortedWith(compareByDescending<Speaker> { it.uuid in favs }.thenBy { it.name })
+                rooms.forEach { room ->
+                    item(key = room.uuid) {
+                        val inGroup = members.any { it.uuid == room.uuid }
+                        Column {
+                            DeviceRow(
+                                G.DeviceSpeaker, room.name, on = inGroup, more = { onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
+                            ) {
+                                when {
+                                    active == null -> Sonos.choose(room)
+                                    !inGroup -> Sonos.join(room)
+                                    grouped && room.uuid != active.uuid -> Sonos.leave(room)
+                                    grouped -> Toast.show("Take the other rooms out first, or choose Play here on one of them")
+                                }
+                            }
+                            if (inGroup && grouped) VolumeBar((Sonos.volumes[room.uuid] ?: Sonos.volume) / 100f, Modifier.padding(start = 56.4.dp, end = 20.dp, bottom = 6.dp)) {
+                                Sonos.setRoomVolume(room, (it * 100).toInt())
+                            }
+                        }
+                    }
+                }
+                if (Sonos.speakers.isEmpty()) item {
+                    Txt(if (Sonos.searching) "Looking for speakers on this Wi-Fi" else "No speakers found on this Wi-Fi", 14f, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = C.sub)
                 }
             }
-            if (inGroup && grouped) VolumeBar((Sonos.volumes[room.uuid] ?: Sonos.volume) / 100f, Modifier.padding(start = 74.dp, end = 20.dp, bottom = 6.dp)) {
-                Sonos.setRoomVolume(room, (it * 100).toInt())
+        }
+    }
+}
+
+/** Where Spotify has Start a Jam and Find Bluetooth devices: Bluetooth, and adding a Sonos speaker by its address. */
+@Composable
+private fun ConnectTiles(context: android.content.Context) {
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x001F1F1F), Color(0xFF1F1F1F)))))
+        Row(Modifier.fillMaxWidth().background(Color(0xFF1F1F1F)).padding(start = 16.dp, end = 16.dp, bottom = 20.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            ConnectTile(G.Bluetooth, 19.4.dp, "Find Bluetooth devices", Modifier.weight(1f)) {
+                runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
+            ConnectTile(G.Plus, 16.dp, "Add a speaker", Modifier.weight(1f)) { Connect.open = false; Ask.open = Ask.Kind.SonosHost }
         }
-        if (Sonos.speakers.isEmpty()) Txt(if (Sonos.searching) "Looking for speakers on this Wi-Fi" else "No speakers found on this Wi-Fi", 14f, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = C.sub)
-        }
-        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ConnectTile(icon: G, size: androidx.compose.ui.unit.Dp, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.height(65.dp).clip(RoundedCornerShape(8.dp)).background(Card).label(label).press(0.96f, onClick)) {
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 10.7.dp).height(19.4.dp), contentAlignment = Alignment.Center) { Icon(icon, size, back = Card) }
+        Txt(label, 11f, Modifier.align(Alignment.TopCenter).padding(top = 39.dp), weight = Semi)
     }
 }
 
@@ -124,37 +172,41 @@ private fun VolumeBar(value: Float, modifier: Modifier = Modifier, onChange: (Fl
     }
 }
 
-/** The dots next to a room. */
+/** The dots next to a room, as Spotify's small speaker sheet: back to Connect, the room's name, and what you can do. */
 @Composable
 fun RoomSheet(uuid: String, done: () -> Unit) {
     val room = Sonos.speakers.firstOrNull { it.uuid == uuid } ?: return
     val fav = uuid in Store.sonosFavs()
-    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF333333)), contentAlignment = Alignment.Center) { Icon(G.Speaker, 24.dp) }
-        Column(Modifier.padding(start = 14.dp)) {
-            Txt(room.name, 16f, weight = Bold)
-            Txt("Sonos" + room.model.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty(), 13.5f, color = C.sub)
-        }
+    val back = { done(); Connect.open = true }
+    androidx.activity.compose.BackHandler { back() }
+    Box(Modifier.fillMaxWidth().height(56.dp)) {
+        Box(Modifier.align(Alignment.CenterStart).size(48.dp).label("Back").press(0.9f) { back() }, contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
+        Txt(room.name, 18f, Modifier.align(Alignment.Center), weight = Bold)
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF3F3F3F)))
-    Spacer(Modifier.height(6.dp))
-    MenuRow(G.Speaker, "Play here") { done(); Sonos.choose(room); if (Sonos.members.size > 1) Sonos.members.filter { it.uuid != room.uuid }.forEach(Sonos::leave) }
-    if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) MenuRow(G.AddCircle, "Group rooms") { done(); Sonos.join(room) }
-    MenuRow(if (fav) G.Check else G.Heart, if (fav) "Remove from favourites" else "Add to favourites") { done(); Store.toggleSonosFav(uuid) }
+    Spacer(Modifier.height(8.dp))
+    RoomRow("Play here") { done(); Sonos.choose(room); if (Sonos.members.size > 1) Sonos.members.filter { it.uuid != room.uuid }.forEach(Sonos::leave) }
+    if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { done(); Sonos.join(room) }
+    if (Sonos.members.size > 1 && Sonos.members.any { it.uuid == uuid } && Sonos.active?.uuid != uuid) RoomRow("Take out of the group") { done(); Sonos.leave(room) }
+    RoomRow(if (fav) "Remove from favourites" else "Add to favourites") { done(); Store.toggleSonosFav(uuid) }
     Spacer(Modifier.height(8.dp))
 }
 
 @Composable
-private fun DeviceRow(icon: G, name: String, sub: String?, on: Boolean, more: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun RoomRow(text: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(horizontal = 12.2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Txt(text, 16f)
+    }
+}
+
+/** A device in Connect: Spotify's grey icon, the name, a green tick where it plays, and the dots for its menu. */
+@Composable
+private fun DeviceRow(icon: G, name: String, on: Boolean, more: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, 24.dp, if (on) C.green else C.sub) }
-        Column(Modifier.padding(start = 14.dp).weight(1f)) {
-            Txt(name, 16f, color = if (on) C.green else C.text, weight = Medium)
-            if (sub != null) Txt(sub, 13f, color = C.sub)
-        }
+        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { Icon(icon, 20.2.dp, C.sub, back = Color(0xFF1F1F1F)) }
+        Txt(name, 16f, Modifier.padding(start = 12.4.dp).weight(1f))
         if (on) Icon(G.Tick, 14.dp, C.green, Modifier.padding(end = 6.dp))
-        if (more != null) Box(Modifier.size(44.dp).label("More for $name").press(0.9f, more), contentAlignment = Alignment.Center) { Icon(G.MoreVert, 17.5.dp, C.sub) }
-        else Spacer(Modifier.width(44.dp))
+        if (more != null) Box(Modifier.size(48.dp).label("More for $name").press(0.9f, more), contentAlignment = Alignment.Center) { Icon(G.Dots, 3.4.dp, back = Color(0xFF1F1F1F)) }
+        else Spacer(Modifier.width(48.dp))
     }
 }
 

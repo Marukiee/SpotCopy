@@ -28,7 +28,7 @@ enum class G(val aspect: Float = 1f) {
     Home, HomeOn, Search, SearchOn, Library, LibraryOn, Create,
     Shuffle(160f / 146f), Loop(160f / 148f), Prev, Next, Queue, Connect(160f / 150f),
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
-    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle, Timer, Checkbox, CheckSmall, CloseSmall, Trash, SwipeQueue,
+    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle, Timer, Checkbox, CheckSmall, CloseSmall, Trash, SwipeQueue, DevicePhone(74f / 106f), DeviceSpeaker, DeviceGroup, Bluetooth, Dots, Chevron,
 }
 
 /**
@@ -50,6 +50,8 @@ private val traced = mapOf(
     G.Handle to R.drawable.ic_sp_queue_handle, G.Timer to R.drawable.ic_sp_timer, G.Checkbox to R.drawable.ic_sp_checkbox,
     G.CheckSmall to R.drawable.ic_sp_check_small, G.CloseSmall to R.drawable.ic_sp_close_small,
     G.Trash to R.drawable.ic_sp_trash, G.SwipeQueue to R.drawable.ic_sp_swipe_queue,
+    G.DevicePhone to R.drawable.ic_sp_device_phone, G.DeviceSpeaker to R.drawable.ic_sp_device_speaker, G.DeviceGroup to R.drawable.ic_sp_device_group,
+    G.Bluetooth to R.drawable.ic_sp_bluetooth, G.Dots to R.drawable.ic_sp_dots, G.Chevron to R.drawable.ic_sp_chevron,
 )
 
 /** One icon at a height; the width follows the icon's own proportions. */
@@ -233,7 +235,7 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawLine(back, n(0.5f, 0.26f), n(0.5f, 0.7f), lw, StrokeCap.Round)
             stroke(Path().apply { moveTo(0.32f * w, 0.53f * h); lineTo(0.5f * w, 0.71f * h); lineTo(0.68f * w, 0.53f * h) }, back, lw)
         }
-        G.Handle, G.Timer, G.Checkbox, G.CheckSmall, G.CloseSmall, G.Trash, G.SwipeQueue -> Unit // traced
+        G.Handle, G.Timer, G.Checkbox, G.CheckSmall, G.CloseSmall, G.Trash, G.SwipeQueue, G.DevicePhone, G.DeviceSpeaker, G.DeviceGroup, G.Bluetooth, G.Dots, G.Chevron -> Unit // traced
         G.Tick -> stroke(Path().apply { moveTo(0.06f * w, 0.52f * h); lineTo(0.36f * w, 0.86f * h); lineTo(0.94f * w, 0.12f * h) }, c, h * 0.13f)
         G.AddQueue -> {
             // As PixelPlayer Mac's addQueue (desktop Spotify): a plus, the hook of the queue, and two lines.
