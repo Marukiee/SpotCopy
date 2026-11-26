@@ -11,6 +11,8 @@ data class Track(
     val number: Int,
     /** Where it plays from: a content uri on this phone, or a stream url on the server. */
     val uri: String,
+    /** How often the server counted it as played (Navidrome); plays here are counted apart, in [Store.songPlays]. */
+    val plays: Int = 0,
 )
 
 data class Album(
@@ -55,6 +57,8 @@ sealed interface Ref {
     data class Playlist(val id: String) : Ref
     data class Artist(val name: String) : Ref
     data class Tile(val title: String) : Ref
+    /** A radio: endless-feeling play from a song or an artist, made from your own library. */
+    data class Radio(val seed: String, val song: Boolean) : Ref
 
     /** As text, to keep in the app's storage. */
     fun code(): String = when (this) {
@@ -64,6 +68,7 @@ sealed interface Ref {
         is Playlist -> "playlist:$id"
         is Artist -> "artist:$name"
         is Tile -> "tile:$title"
+        is Radio -> (if (song) "songradio:" else "radio:") + seed
     }
 
     companion object {
@@ -76,6 +81,8 @@ sealed interface Ref {
                 "playlist" -> Playlist(arg)
                 "artist" -> Artist(arg)
                 "tile" -> Tile(arg)
+                "radio" -> Radio(arg, false)
+                "songradio" -> Radio(arg, true)
                 else -> null
             }
         }

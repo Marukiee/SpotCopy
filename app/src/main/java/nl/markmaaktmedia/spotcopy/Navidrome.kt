@@ -103,7 +103,7 @@ object Navidrome {
                         year = (a?.optInt("year") ?: first.optInt("year")).takeIf { it > 0 }?.toString() ?: "",
                         cover = (a?.optString("coverArt") ?: first.optString("coverArt")).ifBlank { null }?.let { cover(it) },
                         tracks = list.map { s ->
-                            Track("nd:" + s.getString("id"), s.optString("title"), s.optInt("duration"), s.optString("artist"), s.optInt("track"), stream(s.getString("id")))
+                            Track("nd:" + s.getString("id"), s.optString("title"), s.optInt("duration"), s.optString("artist"), s.optInt("track"), stream(s.getString("id")), s.optInt("playCount"))
                         }.sortedWith(compareBy({ it.number }, { it.title })),
                         local = false,
                         genre = a?.optString("genre")?.ifBlank { null } ?: first.optString("genre"),

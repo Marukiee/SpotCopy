@@ -26,6 +26,8 @@ object Store {
     /** What was opened or played last, newest first. */
     val recents = mutableStateListOf<Ref>()
     val plays = mutableStateMapOf<String, Int>()
+    /** Plays per song key, counted here when a song starts. */
+    val songPlays = mutableStateMapOf<String, Int>()
     var name by mutableStateOf("")
     var lastFrom by mutableStateOf<Ref?>(null)
 
@@ -36,6 +38,7 @@ object Store {
         name = prefs.getString("name", "") ?: ""
         lastFrom = prefs.getString("lastFrom", null)?.let(Ref::parse)
         JSONObject(prefs.getString("plays", "{}") ?: "{}").let { o -> o.keys().forEach { plays[it] = o.getInt(it) } }
+        JSONObject(prefs.getString("songPlays", "{}") ?: "{}").let { o -> o.keys().forEach { songPlays[it] = o.getInt(it) } }
         JSONArray(prefs.getString("playlists", "[]") ?: "[]").let { a ->
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
@@ -63,10 +66,16 @@ object Store {
         put("recents", recents.map { it.code() })
     }
 
-    fun played(artist: String, from: Ref?) {
-        plays[artist] = (plays[artist] ?: 0) + 1
-        prefs.edit().putString("plays", JSONObject(plays.toMap()).toString()).putString("lastFrom", from?.code()).apply()
+    fun played(from: Ref?) {
+        prefs.edit().putString("lastFrom", from?.code()).apply()
         lastFrom = from
+    }
+
+    /** A song started playing: count it for the song and its artist. */
+    fun countPlay(key: String, artist: String) {
+        songPlays[key] = (songPlays[key] ?: 0) + 1
+        plays[artist] = (plays[artist] ?: 0) + 1
+        prefs.edit().putString("songPlays", JSONObject(songPlays.toMap()).toString()).putString("plays", JSONObject(plays.toMap()).toString()).apply()
     }
 
     fun rename(value: String) {

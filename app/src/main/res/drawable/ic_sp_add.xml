@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Add to Liked Songs: the traced download icon's ring (5 px of 59) with a plus in the same weight. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22.48dp" android:height="22.48dp" android:viewportWidth="59" android:viewportHeight="59">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:fillColor="#00000000" android:pathData="M29.5,3a26.5,26.5 0,1 1,0 53a26.5,26.5 0,1 1,0 -53z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:pathData="M29.5,17.5v24M17.5,29.5h24" />
+</vector>

@@ -40,6 +40,7 @@ object Now {
     var device by mutableStateOf(PHONE)
     /** True while a finger drags the position line, so the player's own position does not pull it back. */
     var dragging = false
+    private var counted: String? = null
 
     val onPhone get() = device == PHONE
 
@@ -77,6 +78,7 @@ object Now {
         repeat = c.repeatMode
         upNext = order(c)
         tick()
+        item?.let { now -> if (playing && now.key != counted && now.album.id != "?") { counted = now.key; Store.countPlay(now.key, now.album.artist) } }
         if (media.isNotEmpty()) Store.saveQueue(media.map { it.mediaId }, index, c.currentPosition)
     }
 
@@ -123,7 +125,7 @@ object Now {
         ctl.prepare()
         ctl.play()
         from = c.ref
-        Store.played(c.items[start].album.artist, c.ref)
+        Store.played(c.ref)
         Store.opened(c.ref)
     }
 

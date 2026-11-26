@@ -1,12 +1,11 @@
 package nl.markmaaktmedia.spotcopy
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,31 +27,31 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
-/** Now playing. Pull it down from the top, or tap the arrow, to put it away again. */
+/**
+ * Now playing, laid out as Spotify Android on a phone of the same density (positions in dp under the status bar,
+ * measured on screenshots). Pull it down from the top, or tap the arrow, to put it away again.
+ */
 @Composable
 fun PlayerScreen(
     onClose: () -> Unit, onDevices: () -> Unit, onQueue: () -> Unit, onLyrics: () -> Unit,
@@ -62,12 +61,17 @@ fun PlayerScreen(
     val album = item.album
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val tint by animateColorAsState(tintColor(album.tint, 0.5f, 0.45f), tween(500), label = "tint")
-    val deep by animateColorAsState(tintColor(album.tint, 0.2f, 0.4f), tween(500), label = "deep")
-    val card by animateColorAsState(tintColor(album.tint, 0.34f, 0.45f), tween(500), label = "card")
+    val tint by animateColorAsState(tintColor(album.tint, 0.42f, 0.5f), tween(500), label = "tint")
+    val deep by animateColorAsState(tintColor(album.tint, 0.16f, 0.45f), tween(500), label = "deep")
+    val card by animateColorAsState(tintColor(album.tint, 0.5f, 0.5f), tween(500), label = "card")
     val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val words = (Lyrics.of(item) as? Lyrics.State.Found)?.words
+    val line = words?.takeIf { it.synced }?.lines?.lastOrNull { it.ms <= Now.millis + 300 }?.text?.takeIf { it.isNotBlank() }
+    // Past the controls, a bar with the song and a play button takes the top, as on Spotify.
+    val compact by remember { derivedStateOf { scroll.value > with(density) { 640.dp.toPx() } } }
+
     // Pulled down from the top, the whole player follows the finger; let go and it goes down or back up.
     val pull = remember {
         object : NestedScrollConnection {
@@ -89,131 +93,167 @@ fun PlayerScreen(
         }
     }
 
-    Box(
-        Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(0f to tint, 0.7f to deep, 1f to deep)).tap()
-            .nestedScroll(pull),
-    ) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint, 0.55f to deep, 1f to deep)).tap().nestedScroll(pull)) {
         // No stretch at the top: a pull down there moves the whole player instead.
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.LocalOverscrollFactory provides null) {
-        Column(Modifier.verticalScroll(scroll).padding(top = top).padding(horizontal = 24.dp)) {
-            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).label("Close player").press(0.9f, onClose), contentAlignment = Alignment.CenterStart) { Icon(G.Down, 24.dp) }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val from = Now.from?.let(Lib::find)
-                    Txt(if (from == null) "PLAYING" else "PLAYING FROM ${from.kind.name.uppercase()}", 10.5f, spacing = 1f, align = TextAlign.Center, weight = Medium)
-                    Txt(from?.title ?: album.title, 13f, weight = Bold, align = TextAlign.Center)
-                }
-                Box(Modifier.size(40.dp).label("More").press(0.9f) { Menus.open = Menu(item = Now.item, from = Now.from) }, contentAlignment = Alignment.CenterEnd) { Icon(G.MoreVert, 20.dp) }
-            }
-            Spacer(Modifier.height(36.dp))
-            coil.compose.AsyncImage(
-                album.cover, null,
-                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(C.tile), contentScale = ContentScale.Crop,
-            )
-            Spacer(Modifier.height(40.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Txt(item.track.title, 22f, weight = Bold)
-                    Spacer(Modifier.height(2.dp))
-                    Txt(item.track.artistLine(), 16f, color = Color.White.copy(alpha = 0.7f))
-                }
-                LikeButton(item, 28.dp, tint, Modifier.offset(x = 10.dp))
-            }
-            Spacer(Modifier.height(14.dp))
-            Seek()
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Txt(duration((Now.millis / 1000).toInt()), 11.5f, Modifier.weight(1f), color = Color.White.copy(alpha = 0.7f))
-                Txt(duration(item.track.seconds), 11.5f, color = Color.White.copy(alpha = 0.7f))
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 6.dp).height(80.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Toggle(G.Shuffle, Now.shuffle, label = "Shuffle") { Now.toggleShuffle() }
-                Box(Modifier.size(52.dp).label("Previous").press(0.9f) { Now.previous() }, contentAlignment = Alignment.Center) { Icon(G.Prev, 30.dp) }
-                Box(Modifier.size(68.dp).clip(CircleShape).background(Color.White).label(if (Now.playing) "Pause" else "Play").press(0.94f) { Now.toggle() }, contentAlignment = Alignment.Center) {
-                    if (Now.playing) Icon(G.Pause, 26.dp, Color.Black) else Icon(G.Play, 26.dp, Color.Black, Modifier.padding(start = 3.dp))
-                }
-                Box(Modifier.size(52.dp).label("Next").press(0.9f) { Now.next() }, contentAlignment = Alignment.Center) { Icon(G.Next, 30.dp) }
-                Toggle(G.Loop, label = "Repeat", on = Now.repeat != androidx.media3.common.Player.REPEAT_MODE_OFF, one = Now.repeat == androidx.media3.common.Player.REPEAT_MODE_ONE) { Now.cycleRepeat() }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).height(44.dp).label("Devices").press(0.97f, onDevices), verticalAlignment = Alignment.CenterVertically) {
-                    if (Now.onPhone) Icon(G.Connect, 20.dp, C.text)
-                    else {
-                        Icon(G.Speaker, 16.dp, C.green)
-                        Spacer(Modifier.width(8.dp))
-                        Txt(Now.device.uppercase(), 11.5f, color = C.green, weight = Bold, spacing = 1f)
+        CompositionLocalProvider(LocalOverscrollFactory provides null) {
+            Column(Modifier.verticalScroll(scroll).padding(top = top)) {
+                // Top bar: the arrow and the dots centred 36 dp down.
+                Box(Modifier.fillMaxWidth().height(67.8.dp)) {
+                    Box(Modifier.padding(start = 8.dp, top = 15.dp).size(42.dp).label("Close player").press(0.9f, onClose), contentAlignment = Alignment.Center) {
+                        Icon(G.Down, 11.dp)
                     }
+                    Column(Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val from = Now.from?.let(Lib::find)
+                        Txt(if (from == null) "Playing" else "Playing from ${from.kind.name.lowercase().replaceFirstChar { it.uppercase() }}", 11f, align = TextAlign.Center)
+                        Txt(from?.title ?: album.title, 12.5f, weight = Bold, align = TextAlign.Center)
+                    }
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 13.dp).size(42.dp).label("More")
+                            .press(0.9f) { Menus.open = Menu(item = Now.item, from = Now.from) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(G.MoreVert, 19.8.dp) }
                 }
-                Box(
-                    Modifier.size(44.dp).label("Share").press(0.9f) {
-                        share(context, "${item.track.title} by ${item.track.artistLine()}")
-                    },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(G.Share, 20.dp, back = deep) }
-                Box(Modifier.size(44.dp).label("Queue").press(0.9f, onQueue), contentAlignment = Alignment.CenterEnd) {
-                    Icon(G.Queue, 20.dp)
+                // The cover: 317 dp with the line being sung under it when the song has synced lyrics, else the full width.
+                val withLine = words?.synced == true
+                Box(Modifier.fillMaxWidth().padding(horizontal = if (withLine) 47.2.dp else 24.dp)) {
+                    coil.compose.AsyncImage(
+                        album.cover, null,
+                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(C.tile), contentScale = ContentScale.Crop,
+                    )
                 }
-            }
-            Spacer(Modifier.height(28.dp))
-            LyricsCard(item, tintColor(album.tint, 0.55f, 0.5f), onLyrics)
-            // Next in queue: the songs after this one, as Spotify's card under the controls.
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(card).padding(16.dp)) {
-                Txt("Next in queue", 16f, weight = Bold)
-                Spacer(Modifier.height(10.dp))
-                val next = Now.upNext.take(4)
-                if (next.isEmpty()) Txt("Nothing after this song", 14f, Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.7f))
-                next.forEach { i ->
-                    val n = Now.queue.getOrNull(i) ?: return@forEach
-                    Row(Modifier.fillMaxWidth().press(0.98f) { Now.jump(i) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Cover(n.album.cover, 44.dp, 3.dp)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Txt(n.track.title, 15f, weight = Medium)
-                            Txt(n.track.artistLine(), 13f, color = Color.White.copy(alpha = 0.7f))
+                if (withLine) {
+                    Box(Modifier.fillMaxWidth().height(103.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterStart) {
+                        Txt(line ?: "", 16f, Modifier.fillMaxWidth(), weight = Bold, lines = 2)
+                    }
+                    Spacer(Modifier.height(41.dp))
+                } else Spacer(Modifier.height(36.dp))
+                // Title and artist, with the like button at the right.
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(item.track.title, 20f, Modifier.height(26.3.dp), weight = Bold)
+                        Txt(item.track.artistLine(), 16f, Modifier.height(24.8.dp), color = Color.White.copy(alpha = 0.7f))
+                    }
+                    LikeButton(item, 31.6.dp, tint, box = 50.dp)
+                }
+                Spacer(Modifier.height(11.9.dp))
+                Seek()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 2.dp)) {
+                    Txt(duration((Now.millis / 1000).toInt()), 11f, Modifier.weight(1f), color = Color.White.copy(alpha = 0.7f))
+                    Txt(duration(item.track.seconds.coerceAtLeast(0)), 11f, color = Color.White.copy(alpha = 0.7f))
+                }
+                Spacer(Modifier.height(15.2.dp))
+                // The controls, at Spotify's own spacing: 42, 35, 50, 29, 68, 29, 50, 35, 42 dp from 16 dp in.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(68.2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Toggle(G.Shuffle, 22.1f, Now.shuffle, label = "Shuffle") { Now.toggleShuffle() }
+                    Spacer(Modifier.weight(35f))
+                    Box(Modifier.size(50.dp).label("Previous").press(0.9f) { Now.previous() }, contentAlignment = Alignment.Center) { Icon(G.Prev, 25.5.dp) }
+                    Spacer(Modifier.weight(29f))
+                    Box(
+                        Modifier.size(68.2.dp).clip(CircleShape).background(Color.White).label(if (Now.playing) "Pause" else "Play").press(0.94f) { Now.toggle() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (Now.playing) Icon(G.Pause, 23.2.dp, Color.Black) else Icon(G.Play, 21.7.dp, Color.Black, Modifier.padding(start = 2.5.dp))
+                    }
+                    Spacer(Modifier.weight(29f))
+                    Box(Modifier.size(50.dp).label("Next").press(0.9f) { Now.next() }, contentAlignment = Alignment.Center) { Icon(G.Next, 25.5.dp) }
+                    Spacer(Modifier.weight(35f))
+                    Toggle(
+                        G.Loop, 22.9f, Now.repeat != androidx.media3.common.Player.REPEAT_MODE_OFF,
+                        one = Now.repeat == androidx.media3.common.Player.REPEAT_MODE_ONE, label = "Repeat",
+                    ) { Now.cycleRepeat() }
+                }
+                Spacer(Modifier.height(20.dp))
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.2.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).height(48.dp).label("Devices").press(0.97f, onDevices), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(13.dp))
+                        if (Now.onPhone) Icon(G.Connect, 17.1.dp, C.text)
+                        else {
+                            Icon(G.Speaker, 16.dp, C.green)
+                            Spacer(Modifier.width(8.dp))
+                            Txt(Now.device.uppercase(), 11.5f, color = C.green, weight = Bold, spacing = 1f)
+                        }
+                    }
+                    Box(Modifier.size(52.2.dp).label("Share").press(0.9f) { share(context, "${item.track.title} by ${item.track.artistLine()}") }, contentAlignment = Alignment.Center) {
+                        Icon(G.Share, 19.4.dp)
+                    }
+                    Spacer(Modifier.width(7.6.dp))
+                    Box(Modifier.size(36.2.dp).label("Queue").press(0.9f, onQueue), contentAlignment = Alignment.Center) { Icon(G.Queue, 17.9.dp) }
+                }
+                Spacer(Modifier.height(20.dp))
+                Column(Modifier.padding(horizontal = 12.dp)) {
+                    LyricsCard(item, card, onLyrics)
+                    // Up next, as Spotify's card: the next song and a link to the whole queue.
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f)).padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Txt("Up next", 16f, Modifier.weight(1f), weight = Bold)
+                            Txt("Open queue", 13f, Modifier.press(0.95f, onQueue), color = C.green, weight = Bold)
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        val next = Now.upNext.firstOrNull()?.let { Now.queue.getOrNull(it) }
+                        if (next == null) Txt("Nothing after this song", 14f, color = Color.White.copy(alpha = 0.7f))
+                        else Row(Modifier.fillMaxWidth().press(0.98f) { Now.jump(Now.upNext.first()) }, verticalAlignment = Alignment.CenterVertically) {
+                            Cover(next.album.cover, 56.dp, 4.dp)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Txt(next.track.title, 16f, weight = Medium)
+                                Txt(next.track.artistLine(), 13.5f, color = Color.White.copy(alpha = 0.7f))
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(24.dp + bottom))
             }
-            Spacer(Modifier.height(24.dp + bottom))
         }
+        // The compact bar once the controls have scrolled away.
+        if (compact) Row(
+            Modifier.fillMaxWidth().background(tint).padding(top = top).height(64.dp).padding(start = 24.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Txt(item.track.title, 15f, weight = Bold)
+                Txt(item.track.artistLine(), 12.5f, color = Color.White.copy(alpha = 0.7f))
+            }
+            LikeButton(item, 22.5.dp, tint, box = 44.dp)
+            Box(Modifier.size(44.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {
+                if (Now.playing) Icon(G.Pause, 17.5.dp) else Icon(G.Play, 16.4.dp)
+            }
         }
     }
 }
 
 /** Shuffle and repeat: green with a dot under it when on. */
 @Composable
-private fun Toggle(icon: G, on: Boolean, one: Boolean = false, label: String, onClick: () -> Unit) {
-    Column(Modifier.size(48.dp).label(label).press(0.9f, onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Spacer(Modifier.height(8.dp))
+private fun Toggle(icon: G, height: Float, on: Boolean, one: Boolean = false, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(42.dp).label(label).press(0.9f, onClick), contentAlignment = Alignment.Center) {
         Box {
-            Icon(icon, 24.dp, if (on) C.green else Color.White)
+            Icon(icon, height.dp, if (on) C.green else Color.White)
             // Repeat one: a small 1 on the loop, as Spotify marks it.
             if (one) Box(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp).size(13.dp).clip(CircleShape).background(C.green), contentAlignment = Alignment.Center) {
                 Txt("1", 9f, color = Color.Black, weight = Bold)
             }
         }
-        Box(Modifier.padding(top = 4.dp).size(4.dp).clip(CircleShape).background(if (on) C.green else Color.Transparent))
+        if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 1.dp).size(4.dp).clip(CircleShape).background(C.green))
     }
 }
 
-/** The position line: tap or drag along it to go elsewhere in the song. */
+/** The position line, 3 dp with an 8 dp knob, as Spotify's: tap or drag along it to go elsewhere in the song. */
 @Composable
 private fun Seek() {
     Box(
-        Modifier.fillMaxWidth().height(24.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(24.dp)
             .pointerInput(Unit) { detectTapGestures { Now.seek((it.x / size.width).coerceIn(0f, 1f)) } }
             .pointerInput(Unit) {
-                detectHorizontalDragGestures(onDragStart = { Now.dragging = true }, onDragEnd = { Now.seek(Now.position); Now.dragging = false }, onDragCancel = { Now.dragging = false }) { change, _ -> Now.position = (change.position.x / size.width).coerceIn(0f, 1f) }
+                detectHorizontalDragGestures(
+                    onDragStart = { Now.dragging = true },
+                    onDragEnd = { Now.seek(Now.position); Now.dragging = false },
+                    onDragCancel = { Now.dragging = false },
+                ) { change, _ -> Now.position = (change.position.x / size.width).coerceIn(0f, 1f) }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
-        Box(Modifier.fillMaxWidth(Now.position.coerceIn(0.005f, 1f)).height(4.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)))
+        Box(Modifier.fillMaxWidth(Now.position.coerceIn(0.005f, 1f)).height(3.dp).clip(CircleShape).background(Color.White))
         Box(Modifier.fillMaxWidth(Now.position.coerceIn(0.005f, 1f)), contentAlignment = Alignment.CenterEnd) {
-            Box(Modifier.offset(x = 6.dp).size(12.dp).clip(CircleShape).background(Color.White))
+            Box(Modifier.offset(x = 4.dp).size(8.dp).clip(CircleShape).background(Color.White))
         }
     }
 }

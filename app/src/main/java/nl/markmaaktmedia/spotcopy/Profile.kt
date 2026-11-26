@@ -1,0 +1,170 @@
+package nl.markmaaktmedia.spotcopy
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+/** The side panel behind your picture: your account on top, then Recents, Listening stats and Settings. Nothing else. */
+@Composable
+fun ProfilePanel(go: (Dest) -> Unit) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Column(Modifier.fillMaxHeight().width(320.dp).background(Color(0xFF181818)).tap().padding(top = top + 12.dp)) {
+        Row(Modifier.fillMaxWidth().press(0.98f) { go(Dest.Account) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(48.dp)
+            Column(Modifier.padding(start = 14.dp)) {
+                Txt(Store.name.ifBlank { "Your name" }, 20f, weight = Bold)
+                Txt(if (Navidrome.connected) "Account • Navidrome connected" else "Account", 13.5f, color = C.sub)
+            }
+        }
+        Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+        PanelRow(G.Clock, "Recents") { go(Dest.Recents) }
+        PanelRow(G.Bars, "Listening stats") { go(Dest.Stats) }
+        PanelRow(G.Settings, "Settings") { go(Dest.Settings) }
+    }
+}
+
+@Composable
+private fun PanelRow(icon: G, label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(icon, 22.dp, C.text, back = Color(0xFF181818)) }
+        Txt(label, 16f, Modifier.padding(start = 16.dp), weight = Medium)
+    }
+}
+
+/** A plain page with a back arrow and a title, as Spotify's settings pages. */
+@Composable
+private fun PageTop(title: String, onBack: () -> Unit) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Row(Modifier.padding(top = top).fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
+        Txt(title, 18f, Modifier.padding(start = 8.dp), weight = Bold)
+    }
+}
+
+/** What you opened and played last, newest first. */
+@Composable
+fun RecentsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
+    val list = Store.recents.mapNotNull(Lib::find)
+    Column(Modifier.fillMaxSize().background(C.bg)) {
+        PageTop("Recents", onBack)
+        if (list.isEmpty()) Txt("What you play shows up here.", 15f, Modifier.padding(24.dp), color = C.sub)
+        LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
+            items(list, key = { it.ref.code() }) { c ->
+                Row(Modifier.fillMaxWidth().press(0.98f) { open(c.ref) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ArtView(c.art, 64.dp, if (c.kind == Kind.Artist) 32.dp else 4.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Txt(c.title, 16f, weight = Medium)
+                        Txt(c.subtitle, 13.5f, color = C.sub)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Your listening, counted on this phone (plus what Navidrome counted): totals, top artists and top songs. */
+@Composable
+fun StatsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
+    val songs = Store.songPlays.entries.mapNotNull { (k, n) -> Lib.item(k)?.let { it to n } }.sortedByDescending { it.second }
+    val minutes = songs.sumOf { (item, n) -> item.track.seconds.toLong() * n } / 60
+    val artists = Store.plays.entries.filter { Lib.albumsBy(it.key).isNotEmpty() }.sortedByDescending { it.value }.take(10)
+    Column(Modifier.fillMaxSize().background(C.bg)) {
+        PageTop("Listening stats", onBack)
+        LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Big("${songs.sumOf { it.second }}", "plays", Modifier.weight(1f))
+                    Big(if (minutes >= 60) "${minutes / 60} h" else "$minutes min", "listened", Modifier.weight(1f))
+                    Big("${songs.size}", "songs", Modifier.weight(1f))
+                }
+            }
+            if (artists.isNotEmpty()) item { SectionTitle("Top artists") }
+            itemsIndexed(artists) { i, (name, n) ->
+                Row(Modifier.fillMaxWidth().press(0.98f) { open(Ref.Artist(name)) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt("${i + 1}", 15f, Modifier.width(28.dp), color = C.sub)
+                    Cover(Lib.cover(name), 52.dp, 26.dp)
+                    Txt(name, 16f, Modifier.weight(1f).padding(start = 12.dp), weight = Medium)
+                    Txt("${plays(n)} plays", 13.5f, color = C.sub)
+                }
+            }
+            if (songs.isNotEmpty()) item { SectionTitle("Top songs") }
+            itemsIndexed(songs.take(20)) { i, (item, n) ->
+                Row(Modifier.fillMaxWidth().press(0.98f) { open(Ref.AlbumOf(item.album.id)) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt("${i + 1}", 15f, Modifier.width(28.dp), color = C.sub)
+                    Cover(item.album.cover, 48.dp, 2.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Txt(item.track.title, 16f, weight = Medium)
+                        Txt(item.track.artistLine(), 13.5f, color = C.sub)
+                    }
+                    Txt(plays(n), 13.5f, color = C.sub)
+                }
+            }
+            if (songs.isEmpty()) item { Txt("Play some music and your numbers show up here.", 15f, Modifier.padding(24.dp), color = C.sub, lines = 2) }
+        }
+    }
+}
+
+@Composable
+private fun Big(value: String, label: String, modifier: Modifier) {
+    Column(modifier) {
+        Txt(value, 28f, weight = Bold)
+        Txt(label, 13.5f, color = C.sub)
+    }
+}
+
+/** Your account: your name, and the Navidrome server you are logged in to. */
+@Composable
+fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().background(C.bg)) {
+        PageTop("Account", onBack)
+        Row(Modifier.fillMaxWidth().press(0.98f) { Ask.open = Ask.Kind.Name }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(64.dp)
+            Column(Modifier.padding(start = 16.dp)) {
+                Txt(Store.name.ifBlank { "Your name" }, 22f, weight = Bold)
+                Txt("Used in Made for you. Tap to change.", 13.5f, color = C.sub)
+            }
+        }
+        Txt("Navidrome", 18f, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 6.dp), weight = Bold)
+        if (Navidrome.connected) {
+            Line(Navidrome.user, Navidrome.server.orEmpty() + " • " + when {
+                Navidrome.loading -> "reading library"
+                Navidrome.problem != null -> Navidrome.problem!!
+                else -> "${Navidrome.albums.size} albums"
+            })
+            Line("Read the library again", "Picks up what was added to the server.") { scope.launch { Navidrome.refresh() } }
+            Line("Log out", "SpotCopy forgets the server and your login.") { Navidrome.logout() }
+        } else Line("Connect Navidrome", "Play the music on your own server.", onLogin)
+    }
+}
+
+@Composable
+private fun Line(title: String, sub: String, onClick: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.press(0.98f, onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Txt(title, 16f, weight = Medium)
+        Txt(sub, 13.5f, Modifier.padding(top = 2.dp), color = C.sub, lines = 2)
+    }
+}

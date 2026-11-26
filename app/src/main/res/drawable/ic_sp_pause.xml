@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pause on the same grid as the traced play icon: two bars, 4 x 18 units, 6 apart, corners of 0.7. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18.06dp" android:height="23.22dp" android:viewportWidth="14" android:viewportHeight="18">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0.7,0h2.6a0.7,0.7 0,0 1,0.7 0.7v16.6a0.7,0.7 0,0 1,-0.7 0.7h-2.6a0.7,0.7 0,0 1,-0.7 -0.7v-16.6a0.7,0.7 0,0 1,0.7 -0.7zM10.7,0h2.6a0.7,0.7 0,0 1,0.7 0.7v16.6a0.7,0.7 0,0 1,-0.7 0.7h-2.6a0.7,0.7 0,0 1,-0.7 -0.7v-16.6a0.7,0.7 0,0 1,0.7 -0.7z" />
+</vector>

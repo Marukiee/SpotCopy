@@ -136,7 +136,7 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
     val list = menu.list
     Sheet {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (item != null) Cover(item.album.cover, 48.dp, 3.dp) else if (list != null) ArtView(list.art, 48.dp, 3.dp)
+            if (item != null) Cover(item.album.cover, 48.dp, 3.dp) else if (list != null) ArtView(list.art, 48.dp, if (list.kind == Kind.Artist) 24.dp else 3.dp)
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
                 Txt(item?.track?.title ?: list?.title.orEmpty(), 16f, weight = Bold)
                 Txt(item?.track?.artistLine() ?: list?.subtitle.orEmpty(), 13.5f, color = C.sub)
@@ -154,12 +154,14 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             if (mine != null && Store.playlists.any { it.id == mine.id }) MenuRow(G.Close, "Remove from this playlist") { Store.removeFromPlaylist(mine.id, item.key); done() }
             MenuRow(G.Queue, "Add to queue") { Now.addToQueue(listOf(item)); done(); Toast.show("Added to queue") }
             MenuRow(G.Next, "Play next") { Now.playNext(listOf(item)); done(); Toast.show("Plays next") }
+            MenuRow(G.Radio, "Go to song radio") { done(); open(Ref.Radio(item.key, song = true)) }
             MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumOf(item.album.id)) }
             MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(item.album.artist)) }
             MenuRow(G.Share, "Share") { done(); share(context, "${item.track.title} by ${item.track.artistLine()}") }
         } else if (list != null) {
             if (list.kind == Kind.Album) MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(list.owner)) }
-            if (list.items.isNotEmpty()) {
+            if (list.kind == Kind.Artist) MenuRow(G.Radio, "Go to artist radio") { done(); open(Ref.Radio(list.title, song = false)) }
+            if (list.items.isNotEmpty() && list.kind != Kind.Artist) {
                 MenuRow(G.Plus, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(list.items.map { it.key }) }
                 MenuRow(G.Queue, "Add to queue") { Now.addToQueue(list.items); done(); Toast.show("Added to queue") }
             }

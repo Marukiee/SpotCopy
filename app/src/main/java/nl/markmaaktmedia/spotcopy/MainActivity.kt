@@ -155,6 +155,9 @@ sealed interface Dest {
     data object Find : Dest
     data object Settings : Dest
     data object Login : Dest
+    data object Recents : Dest
+    data object Stats : Dest
+    data object Account : Dest
 }
 
 private fun startDest(start: String): Dest? {
@@ -168,6 +171,9 @@ private fun startDest(start: String): Dest? {
         "find" -> Dest.Find
         "settings" -> Dest.Settings
         "login" -> Dest.Login
+        "recents" -> Dest.Recents
+        "stats" -> Dest.Stats
+        "account" -> Dest.Account
         else -> null
     }
 }
@@ -208,6 +214,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     var queue by remember { mutableStateOf(start == "queue") }
     var lyrics by remember { mutableStateOf(start == "lyrics") }
     var query by rememberSaveable { mutableStateOf("") }
+    var drawer by remember { mutableStateOf(start == "profile") }
     val menu = Menus.open
     var lastMenu by remember { mutableStateOf<Menu?>(null) }
     if (menu != null) lastMenu = menu
@@ -220,6 +227,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     fun back() {
         when {
             ask != null -> Ask.open = null
+            drawer -> drawer = false
             menu != null -> Menus.open = null
             devices -> devices = false
             create -> create = false
@@ -231,7 +239,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         }
     }
     // Back closes the top layer first: a sheet, lyrics, the queue, the player, a page, then the tab goes back to Home.
-    BackHandler(enabled = sheet || lyrics || queue || player || stack.isNotEmpty() || tab != 0) { back() }
+    BackHandler(enabled = drawer || sheet || lyrics || queue || player || stack.isNotEmpty() || tab != 0) { back() }
 
     // The position line follows the player a few times a second while something plays.
     LaunchedEffect(Now.playing) {
@@ -256,7 +264,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     }
     val open: (Ref) -> Unit = { ref -> closePlayer(); queue = false; lyrics = false; Store.opened(ref); push(Dest.Page(ref)) }
     val withLogin = starts.copy(connect = { push(Dest.Login) })
-    val profile = { push(Dest.Settings) }
+    val profile = { drawer = true }
     val homeList = rememberLazyListState()
     val searchList = rememberLazyListState()
     val libraryList = rememberLazyListState()
@@ -284,9 +292,12 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                     Dest.Find -> FindScreen(query, { query = it }, onBack = ::back, open = open)
                     Dest.Settings -> SettingsScreen(onBack = ::back, onLogin = { push(Dest.Login) }, starts = starts)
                     Dest.Login -> LoginScreen(onBack = ::back)
+                    Dest.Recents -> RecentsScreen(onBack = ::back, open = open)
+                    Dest.Stats -> StatsScreen(onBack = ::back, open = open)
+                    Dest.Account -> AccountScreen(onBack = ::back, onLogin = { push(Dest.Login) })
                     null -> when (s.tab) {
                         1 -> SearchScreen(searchList, open, onFind = { push(Dest.Find) }, onProfile = profile)
-                        2 -> LibraryScreen(libraryList, open, onSearch = { tab = 1; stacks[1] = listOf(Dest.Find) }, onCreate = { create = true }, onProfile = profile, start = withLogin)
+                        2 -> LibraryScreen(libraryList, open, onSearch = { tab = 1; stacks[1] = listOf(Dest.Find) }, onCreate = { Ask.open = Ask.Kind.NewPlaylist(emptyList()) }, onProfile = profile, start = withLogin)
                         else -> HomeScreen(homeList, open, onProfile = profile, start = withLogin)
                     }
                 }
@@ -300,7 +311,6 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             onRelease = ::release,
             fade = { sheetUp.value },
             onDevices = { devices = true },
-            onCreate = { create = true },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
         // Only the drawing moves, not where touches land: a finger dragging the player down keeps its full distance.
@@ -319,9 +329,15 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
         }
+        // The profile panel slides in from the left over a dark scrim, and back out.
+        AnimatedVisibility(drawer, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tap { drawer = false })
+        }
+        AnimatedVisibility(drawer, enter = slideInHorizontally(Motion.enter) { -it }, exit = slideOutHorizontally(Motion.exit) { -it }) {
+            ProfilePanel { d -> drawer = false; push(d) }
+        }
         Toaster(Modifier.align(Alignment.BottomCenter))
         Slide(devices) { DevicesSheet(onDone = { devices = false }) }
-        Slide(create) { CreateSheet(onDone = { create = false }) }
         Slide(menu != null) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null) { lastAsk?.let { k -> AskSheet(k, open = open) } }
     }

@@ -50,15 +50,15 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
     }
     Column {
         Column(Modifier.padding(top = top)) {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp).height(48.8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.label("Settings").press(0.92f, onProfile)) { Avatar() }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(16.dp))
                 Txt("Your Library", 24f, Modifier.weight(1f), weight = Bold)
-                Box(Modifier.size(48.dp).press(0.9f, onSearch), contentAlignment = Alignment.Center) { Icon(G.Search, 23.dp) }
-                Box(Modifier.size(48.dp).press(0.9f, onCreate), contentAlignment = Alignment.Center) { Icon(G.Plus, 21.dp) }
+                Box(Modifier.size(48.dp).label("Search Your Library").press(0.9f, onSearch), contentAlignment = Alignment.Center) { Icon(G.Search, 19.8.dp) }
+                Box(Modifier.size(48.dp).label("Create playlist").press(0.9f, onCreate), contentAlignment = Alignment.Center) { Icon(G.Plus, 22.1.dp) }
             }
             Row(
-                Modifier.padding(horizontal = 16.dp).height(40.dp),
+                Modifier.padding(start = 10.dp, end = 10.dp, top = 12.3.dp).height(32.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -71,12 +71,12 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
         if (Lib.empty) { Empty(start); return@Column }
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
             item {
-                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp).fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(G.Sort, 15.dp)
+                Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 15.5.dp).fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(G.Sort, 16.dp)
                     Spacer(Modifier.width(8.dp))
                     Txt("Recents", 13.5f, Modifier.weight(1f), weight = Semi)
                     Box(Modifier.size(40.dp).press(0.9f) { grid = !grid }, contentAlignment = Alignment.Center) {
-                        Icon(if (grid) G.Sort else G.Grid, 16.dp)
+                        Icon(if (grid) G.Sort else G.Grid, if (grid) 16.dp else 14.5.dp)
                     }
                 }
             }
@@ -100,15 +100,15 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onSearch: () -> Unit
 private fun LibraryRow(c: Collection, pinned: Boolean, onClick: () -> Unit) {
     val playing = Now.from == c.ref
     Row(
-        Modifier.fillMaxWidth().press(0.98f, onClick).padding(horizontal = 16.dp, vertical = 7.dp),
+        Modifier.fillMaxWidth().press(0.98f, onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ArtView(c.art, 64.dp)
+        ArtView(c.art, 64.dp, if (c.kind == Kind.Artist) 32.dp else 4.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Txt(c.title, 16f, color = if (playing) C.green else C.text, weight = Medium)
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (pinned) { Icon(G.Pin, 12.dp, C.green); Spacer(Modifier.width(6.dp)) }
+                if (pinned) { Icon(G.Pin, 12.2.dp, C.green); Spacer(Modifier.width(4.dp)) }
                 if (c.local && c.kind != Kind.Artist) { Icon(G.Download, 12.dp, C.green); Spacer(Modifier.width(6.dp)) }
                 Txt(c.subtitle, 13.5f, color = C.sub)
             }

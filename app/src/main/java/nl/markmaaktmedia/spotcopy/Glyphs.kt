@@ -28,11 +28,35 @@ enum class G(val aspect: Float = 1f) {
     Home, HomeOn, Search, SearchOn, Library, LibraryOn, Create,
     Shuffle(160f / 146f), Loop(160f / 148f), Prev, Next, Queue, Connect(160f / 150f),
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
-    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc,
+    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand,
 }
 
+/**
+ * Icons traced from Spotify Android on a phone at the same density (420 dpi): cut out at the exact button bounds,
+ * traced to a vector, and laid over the original to check. Their size in dp is what they measure there.
+ */
+private val traced = mapOf(
+    G.Prev to R.drawable.ic_sp_previous, G.Next to R.drawable.ic_sp_next, G.Shuffle to R.drawable.ic_sp_shuffle,
+    G.Loop to R.drawable.ic_sp_repeat, G.Play to R.drawable.ic_sp_play, G.Pause to R.drawable.ic_sp_pause,
+    G.MoreVert to R.drawable.ic_sp_more_vert, G.Check to R.drawable.ic_sp_like_on, G.AddCircle to R.drawable.ic_sp_add,
+    G.Connect to R.drawable.ic_sp_connect, G.Share to R.drawable.ic_sp_share, G.Queue to R.drawable.ic_sp_queue,
+    G.Down to R.drawable.ic_sp_down, G.Back to R.drawable.ic_sp_back, G.Download to R.drawable.ic_sp_download,
+    G.Sort to R.drawable.ic_sp_sort, G.Grid to R.drawable.ic_sp_grid, G.Pin to R.drawable.ic_sp_pin,
+    G.Plus to R.drawable.ic_sp_plus, G.Create to R.drawable.ic_sp_plus, G.Home to R.drawable.ic_sp_home,
+    G.HomeOn to R.drawable.ic_sp_home_on, G.Search to R.drawable.ic_sp_search, G.SearchOn to R.drawable.ic_sp_search_on,
+    G.Library to R.drawable.ic_sp_library, G.LibraryOn to R.drawable.ic_sp_library_on, G.SearchField to R.drawable.ic_sp_search_field, G.Expand to R.drawable.ic_sp_expand,
+)
+
+/** One icon at a height; the width follows the icon's own proportions. */
 @Composable
 fun Icon(kind: G, size: Dp, color: Color = C.text, modifier: Modifier = Modifier, back: Color = C.bg) {
+    val res = traced[kind]
+    if (res != null) {
+        val painter = androidx.compose.ui.res.painterResource(res)
+        val ratio = painter.intrinsicSize.let { if (it.height > 0f) it.width / it.height else 1f }
+        androidx.compose.foundation.Image(painter, null, modifier.size(size * ratio, size), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color))
+        return
+    }
     Canvas(modifier.size(size * kind.aspect, size)) { draw(kind, color, back) }
 }
 
@@ -194,6 +218,15 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             val lw = line(0.09f)
             drawCircle(c, w * 0.45f, center, style = Stroke(lw))
             drawCircle(c, w * 0.12f, center, style = Stroke(lw))
+        }
+        G.SearchField, G.Expand -> {}
+        G.Radio -> {
+            val lw = line(0.08f)
+            drawCircle(c, w * 0.09f, center)
+            for ((r, sweep) in listOf(0.24f to 70f, 0.42f to 70f)) {
+                drawArc(c, -35f, sweep, false, Offset(center.x - w * r, center.y - h * r), Size(w * r * 2, h * r * 2), style = Stroke(lw, cap = StrokeCap.Round))
+                drawArc(c, 145f, sweep, false, Offset(center.x - w * r, center.y - h * r), Size(w * r * 2, h * r * 2), style = Stroke(lw, cap = StrokeCap.Round))
+            }
         }
         G.More -> for (x in listOf(0.15f, 0.5f, 0.85f)) drawCircle(c, w * 0.09f, n(x, 0.5f))
         G.MoreVert -> for (y in listOf(0.15f, 0.5f, 0.85f)) drawCircle(c, w * 0.09f, n(0.5f, y))

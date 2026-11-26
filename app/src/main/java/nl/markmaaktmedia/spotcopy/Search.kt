@@ -59,7 +59,7 @@ fun SearchScreen(list: LazyListState, open: (Ref) -> Unit, onFind: () -> Unit, o
                     .clip(RoundedCornerShape(6.dp)).background(Color.White).press(0.98f, onFind).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(G.SearchOn, 22.dp, Color(0xFF121212))
+                Icon(G.SearchField, 21.3.dp, Color(0xFF121212))
                 Spacer(Modifier.width(12.dp))
                 Txt("What do you want to listen to?", 15.5f, color = Color(0xFF535353), weight = Semi)
             }
@@ -130,7 +130,7 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
             Modifier.background(Color(0xFF282828)).padding(top = top).fillMaxWidth().height(60.dp).padding(start = 6.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(44.dp).press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 22.dp) }
+            Box(Modifier.size(44.dp).press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
             Box(Modifier.weight(1f).padding(start = 6.dp), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) Txt("What do you want to listen to?", 16f, color = C.sub)
                 BasicTextField(

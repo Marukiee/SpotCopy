@@ -50,7 +50,7 @@ fun HomeScreen(list: LazyListState, open: (Ref) -> Unit, onProfile: () -> Unit, 
     Column(Modifier.padding(top = top)) {
         // The chips stay put while the page scrolls under them, as on Spotify.
         Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().height(48.4.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -96,7 +96,7 @@ fun Empty(start: Starts, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Feed(list: LazyListState, open: (Ref) -> Unit) {
-    LazyColumn(state = list, contentPadding = PaddingValues(top = 4.dp, bottom = 190.dp)) {
+    LazyColumn(state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 190.dp)) {
         item { ShortcutGrid(Lib.shortcuts, open) }
         item {
             SectionTitle("Jump back in")
@@ -145,7 +145,7 @@ private fun Filtered(local: Boolean, open: (Ref) -> Unit, start: Starts) {
         }
         return
     }
-    LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 190.dp)) {
+    LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 190.dp)) {
         item { ShortcutGrid(albums.take(8).map { Ref.AlbumOf(it.id) }, open) }
         if (jump.isNotEmpty()) item {
             SectionTitle("Jump back in")
@@ -164,7 +164,7 @@ private fun Filtered(local: Boolean, open: (Ref) -> Unit, start: Starts) {
 
 @Composable
 private fun ShortcutGrid(refs: List<Ref>, open: (Ref) -> Unit) {
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         refs.map(Lib::open).chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { c -> Shortcut(c, Modifier.weight(1f)) { open(c.ref) } }
@@ -178,11 +178,11 @@ private fun ShortcutGrid(refs: List<Ref>, open: (Ref) -> Unit) {
 private fun Shortcut(c: Collection, modifier: Modifier, onClick: () -> Unit) {
     val playing = Now.from == c.ref && Now.item != null
     Row(
-        modifier.height(56.dp).clip(RoundedCornerShape(5.dp)).background(C.tile).press(0.96f, onClick),
+        modifier.height(48.dp).clip(RoundedCornerShape(4.dp)).background(C.tile).press(0.96f, onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ArtView(c.art, 56.dp, 0.dp)
-        Txt(c.title, 12.5f, Modifier.weight(1f).padding(horizontal = 8.dp), weight = Bold, lines = 2)
+        ArtView(c.art, 48.dp, 0.dp)
+        Txt(c.title, 13f, Modifier.weight(1f).padding(horizontal = 8.dp), weight = Bold, lines = 2)
         if (playing) PlayingBars(13.dp, modifier = Modifier.padding(end = 10.dp))
     }
 }

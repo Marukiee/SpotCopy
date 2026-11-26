@@ -147,18 +147,18 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, small: String? = n
 
 /** The big round play in the accent green with a black triangle. */
 @Composable
-fun GreenPlay(size: Dp = 56.dp, playing: Boolean = false, onClick: () -> Unit = {}) {
+fun GreenPlay(size: Dp = 52.dp, playing: Boolean = false, onClick: () -> Unit = {}) {
     Box(Modifier.size(size).clip(CircleShape).background(C.green).label(if (playing) "Pause" else "Play").press(0.94f, onClick), contentAlignment = Alignment.Center) {
-        if (playing) Icon(G.Pause, size * 0.36f, Color.Black)
-        else Icon(G.Play, size * 0.38f, Color.Black, Modifier.padding(start = size * 0.04f))
+        if (playing) Icon(G.Pause, size * 0.352f, Color.Black)
+        else Icon(G.Play, size * 0.329f, Color.Black, Modifier.padding(start = size * 0.04f))
     }
 }
 
 /** The like button: an outlined plus, or the green tick once the song is in Liked Songs. */
 @Composable
-fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier) {
+fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier, box: Dp = size + 18.dp) {
     val liked = Now.liked(item)
-    Box(modifier.size(size + 20.dp).label(if (liked) "Remove from Liked Songs" else "Add to Liked Songs").press(0.9f) { Now.toggleLike(item) }, contentAlignment = Alignment.Center) {
+    Box(modifier.size(box).label(if (liked) "Remove from Liked Songs" else "Add to Liked Songs").press(0.9f) { Now.toggleLike(item) }, contentAlignment = Alignment.Center) {
         if (liked) Icon(G.Check, size, C.green, back = back) else Icon(G.AddCircle, size, C.text)
     }
 }
@@ -189,10 +189,10 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
                 ) { _, dx -> scope.launch { slide.snapTo(slide.value + dx) } }
             },
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(item.album.cover, 40.dp, 4.dp)
+        Row(Modifier.fillMaxSize().padding(start = 9.5.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(item.album.cover, 38.dp, 4.dp)
             Column(
-                Modifier.weight(1f).padding(horizontal = 10.dp)
+                Modifier.weight(1f).padding(start = 12.7.dp, end = 8.dp)
                     .offset { IntOffset(slide.value.roundToInt(), 0) }
                     .graphicsLayer { alpha = 1f - (kotlin.math.abs(slide.value) / 400f).coerceAtMost(0.8f) },
             ) {
@@ -208,12 +208,12 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
                     }
                 }
             }
-            Box(Modifier.size(42.dp).label("Devices").press(0.9f, onDevices), contentAlignment = Alignment.Center) {
-                Icon(G.Connect, 21.dp, if (Now.onPhone) C.text else C.green)
+            Box(Modifier.size(40.dp).label("Devices").press(0.9f, onDevices), contentAlignment = Alignment.Center) {
+                Icon(G.Connect, 20.2.dp, if (Now.onPhone) C.text else C.green)
             }
-            LikeButton(item, 22.dp, back, Modifier.offset(x = (-2).dp))
-            Box(Modifier.size(42.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {
-                Icon(if (Now.playing) G.Pause else G.Play, 20.dp, C.text)
+            LikeButton(item, 22.5.dp, back, box = 40.dp)
+            Box(Modifier.size(40.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {
+                if (Now.playing) Icon(G.Pause, 17.5.dp, C.text) else Icon(G.Play, 16.4.dp, C.text)
             }
         }
         Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
@@ -224,7 +224,7 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
 @Composable
 fun BottomBar(
     tab: Int, onTab: (Int) -> Unit, onOpenPlayer: () -> Unit, onPull: (Float) -> Unit, onRelease: (Float) -> Unit, fade: () -> Float,
-    onDevices: () -> Unit, onCreate: () -> Unit, modifier: Modifier = Modifier,
+    onDevices: () -> Unit, modifier: Modifier = Modifier,
 ) {
     Column(
         modifier.fillMaxWidth().background(
@@ -233,28 +233,24 @@ fun BottomBar(
     ) {
         Spacer(Modifier.height(18.dp))
         MiniPlayer(onOpenPlayer, onDevices, onPull, onRelease, fade)
-        Row(
-            Modifier.fillMaxWidth().height(58.dp).padding(top = 9.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            NavItem(if (tab == 0) G.HomeOn else G.Home, "Home", tab == 0) { onTab(0) }
-            NavItem(if (tab == 1) G.SearchOn else G.Search, "Search", tab == 1) { onTab(1) }
-            NavItem(if (tab == 2) G.LibraryOn else G.Library, "Your Library", tab == 2) { onTab(2) }
-            NavItem(G.Create, "Create", false, onCreate)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().height(48.8.dp)) {
+            NavItem(if (tab == 0) G.HomeOn else G.Home, "Home", tab == 0, 21.dp) { onTab(0) }
+            NavItem(if (tab == 1) G.SearchOn else G.Search, "Search", tab == 1, 19.8.dp) { onTab(1) }
+            NavItem(if (tab == 2) G.LibraryOn else G.Library, "Your Library", tab == 2, 19.dp) { onTab(2) }
         }
         Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
     }
 }
 
 @Composable
-private fun NavItem(icon: G, label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier.width(88.dp).fillMaxHeight().press(0.92f, onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, 23.dp, if (selected) C.text else C.sub)
-        Spacer(Modifier.height(5.dp))
-        Txt(label, 10.5f, color = if (selected) C.text else C.sub, weight = if (selected) Semi else Medium)
+private fun androidx.compose.foundation.layout.RowScope.NavItem(icon: G, label: String, selected: Boolean, iconHeight: Dp, onClick: () -> Unit) {
+    // As measured: the icon 5.3 dp from the top, the label centred 36.6 dp down.
+    Box(Modifier.weight(1f).fillMaxHeight().label(label).press(0.92f, onClick)) {
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 5.3.dp).height(21.dp), contentAlignment = Alignment.TopCenter) {
+            Icon(icon, iconHeight, if (selected) C.text else C.sub)
+        }
+        Txt(label, 10.5f, Modifier.align(Alignment.TopCenter).padding(top = 30.dp), color = if (selected) C.text else C.sub, weight = if (selected) Semi else Medium)
     }
 }
 

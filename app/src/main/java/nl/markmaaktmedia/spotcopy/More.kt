@@ -66,7 +66,7 @@ fun QueueScreen(onClose: () -> Unit) {
     val from = Now.from?.let(Lib::find)
     Column(Modifier.fillMaxSize().background(C.bg).tap()) {
         Row(Modifier.padding(top = top).fillMaxWidth().height(56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).label("Close").press(0.9f, onClose), contentAlignment = Alignment.Center) { Icon(G.Down, 24.dp) }
+            Box(Modifier.size(44.dp).label("Close").press(0.9f, onClose), contentAlignment = Alignment.Center) { Icon(G.Down, 11.dp) }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt(if (from == null) "QUEUE" else "PLAYING FROM ${from.kind.name.uppercase()}", 10.5f, weight = Medium, spacing = 1f)
                 Txt(from?.title ?: "Queue", 13f, weight = Bold)
@@ -86,12 +86,12 @@ fun QueueScreen(onClose: () -> Unit) {
             Modifier.fillMaxWidth().background(Color(0xFF181818)).padding(bottom = bottom).height(64.dp).padding(horizontal = 32.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(Modifier.size(48.dp).press(0.9f) { Now.toggleShuffle() }, contentAlignment = Alignment.Center) { Icon(G.Shuffle, 22.dp, if (Now.shuffle) C.green else C.text) }
+            Box(Modifier.size(48.dp).press(0.9f) { Now.toggleShuffle() }, contentAlignment = Alignment.Center) { Icon(G.Shuffle, 22.1.dp, if (Now.shuffle) C.green else C.text) }
             Box(Modifier.size(56.dp).clip(CircleShape).background(Color.White).press(0.94f) { Now.toggle() }, contentAlignment = Alignment.Center) {
-                if (Now.playing) Icon(G.Pause, 22.dp, Color.Black) else Icon(G.Play, 22.dp, Color.Black, Modifier.padding(start = 3.dp))
+                if (Now.playing) Icon(G.Pause, 19.dp, Color.Black) else Icon(G.Play, 17.8.dp, Color.Black, Modifier.padding(start = 2.dp))
             }
             Box(Modifier.size(48.dp).press(0.9f) { Now.cycleRepeat() }, contentAlignment = Alignment.Center) {
-                Icon(G.Loop, 22.dp, if (Now.repeat != androidx.media3.common.Player.REPEAT_MODE_OFF) C.green else C.text)
+                Icon(G.Loop, 22.9.dp, if (Now.repeat != androidx.media3.common.Player.REPEAT_MODE_OFF) C.green else C.text)
             }
         }
     }
@@ -124,7 +124,7 @@ fun LyricsScreen(onClose: () -> Unit) {
     val density = LocalDensity.current
     Column(Modifier.fillMaxSize().background(back).tap()) {
         Row(Modifier.padding(top = top).fillMaxWidth().height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).label("Close").press(0.9f, onClose), contentAlignment = Alignment.Center) { Icon(G.Down, 24.dp) }
+            Box(Modifier.size(44.dp).label("Close").press(0.9f, onClose), contentAlignment = Alignment.Center) { Icon(G.Down, 11.dp) }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt(item.track.title, 14f, weight = Bold)
                 Txt(item.track.artistLine(), 12.5f, color = Color.White.copy(alpha = 0.75f))
@@ -170,7 +170,7 @@ fun LyricsScreen(onClose: () -> Unit) {
             }
             Spacer(Modifier.width(18.dp))
             Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White).press(0.94f) { Now.toggle() }, contentAlignment = Alignment.Center) {
-                if (Now.playing) Icon(G.Pause, 20.dp, Color.Black) else Icon(G.Play, 20.dp, Color.Black, Modifier.padding(start = 3.dp))
+                if (Now.playing) Icon(G.Pause, 17.5.dp, Color.Black) else Icon(G.Play, 16.4.dp, Color.Black, Modifier.padding(start = 2.dp))
             }
         }
     }
@@ -183,9 +183,20 @@ fun LyricsCard(item: Item, color: Color, onOpen: () -> Unit) {
     val words = state.words
     val at = if (words.synced) words.lines.indexOfLast { it.ms <= Now.millis + 300 }.coerceAtLeast(0) else 0
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(12.dp)).background(color).press(0.98f, onOpen).padding(16.dp)) {
+        // As Spotify's card: share and full screen on two dark rounds of 32 dp, 48 dp apart.
+        val context = androidx.compose.ui.platform.LocalContext.current
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt("Lyrics", 16f, Modifier.weight(1f), weight = Bold)
-            Box(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 12.dp, vertical = 6.dp)) { Txt("Show", 12.5f, weight = Bold) }
+            Box(
+                Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.29f)).label("Share lyrics")
+                    .press(0.9f) { share(context, item.track.title + " by " + item.track.artistLine() + "\n\n" + words.lines.drop(at).take(4).joinToString("\n") { it.text }) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(G.Share, 15.2.dp) }
+            Spacer(Modifier.width(16.dp))
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.29f)).label("Open full screen lyrics").press(0.9f, onOpen), contentAlignment = Alignment.Center) {
+                Icon(G.Expand, 13.7.dp)
+            }
+            Spacer(Modifier.width(4.6.dp))
         }
         Spacer(Modifier.height(10.dp))
         words.lines.drop(at).take(4).forEachIndexed { i, line ->
@@ -202,26 +213,13 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, starts: Starts) {
     var lrclib by remember { mutableStateOf(Store.flag("lrclib", true)) }
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Row(Modifier.padding(top = top).fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 22.dp) }
+            Box(Modifier.size(44.dp).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
             Txt("Settings", 18f, Modifier.padding(start = 8.dp), weight = Bold)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 200.dp)) {
-            Row(Modifier.fillMaxWidth().press(0.98f) { Ask.open = Ask.Kind.Name }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(56.dp)
-                Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                    Txt(Store.name.ifBlank { "Your name" }, 20f, weight = Bold)
-                    Txt("Used in Made for you. Tap to change.", 13.5f, color = C.sub)
-                }
-            }
             Group("Music on this phone")
             if (starts.needsAccess) SettingRow("Allow access to music", "SpotCopy can't see the music on this phone yet.", onClick = starts.allow)
             else SettingRow("Library", "${Lib.local.size} albums, ${Lib.local.sumOf { it.tracks.size }} songs" + if (Lib.scanning) " • reading" else "")
-            Group("Navidrome")
-            if (Navidrome.connected) {
-                SettingRow(Navidrome.user, Navidrome.server.orEmpty() + " • " + when { Navidrome.loading -> "reading library"; Navidrome.problem != null -> Navidrome.problem!!; else -> "${Navidrome.albums.size} albums" })
-                SettingRow("Read the library again", "Picks up what was added to the server.", onClick = { scope.launch { Navidrome.refresh() } })
-                SettingRow("Log out", "SpotCopy forgets the server and your login.", onClick = { Navidrome.logout() })
-            } else SettingRow("Connect Navidrome", "Play the music on your own server.", onClick = onLogin)
             Group("Playback")
             SettingRow("Look up lyrics online", "Asks LRCLIB for lyrics that aren't in the file or on your server. Sends the song's title and artist.", toggle = lrclib) {
                 lrclib = !lrclib; Store.setFlag("lrclib", lrclib)
@@ -274,7 +272,7 @@ fun LoginScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { if (address.isEmpty()) first.requestFocus() }
     Column(Modifier.fillMaxSize().background(C.bg).verticalScroll(rememberScrollState()).padding(bottom = keyboard + 24.dp)) {
         Row(Modifier.padding(top = top).fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 22.dp) }
+            Box(Modifier.size(44.dp).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
         }
         Column(Modifier.padding(horizontal = 24.dp)) {
             Txt("Connect Navidrome", 28f, weight = Bold)

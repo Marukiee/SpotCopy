@@ -113,6 +113,7 @@ object Lib {
         is Ref.Artist -> if (albumsBy(ref.name).isNotEmpty()) open(ref) else null
         is Ref.Tile -> if ((startTiles + genres).any { it.title == ref.title }) open(ref) else null
         Ref.Liked -> open(ref)
+        is Ref.Radio -> open(ref).takeIf { it.items.isNotEmpty() }
     }
 
     fun open(ref: Ref): Collection = when (ref) {
@@ -147,6 +148,7 @@ object Lib {
             val list = albumsBy(ref.name)
             Collection(ref, Kind.Artist, ref.name, "Artist", ref.name, Art.Round(list.firstOrNull()?.cover), list.firstOrNull()?.tint ?: 0xFF535353, list.flatMap(::items))
         }
+        is Ref.Radio -> radio(ref)
         is Ref.Tile -> {
             val t = (startTiles + genres).firstOrNull { it.title == ref.title }
             when {
@@ -159,6 +161,26 @@ object Lib {
                 }
             }
         }
+    }
+
+    /**
+     * A radio from your own library: the seed first, then the artist's songs mixed with those of artists in the same
+     * genre (most played first), shuffled the same way each time so the page and the queue agree.
+     */
+    private fun radio(ref: Ref.Radio): Collection {
+        val seedItem = if (ref.song) item(ref.seed) else null
+        val artist = seedItem?.album?.artist ?: ref.seed
+        val genre = (seedItem?.album ?: albumsBy(artist).firstOrNull())?.genre.orEmpty()
+        // Artists in the same genre first; when there are few, those you play most fill it up.
+        val sameGenre = albums.filter { genre.isNotBlank() && it.genre == genre && it.artist != artist }.map { it.artist }.distinct().sortedByDescending { Store.plays[it] ?: 0 }
+        val near = (sameGenre + artists.filter { it != artist && it !in sameGenre }).take(if (sameGenre.size >= 4) 6 else 8)
+        val pool = (albumsBy(artist).flatMap(::items) + near.flatMap { a -> albumsBy(a).flatMap(::items) }).filter { it.key != seedItem?.key }
+        val mixed = pool.shuffled(java.util.Random(ref.code().hashCode().toLong())).take(50)
+        val items = listOfNotNull(seedItem) + mixed
+        val title = (seedItem?.track?.title ?: artist) + " Radio"
+        val covers = items.map { it.album }.distinctBy { it.id }
+        val art = if (covers.size >= 4) Art.Four(covers.take(4).map { it.cover }) else Art.One(covers.firstOrNull()?.cover)
+        return Collection(ref, Kind.Playlist, title, "Playlist • SpotCopy", "SpotCopy", art, covers.firstOrNull()?.tint ?: 0xFF535353, items)
     }
 
     private fun gone(ref: Ref) = Collection(ref, Kind.Playlist, "Not available", "", "", Art.Blank, 0xFF535353, emptyList())
