@@ -1,11 +1,11 @@
 package nl.markmaaktmedia.spotcopy
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -15,9 +15,6 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -95,6 +92,8 @@ private val TextOff = Color(0xFF626262)
 private val Grapple = Color(0xFF636363)
 private val BoxLine = Color(0xFF7C7C7C)
 private val Remove = Color(0xFFED2C3F)
+/** Android's AccelerateDecelerateInterpolator, which the list animator uses for moves. */
+private val EaseInOut = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
 
 /**
  * Spotify's queue: a sheet over the player. It opens at a third from the top, drags up to the status bar and down
@@ -224,7 +223,8 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                             }
                             val aside by animateFloatAsState(room, if (landed) snap() else tween(250, easing = FastOutSlowInEasing), label = "room")
                             Box(
-                                Modifier.animateItem(fadeInSpec = tween(220), placementSpec = if (landed || drag.dropped != null) null else tween(320, easing = FastOutSlowInEasing), fadeOutSpec = tween(180))
+                                // As Android's list animator in Spotify's queue: skipped songs fade in 120 ms, then the rest slides up in 250 ms.
+                                Modifier.animateItem(fadeInSpec = tween(120), placementSpec = if (landed || drag.dropped != null) null else tween(250, delayMillis = 120, easing = EaseInOut), fadeOutSpec = tween(120))
                                     .graphicsLayer { translationY = aside },
                             ) {
                                 // Right adds the song to the queue (again), left takes it out, as in Spotify's queue.
@@ -270,11 +270,8 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                     }
                 }
                 val currentTop by animateDpAsState(if (editing) 64.4.dp else 84.2.dp, tween(250), label = "current")
-                AnimatedContent(
-                    item, Modifier.padding(top = currentTop),
-                    transitionSpec = { (fadeIn(tween(250)) + slideInVertically(tween(320)) { it / 3 }) togetherWith (fadeOut(tween(150)) + slideOutVertically(tween(250)) { -it / 3 }) },
-                    contentKey = { it.key }, label = "now",
-                ) { now -> CurrentRow(now) }
+                // Spotify swaps the song playing now at once; only the list below moves.
+                Box(Modifier.padding(top = currentTop)) { CurrentRow(item) }
             }
         }
 
