@@ -52,7 +52,13 @@ fun queueSwipe(item: Item) = SwipeAction(C.green, G.SwipeQueue) { Now.addToQueue
 @Composable
 fun Swipe(back: Color, right: SwipeAction? = null, left: SwipeAction? = null, enabled: Boolean = true, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
+    val view = androidx.compose.ui.platform.LocalView.current
     val feel = LocalHapticFeedback.current
+    // As Spotify (read from the phone's vibration log): a tick past the threshold, another when back under it.
+    fun threshold(on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 34) view.performHapticFeedback(if (on) android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE)
+        else if (on) feel.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+    }
     val r = rememberUpdatedState(right)
     val l = rememberUpdatedState(left)
     var dx by remember { mutableFloatStateOf(0f) }
@@ -81,7 +87,7 @@ fun Swipe(back: Color, right: SwipeAction? = null, left: SwipeAction? = null, en
                         val max = if (r.value != null) width * 0.75f else 0f
                         val min = if (l.value != null) -width * 0.75f else 0f
                         dx = (dx + step).coerceIn(min, max)
-                        if (!was && past(dx)) feel.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                        if (was != past(dx)) threshold(!was)
                         change.consume()
                     },
                     onDragEnd = {

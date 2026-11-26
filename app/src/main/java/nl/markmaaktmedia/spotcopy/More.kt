@@ -100,14 +100,27 @@ fun LyricsScreen(onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // On a phone with buttons at the bottom, everything at the bottom moves up out of their way.
     val lift = (nav - 28.dp).coerceAtLeast(0.dp)
+    // Share, as Spotify's: pick the lines first ("Select Lyrics"), then a sheet with the card and where to send it.
+    var picking by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    val chosen = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
+    androidx.activity.compose.BackHandler(enabled = picking && !sharing) { picking = false; chosen.clear() }
     Box(Modifier.fillMaxSize().background(back).tap()) {
         Box(Modifier.padding(top = top).fillMaxWidth().height(67.8.dp)) {
-            Box(Modifier.padding(start = 15.2.dp, top = 16.4.dp).size(42.dp).label("Close").press(0.9f, onClose), contentAlignment = Alignment.Center) { Icon(G.Down, 10.7.dp) }
-            Column(Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt(item.track.title, 13f, weight = Bold, align = TextAlign.Center)
-                Txt(item.track.artistLine(), 13f, Modifier.padding(top = 1.1.dp), align = TextAlign.Center)
-            }
             Box(
+                Modifier.padding(start = 15.2.dp, top = 16.4.dp).size(42.dp).label("Close").press(0.9f) { if (picking) { picking = false; chosen.clear() } else onClose() },
+                contentAlignment = Alignment.Center,
+            ) { Icon(G.Down, 10.7.dp) }
+            Column(Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (picking) {
+                    Txt("Select Lyrics", 13f, weight = Bold, align = TextAlign.Center)
+                    Txt(if (chosen.size == 1) "1 line selected" else "${chosen.size} lines selected", 13f, Modifier.padding(top = 1.1.dp), align = TextAlign.Center)
+                } else {
+                    Txt(item.track.title, 13f, weight = Bold, align = TextAlign.Center)
+                    Txt(item.track.artistLine(), 13f, Modifier.padding(top = 1.1.dp), align = TextAlign.Center)
+                }
+            }
+            if (!picking) Box(
                 Modifier.align(Alignment.TopEnd).padding(end = 15.6.dp, top = 15.4.dp).size(42.dp).label("More")
                     .press(0.9f) { Menus.open = Menu(item = item, from = Now.from, player = true) },
                 contentAlignment = Alignment.Center,
@@ -121,9 +134,19 @@ fun LyricsScreen(onClose: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Txt(if (Store.flag("lrclib", true)) "They aren't in the file, on your server or on LRCLIB." else "Allow looking online in Settings to find more.", 14f, color = dim, lines = 3, align = TextAlign.Center)
                 }
-                is Lyrics.State.Found -> LyricList(state.words, dim)
+                is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back) else LyricList(state.words, dim)
             }
         }
+        if (picking) {
+            val ready = chosen.isNotEmpty()
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 32.4.dp + lift)) {
+                Box(
+                    Modifier.size(114.dp, 48.dp).clip(CircleShape).background(if (ready) Color.White else Color.White.copy(alpha = 0.25f))
+                        .press(0.96f) { if (ready) sharing = true },
+                    contentAlignment = Alignment.Center,
+                ) { Txt("Continue", 15f, color = if (ready) Color.Black else Color.White.copy(alpha = 0.5f), weight = Bold) }
+            }
+        } else {
         // The position line 131 dp above the bottom edge, the times under it, the play button and share at the bottom.
         Column(Modifier.align(Alignment.BottomCenter).padding(bottom = lift).fillMaxWidth()) {
             Box(
@@ -143,10 +166,38 @@ fun LyricsScreen(onClose: () -> Unit) {
                     if (Now.playing) Icon(G.Pause, 21.8.dp, Color.Black) else Icon(G.Play, 20.4.dp, Color.Black, Modifier.padding(start = 2.3.dp))
                 }
                 Box(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 16.5.dp).size(48.dp).label("Share").press(0.9f) { share(context, "${item.track.title} by ${item.track.artistLine()}") },
+                    Modifier.align(Alignment.CenterEnd).padding(end = 16.5.dp).size(48.dp).label("Share")
+                        .press(0.9f) { if (state is Lyrics.State.Found) picking = true else share(context, "${item.track.title} by ${item.track.artistLine()}") },
                     contentAlignment = Alignment.Center,
                 ) { Icon(G.Share, 19.8.dp) }
             }
+        }
+        }
+        val words = (state as? Lyrics.State.Found)?.words
+        if (sharing && words != null) LyricShareSheet(
+            item, chosen.sorted().mapNotNull { words.lines.getOrNull(it)?.text }, back,
+            onEdit = { sharing = false },
+            onClose = { sharing = false; picking = false; chosen.clear() },
+        )
+    }
+}
+
+/** "Select Lyrics": every line white; tap up to five to share, a picked one turns into a white pill as Spotify's. */
+@Composable
+private fun LyricPick(words: Words, chosen: androidx.compose.runtime.snapshots.SnapshotStateList<Int>, back: Color) {
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.9.dp, bottom = 120.dp)) {
+        itemsIndexed(words.lines) { i, line ->
+            val on = i in chosen
+            androidx.compose.material3.Text(
+                line.text.ifBlank { "\u266A" },
+                Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp)).background(if (on) Color.White else Color.Transparent)
+                    .then(if (line.text.isBlank()) Modifier else Modifier.press(0.98f) {
+                        if (on) chosen.remove(i) else if (chosen.size >= 5) Toast.show("You can share up to 5 lines") else chosen.add(i)
+                    })
+                    .padding(horizontal = 17.dp, vertical = 5.dp),
+                color = if (on) back else Color.White, fontSize = 20.7f.sp, lineHeight = (20.7f * 1.14f).sp, fontWeight = Bold, fontFamily = Sans,
+                style = androidx.compose.ui.text.TextStyle(textGeometricTransform = narrow),
+            )
         }
     }
 }

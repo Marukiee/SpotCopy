@@ -30,7 +30,7 @@ enum class G(val aspect: Float = 1f) {
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
     Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle, Timer, Checkbox, CheckSmall, CloseSmall, Trash, SwipeQueue, DevicePhone(74f / 106f), DeviceSpeaker, DeviceGroup, Bluetooth, Dots, Chevron, LyricsTile(59f / 53f), Stats, Recents, Gear(63f / 62f),
     SetAccount, SetContent(19f / 42f), SetPlayback(61f / 59f), SetDevices(63f / 53f), SetOffline, SetQuality(53f / 58f), SetAbout,
-    SetPrivacy(47f / 56f), DataSaver(53f / 48f), OfflineTile(59f / 57f), PrivateTile(63f / 55f),
+    SetPrivacy(47f / 56f), DataSaver(53f / 48f), OfflineTile(59f / 57f), PrivateTile(63f / 55f), Pencil, Link(56f / 57f),
 }
 
 /**
@@ -57,7 +57,7 @@ private val traced = mapOf(
     G.LyricsTile to R.drawable.ic_sp_lyrics, G.Stats to R.drawable.ic_sp_stats, G.Recents to R.drawable.ic_sp_recents, G.Gear to R.drawable.ic_sp_settings,
     G.SetAccount to R.drawable.ic_sp_set_account, G.SetContent to R.drawable.ic_sp_set_content, G.SetPlayback to R.drawable.ic_sp_set_playback,
     G.SetDevices to R.drawable.ic_sp_set_devices, G.SetOffline to R.drawable.ic_sp_set_offline, G.SetQuality to R.drawable.ic_sp_set_quality, G.SetAbout to R.drawable.ic_sp_set_about,
-    G.SetPrivacy to R.drawable.ic_sp_set_privacy, G.DataSaver to R.drawable.ic_sp_datasaver, G.OfflineTile to R.drawable.ic_sp_offline, G.PrivateTile to R.drawable.ic_sp_private,
+    G.SetPrivacy to R.drawable.ic_sp_set_privacy, G.DataSaver to R.drawable.ic_sp_datasaver, G.OfflineTile to R.drawable.ic_sp_offline, G.PrivateTile to R.drawable.ic_sp_private, G.Pencil to R.drawable.ic_sp_pencil, G.Link to R.drawable.ic_sp_link,
 )
 
 /** One icon at a height; the width follows the icon's own proportions. */
@@ -241,7 +241,7 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawLine(back, n(0.5f, 0.26f), n(0.5f, 0.7f), lw, StrokeCap.Round)
             stroke(Path().apply { moveTo(0.32f * w, 0.53f * h); lineTo(0.5f * w, 0.71f * h); lineTo(0.68f * w, 0.53f * h) }, back, lw)
         }
-        G.Handle, G.Timer, G.Checkbox, G.CheckSmall, G.CloseSmall, G.Trash, G.SwipeQueue, G.DevicePhone, G.DeviceSpeaker, G.DeviceGroup, G.Bluetooth, G.Dots, G.Chevron, G.LyricsTile, G.Stats, G.Recents, G.Gear, G.SetAccount, G.SetContent, G.SetPlayback, G.SetDevices, G.SetOffline, G.SetQuality, G.SetAbout, G.SetPrivacy, G.DataSaver, G.OfflineTile, G.PrivateTile -> Unit // traced
+        G.Handle, G.Timer, G.Checkbox, G.CheckSmall, G.CloseSmall, G.Trash, G.SwipeQueue, G.DevicePhone, G.DeviceSpeaker, G.DeviceGroup, G.Bluetooth, G.Dots, G.Chevron, G.LyricsTile, G.Stats, G.Recents, G.Gear, G.SetAccount, G.SetContent, G.SetPlayback, G.SetDevices, G.SetOffline, G.SetQuality, G.SetAbout, G.SetPrivacy, G.DataSaver, G.OfflineTile, G.PrivateTile, G.Pencil, G.Link -> Unit // traced
         G.Tick -> stroke(Path().apply { moveTo(0.06f * w, 0.52f * h); lineTo(0.36f * w, 0.86f * h); lineTo(0.94f * w, 0.12f * h) }, c, h * 0.13f)
         G.AddQueue -> {
             // As PixelPlayer Mac's addQueue (desktop Spotify): a plus, the hook of the queue, and two lines.

@@ -66,12 +66,10 @@ fun Modifier.hold(scale: Float = 0.97f, onLong: (() -> Unit)?, onClick: () -> Un
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) scale else 1f, tween(150, easing = Motion.tap), label = "press")
-    val feel = androidx.compose.ui.platform.LocalHapticFeedback.current
     graphicsLayer { scaleX = s; scaleY = s; alpha = if (pressed) 0.7f else 1f }.then(
         if (onLong == null) Modifier.clickable(interactionSource = source, indication = null, onClick = onClick)
-        else Modifier.combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = {
-            feel.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLong()
-        }),
+        // combinedClickable gives the long-press buzz itself (one LONG_PRESS, as Spotify's); a second one doubled it.
+        else Modifier.combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = onLong),
     )
 }
 

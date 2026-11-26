@@ -28,6 +28,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.layout.Box
@@ -390,10 +392,12 @@ private fun androidx.compose.foundation.layout.BoxScope.Slide(visible: Boolean, 
     val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismiss)
     LaunchedEffect(visible) { if (visible) { job?.cancel(); y = 0f; SheetDrag.shown = 0f } }
     fun move(to: Float) { y = to.coerceAtLeast(0f); SheetDrag.shown = (y / tall).coerceIn(0f, 1f) }
+    // Android's bottom sheet rule, as Spotify's menus behave (measured: dragged 43 % down it still came back): it closes
+    // when where it would end up (a flick carries on a tenth of its speed) is past half its height.
     fun settle(v: Float) {
         job?.cancel()
-        if (y > tall / 3 || v > 1500f) { dismiss.value() }
-        else job = scope.launch { androidx.compose.animation.core.animate(y, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 600f)) { v2, _ -> move(v2) } }
+        if ((y + v * 0.1f) / tall > 0.5f) { dismiss.value() }
+        else job = scope.launch { androidx.compose.animation.core.animate(y, 0f, animationSpec = androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { v2, _ -> move(v2) } }
     }
     val nested = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
@@ -413,7 +417,6 @@ private fun androidx.compose.foundation.layout.BoxScope.Slide(visible: Boolean, 
             }
         }
     }
-    val drag = androidx.compose.foundation.gestures.rememberDraggableState { d -> job?.cancel(); move(y + d) }
     AnimatedVisibility(
         visible,
         modifier = Modifier.align(Alignment.BottomCenter),
@@ -423,7 +426,19 @@ private fun androidx.compose.foundation.layout.BoxScope.Slide(visible: Boolean, 
         Box(
             Modifier.onSizeChanged { tall = it.height.toFloat().coerceAtLeast(1f) }.graphicsLayer { translationY = y }
                 .nestedScroll(nested)
-                .draggable(drag, androidx.compose.foundation.gestures.Orientation.Vertical, onDragStopped = { v -> settle(v) }),
+                // Not Modifier.draggable: the rows' clicks take the touch first, and this still sees the drag.
+                .pointerInput(Unit) {
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    detectVerticalDragGestures(
+                        onDragStart = { tracker.resetTracking(); job?.cancel() },
+                        onVerticalDrag = { change, amount ->
+                            tracker.addPosition(change.uptimeMillis, androidx.compose.ui.geometry.Offset(0f, change.position.y + y))
+                            move(y + amount); change.consume()
+                        },
+                        onDragEnd = { settle(tracker.calculateVelocity().y) },
+                        onDragCancel = { settle(0f) },
+                    )
+                },
         ) { content() }
     }
 }

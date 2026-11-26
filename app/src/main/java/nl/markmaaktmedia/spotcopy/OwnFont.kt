@@ -92,6 +92,14 @@ object OwnFont {
         return "$label, ${found.size} styles"
     }
 
+    /** The font for drawing outside Compose (the lyric card): the imported style nearest [weight], else Figtree. */
+    fun typeface(context: Context, weight: Int): android.graphics.Typeface {
+        val near = dir?.listFiles()?.filter { !it.nameWithoutExtension.endsWith("i") }?.minByOrNull { kotlin.math.abs((it.nameWithoutExtension.drop(1).toIntOrNull() ?: 400) - weight) }
+        near?.let { f -> runCatching { return android.graphics.Typeface.createFromFile(f) } }
+        val figtree = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.figtree_variable)
+        return android.graphics.Typeface.create(figtree ?: android.graphics.Typeface.DEFAULT, weight, false)
+    }
+
     /** Back to Figtree: the copy is wiped. */
     fun reset() {
         dir?.deleteRecursively()
