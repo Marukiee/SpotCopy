@@ -90,6 +90,9 @@ object Now {
         upNext = order(c)
         tick()
         if (Sonos.active != null) Sonos.follow(item)
+        item?.album?.cover?.let(Tints::warm)
+        item?.takeIf { it.album.id != "?" }?.let { Lyrics.of(it) }
+        upNext.firstOrNull()?.let { queue.getOrNull(it) }?.album?.cover?.let(Tints::warm)
         item?.let { now -> if (playing && now.key != counted && now.album.id != "?") { counted = now.key; Store.countPlay(now.key, now.album.artist) } }
         if (media.isNotEmpty()) Store.saveQueue(media.map { it.mediaId }, index, c.currentPosition)
     }

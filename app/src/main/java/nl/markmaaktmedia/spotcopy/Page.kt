@@ -150,7 +150,7 @@ private fun CollectionHead(c: Collection, playingHere: Boolean, play: () -> Unit
 
 private fun meta(c: Collection) = when (c.kind) {
     Kind.Album -> listOf("Album", c.album!!.year, if (c.local) "On this phone" else "Navidrome").filter { it.isNotEmpty() }.joinToString(" • ")
-    Kind.Playlist -> "${c.items.size} songs • ${hours(c.minutes)}"
+    Kind.Playlist -> "${Lib.songs(c.items.size)} • ${hours(c.minutes)}"
     Kind.Artist -> plays(c.items.sumOf { playsOf(it) }) + " plays"
 }
 

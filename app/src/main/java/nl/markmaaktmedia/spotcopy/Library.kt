@@ -113,13 +113,13 @@ object Lib {
         is Ref.Artist -> if (albumsBy(ref.name).isNotEmpty()) open(ref) else null
         is Ref.Tile -> if ((startTiles + genres).any { it.title == ref.title }) open(ref) else null
         Ref.Liked -> open(ref)
-        is Ref.Radio -> open(ref).takeIf { it.items.isNotEmpty() }
+        is Ref.Radio -> if (if (ref.song) item(ref.seed) != null else albumsBy(ref.seed).isNotEmpty()) open(ref) else null
     }
 
     fun open(ref: Ref): Collection = when (ref) {
         Ref.Liked -> {
             val items = Store.likes.mapNotNull(::item)
-            Collection(ref, Kind.Playlist, "Liked Songs", "Playlist • ${items.size} songs", Store.name.ifBlank { "You" }, Art.Liked, 0xFF5038E0, items)
+            Collection(ref, Kind.Playlist, "Liked Songs", "Playlist • ${songs(items.size)}", Store.name.ifBlank { "You" }, Art.Liked, 0xFF5038E0, items)
         }
         is Ref.Mix -> {
             val m = mixes.firstOrNull { it.n == ref.n }
@@ -182,6 +182,8 @@ object Lib {
         val art = if (covers.size >= 4) Art.Four(covers.take(4).map { it.cover }) else Art.One(covers.firstOrNull()?.cover)
         return Collection(ref, Kind.Playlist, title, "Playlist • SpotCopy", "SpotCopy", art, covers.firstOrNull()?.tint ?: 0xFF535353, items)
     }
+
+    fun songs(n: Int) = if (n == 1) "1 song" else "$n songs"
 
     private fun gone(ref: Ref) = Collection(ref, Kind.Playlist, "Not available", "", "", Art.Blank, 0xFF535353, emptyList())
 }

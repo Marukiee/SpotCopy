@@ -372,7 +372,7 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                             ArtView(c.art, 52.dp)
                             Column(Modifier.padding(start = 14.dp)) {
                                 Txt(p.name, 16f, weight = Medium)
-                                Txt("${p.songs.size} songs", 13.5f, color = C.sub)
+                                Txt(Lib.songs(p.songs.size), 13.5f, color = C.sub)
                             }
                         }
                     }

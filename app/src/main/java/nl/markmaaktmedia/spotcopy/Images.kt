@@ -27,6 +27,12 @@ object Tints {
         this.loader = loader
     }
 
+    /** Load a cover at player size ahead of time, so the player opens with it instead of a grey square. */
+    fun warm(model: Any?) {
+        val ctx = context ?: return
+        if (model != null) loader?.enqueue(ImageRequest.Builder(ctx).data(model).size(1080).build())
+    }
+
     fun of(album: Album): Long {
         known[album.id]?.let { return it }
         val ctx = context ?: return GREY
