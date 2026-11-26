@@ -20,7 +20,7 @@ object C {
     val bg = Color(0xFF121212)
     val tile = Color(0xFF2A2A2A)
     val chip = Color(0xFF2A2A2A)
-    val sheet = Color(0xFF242424)
+    val sheet = Color(0xFF1F1F1F)
     val text = Color.White
     val sub = Color(0xFFB3B3B3)
     val dim = Color(0xFF7A7A7A)

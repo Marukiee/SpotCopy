@@ -328,6 +328,7 @@ object Ask {
         data class Delete(val id: String) : Kind
         data object Name : Kind
         data object SonosHost : Kind
+        data object Sleep : Kind
     }
     var open by mutableStateOf<Kind?>(null)
 }
@@ -346,6 +347,7 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                 NameField("Rename playlist", p.name, "Save", start = p.name) { Store.renamePlaylist(p.id, it); done() }
             }
             Ask.Kind.Name -> NameField("What should SpotCopy call you?", "Your name", "Save", start = Store.name) { Store.rename(it); done() }
+            Ask.Kind.Sleep -> SleepSheet(done)
             Ask.Kind.SonosHost -> NameField("Speaker address", "192.168.1.20", "Add") { Store.addSonosHost(it); Sonos.discover(); done(); Toast.show("Looking for the speaker") }
             is Ask.Kind.Delete -> {
                 val p = Store.playlists.firstOrNull { it.id == kind.id } ?: return@Sheet

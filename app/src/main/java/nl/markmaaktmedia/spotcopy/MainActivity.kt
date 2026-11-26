@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // While a speaker plays, the queue must keep moving with the screen off, so the link to the player stays.
-        if (Sonos.active == null) Now.disconnect()
+        if (Sonos.active == null && !Sleep.on) Now.disconnect()
         super.onStop()
     }
 
@@ -328,7 +328,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             LyricsScreen(onClose = { lyrics = false })
         }
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
         }
         // The profile panel slides in from the left over a dark scrim, and back out.
         AnimatedVisibility(drawer, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {

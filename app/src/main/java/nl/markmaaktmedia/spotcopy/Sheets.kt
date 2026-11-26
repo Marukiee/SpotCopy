@@ -160,28 +160,25 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 Txt(item?.track?.artistLine() ?: list?.subtitle.orEmpty(), 13.5f, color = C.sub)
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+        // The line under the header as on Spotify's sheet: #3F3F3F on #1F1F1F.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF3F3F3F)))
         Spacer(Modifier.height(6.dp))
         if (item != null) {
-            val liked = Now.liked(item)
-            MenuRow(if (liked) G.Check else G.AddCircle, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) C.green else C.text) {
-                Now.toggleLike(item); done()
-            }
-            MenuRow(G.Plus, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(listOf(item.key)) }
+            MenuRow(G.AddCircle, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(listOf(item.key)) }
+            // Only inside one of your own playlists: take the song out of it again.
             val mine = menu.from as? Ref.Playlist
             if (mine != null && Store.playlists.any { it.id == mine.id }) MenuRow(G.Close, "Remove from this playlist") { Store.removeFromPlaylist(mine.id, item.key); done() }
-            MenuRow(G.Queue, "Add to queue") { Now.addToQueue(listOf(item)); done(); Toast.show("Added to queue") }
-            MenuRow(G.Next, "Play next") { Now.playNext(listOf(item)); done(); Toast.show("Plays next") }
-            MenuRow(G.Radio, "Go to song radio") { done(); open(Ref.Radio(item.key, song = true)) }
+            MenuRow(G.AddQueue, "Add to queue") { Now.addToQueue(listOf(item)); done(); Toast.show("Added to queue") }
             MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumOf(item.album.id)) }
             MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(item.album.artist)) }
             MenuRow(G.Share, "Share") { done(); share(context, "${item.track.title} by ${item.track.artistLine()}") }
+            SleepRow { done(); Ask.open = Ask.Kind.Sleep }
         } else if (list != null) {
             if (list.kind == Kind.Album) MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(list.owner)) }
             if (list.kind == Kind.Artist) MenuRow(G.Radio, "Go to artist radio") { done(); open(Ref.Radio(list.title, song = false)) }
             if (list.items.isNotEmpty() && list.kind != Kind.Artist) {
-                MenuRow(G.Plus, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(list.items.map { it.key }) }
-                MenuRow(G.Queue, "Add to queue") { Now.addToQueue(list.items); done(); Toast.show("Added to queue") }
+                MenuRow(G.AddCircle, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(list.items.map { it.key }) }
+                MenuRow(G.AddQueue, "Add to queue") { Now.addToQueue(list.items); done(); Toast.show("Added to queue") }
             }
             (list.ref as? Ref.Playlist)?.let { r ->
                 MenuRow(G.Note, "Rename") { done(); Ask.open = Ask.Kind.Rename(r.id) }
@@ -198,4 +195,34 @@ private fun MenuRow(icon: G, label: String, tint: Color = C.text, onClick: () ->
         Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(icon, 22.dp, tint, back = C.sheet) }
         Txt(label, 16f, Modifier.padding(start = 16.dp), weight = Medium)
     }
+}
+
+/** The sleep timer row: shows the time left in green while it runs. */
+@Composable
+private fun SleepRow(onClick: () -> Unit) {
+    val left = Sleep.label()
+    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f, onClick).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { Icon(G.Moon, 22.dp, if (left != null) C.green else C.text, back = C.sheet) }
+        Txt(if (left != null) "Sleep timer: $left" else "Sleep timer", 16f, Modifier.padding(start = 16.dp), color = if (left != null) C.green else C.text, weight = Medium)
+    }
+}
+
+/** Spotify's sleep timer choices, and a way to turn it off while it runs. */
+@Composable
+fun SleepSheet(done: () -> Unit) {
+    Txt("Sleep timer", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
+    if (Sleep.on) Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Sleep.off(); done(); Toast.show("Sleep timer is off") }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Txt("Turn off timer", 16f, color = C.green, weight = Medium)
+        Spacer(Modifier.weight(1f))
+        Txt(Sleep.label().orEmpty(), 14f, color = C.sub)
+    }
+    listOf(5, 10, 15, 30, 45, 60).forEach { m ->
+        Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Sleep.start(m); done(); Toast.show("Your sleep timer is set") }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(if (m == 60) "1 hour" else "$m minutes", 16f, weight = Medium)
+        }
+    }
+    Row(Modifier.fillMaxWidth().height(52.dp).press(0.98f) { Sleep.endOfTrack(); done(); Toast.show("Stops at the end of this song") }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Txt("End of track", 16f, weight = Medium)
+    }
+    Spacer(Modifier.height(8.dp))
 }

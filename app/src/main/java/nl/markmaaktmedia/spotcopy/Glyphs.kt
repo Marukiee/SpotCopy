@@ -28,7 +28,7 @@ enum class G(val aspect: Float = 1f) {
     Home, HomeOn, Search, SearchOn, Library, LibraryOn, Create,
     Shuffle(160f / 146f), Loop(160f / 148f), Prev, Next, Queue, Connect(160f / 150f),
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
-    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand,
+    Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon,
 }
 
 /**
@@ -220,6 +220,29 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawCircle(c, w * 0.12f, center, style = Stroke(lw))
         }
         G.SearchField, G.Expand -> {}
+        G.AddQueue -> {
+            // As PixelPlayer Mac's addQueue (desktop Spotify): a plus, the hook of the queue, and two lines.
+            val lw = w * 0.096f
+            drawLine(c, n(0f, 0.183f), n(0.344f, 0.183f), lw, StrokeCap.Butt)
+            drawLine(c, n(0.172f, 0f), n(0.172f, 0.367f), lw, StrokeCap.Butt)
+            val r = (0.35f - 0.117f) / 2 * h
+            val hook = Path().apply {
+                moveTo(0.5f * w, 0.117f * h); lineTo(0.844f * w, 0.117f * h)
+                arcTo(Rect(Offset(0.844f * w - r, 0.2335f * h - r), Size(r * 2, r * 2)), -90f, 180f, false)
+                lineTo(0.45f * w, 0.35f * h)
+            }
+            stroke(hook, c, lw, StrokeCap.Butt)
+            drawLine(c, n(0.125f, 0.65f), n(1f, 0.65f), lw, StrokeCap.Butt)
+            drawLine(c, n(0.125f, 0.95f), n(1f, 0.95f), lw, StrokeCap.Butt)
+        }
+        G.Moon -> {
+            val moon = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addOval(Rect(n(0.08f, 0.08f), n(0.92f, 0.92f)))
+                addOval(Rect(n(0.36f, -0.06f), n(1.1f, 0.68f)))
+            }
+            drawPath(moon, c)
+        }
         G.Radio -> {
             val lw = line(0.08f)
             drawCircle(c, w * 0.09f, center)
