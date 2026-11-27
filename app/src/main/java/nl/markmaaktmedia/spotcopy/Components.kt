@@ -330,19 +330,22 @@ fun PlaysOn(size: Dp, color: Color) {
 }
 
 /**
- * The equaliser beside what plays: three bars that move while the music plays and sink to three small squares when
- * paused. Each bar rises and falls smoothly on two slow waves of its own that never line up, so they never bounce off
- * the bottom or move in step; play and pause ease the bars into and out of that movement instead of jumping.
+ * The equaliser beside what plays, as Spotify's (recorded on the Oppo at 60 frames a second): three bars that sink to
+ * three small squares when paused. Playing, each bar runs in straight lines through five set heights, one every 0.258 s,
+ * so the pattern repeats every 1.29 s; the heights are four levels between the square and the full box. Every play starts
+ * the pattern from its beginning; the bars rise into it in 0.15 s and drop back to squares in 0.13 s.
  */
 @Composable
 fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier) {
     val playing = Now.playing
     val still = Prefs.reduce
     val level = remember { Animatable(if (playing) 1f else 0f) }
-    androidx.compose.runtime.LaunchedEffect(playing) {
-        level.animateTo(if (playing) 1f else 0f, tween(if (playing) 280 else 360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-    }
     val time = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(playing) {
+        // From standing still the pattern starts over, as on Spotify; a pause undone while sinking just goes on.
+        if (playing && level.value < 0.05f) time.floatValue = 0f
+        level.animateTo(if (playing) 1f else 0f, tween(if (playing) 150 else 130, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
     // The clock runs while the bars move, and on while they sink after a pause.
     androidx.compose.runtime.LaunchedEffect(playing, still) {
         if (still) return@LaunchedEffect
@@ -369,14 +372,24 @@ fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier)
 private val BAR_X = floatArrayOf(0.06f, 0.41f, 0.75f)
 private val BAR_STILL = floatArrayOf(0.55f, 0.9f, 0.4f)
 private const val BAR_MIN = 0.19f
-private val BAR_FAST = floatArrayOf(7.3f, 8.9f, 6.4f)
-private val BAR_SLOW = floatArrayOf(3.1f, 4.3f, 2.7f)
-private val BAR_PHASE = floatArrayOf(0f, 2.1f, 4.2f)
+private const val BAR_STEP = 0.258f
 
-/** A bar's height (share of the box) at [t] seconds: two waves at speeds that never meet, kept between low and full. */
+/** Each bar's five heights in a round, in levels from 0 (the square) to 3 (the full box), measured off Spotify. */
+private val BAR_KEYS = arrayOf(
+    floatArrayOf(0f, 2f, 1f, 3f, 1.75f),
+    floatArrayOf(2f, 1f, 2f, 0f, 3f),
+    floatArrayOf(2f, 0f, 3f, 2f, 1f),
+)
+
+/** A bar's height (share of the box) at [t] seconds: straight from one set height to the next, round after round. */
 private fun barHeight(t: Float, i: Int): Float {
-    val v = 0.5f + 0.3f * kotlin.math.sin(t * BAR_FAST[i] + BAR_PHASE[i]) + 0.2f * kotlin.math.sin(t * BAR_SLOW[i] + BAR_PHASE[i] * 1.7f)
-    return BAR_MIN + (1f - BAR_MIN) * v.coerceIn(0f, 1f)
+    val keys = BAR_KEYS[i]
+    val at = t / BAR_STEP
+    val k = at.toInt()
+    val from = keys[k % keys.size]
+    val to = keys[(k + 1) % keys.size]
+    val lv = from + (to - from) * (at - k)
+    return BAR_MIN + (1f - BAR_MIN) * lv / 3f
 }
 
 /** The app's own mark, where Spotify shows its logo: on mixes and tiles the app makes itself. */

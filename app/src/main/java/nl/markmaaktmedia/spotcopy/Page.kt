@@ -253,7 +253,8 @@ private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null) {
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (current) { PlayingBars(12.dp); Spacer(Modifier.width(8.dp)) }
+                // Spotify (Oppo): the bars 11.2 dp, 7 dp before the title.
+                if (current) { PlayingBars(11.2.dp); Spacer(Modifier.width(5.dp)) }
                 Txt(item.track.title, 16f, color = if (current) C.green else C.text)
             }
             Spacer(Modifier.height(2.dp))
