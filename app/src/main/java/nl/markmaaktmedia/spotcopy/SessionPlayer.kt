@@ -79,6 +79,11 @@ class SessionPlayer(player: Player, private val ownPackage: String) : Forwarding
     override fun pause() { if (steer) { if (there) Now.toggle() } else super.pause() }
     override fun setPlayWhenReady(playWhenReady: Boolean) { if (steer) { if (playWhenReady != there) Now.toggle() } else super.setPlayWhenReady(playWhenReady) }
     override fun seekTo(positionMs: Long) { if (steer) Now.seekMs(positionMs) else super.seekTo(positionMs) }
+    override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+        if (steer && mediaItemIndex == currentMediaItemIndex) Now.seekMs(positionMs) else super.seekTo(mediaItemIndex, positionMs)
+    }
+    override fun seekForward() { if (steer) Now.seekMs(thereMs + seekForwardIncrement) else super.seekForward() }
+    override fun seekBack() { if (steer) Now.seekMs((thereMs - seekBackIncrement).coerceAtLeast(0)) else super.seekBack() }
     // The position here stands still, so the speaker's or phone's decides between the start of the song and the one before.
     override fun seekToPrevious() { if (steer) Now.previous() else super.seekToPrevious() }
 
@@ -133,15 +138,19 @@ class SessionPlayer(player: Player, private val ownPackage: String) : Forwarding
 
     // Telling Android: the player here doesn't hear what happens on the speaker or phone, so changes are looked for.
 
-    private var told: List<Any?> = emptyList()
+    private var told: List<Any?> = listOf(false)
 
-    /** Called a few times a second: when where or how it plays changed, the session and with it Android hear of it. */
+    /**
+     * Called a few times a second: when where or how it plays elsewhere changed, the session and with it Android hear of
+     * it. Playing here, the player tells Android itself; only the moment it comes back here is passed on once.
+     */
     fun check() {
+        if (!elsewhere && told.firstOrNull() == false) return
         val name = Remote.active?.name ?: Sonos.active?.name
         val now = listOf(elsewhere, playWhenReady, playbackState, deviceVolume, deviceInfo.maxVolume, name, if (elsewhere) thereDuration else 0L)
         val moved = elsewhere && there && kotlin.math.abs(thereMs - expectedMs()) > 2500
         if (now == told && !moved) return
-        val nameChanged = told.getOrNull(5) != name || told.isEmpty()
+        val nameChanged = told.getOrNull(5) != name || told.size < 2
         told = now
         toldMs = thereMs; toldAt = android.os.SystemClock.elapsedRealtime(); toldPlaying = elsewhere && there
         val commands = availableCommands
