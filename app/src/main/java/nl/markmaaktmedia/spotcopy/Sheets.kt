@@ -91,18 +91,19 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Txt(Now.device, 24f, Modifier.weight(1f, fill = false), weight = Bold)
-                                    if (active != null) { Spacer(Modifier.width(10.dp)); Icon(G.Chevron, 15.6.dp) }
-                                    // On this phone, Spotify's grey tag with the streaming quality and an arrow to its setting.
-                                    if (active == null && Remote.active == null) Row(
-                                        Modifier.padding(start = 9.1.dp).press(0.95f) { onClose(); Ask.open = Ask.Kind.PhoneQuality },
+                                    // Spotify's grey tag with the quality you hear, also on a speaker or another phone (Spotify shows it for
+                                    // every device). On this phone it and its arrow lead to the quality; on a speaker the row leads to the room.
+                                    val onPhone = active == null && Remote.active == null
+                                    Row(
+                                        Modifier.padding(start = 9.1.dp).then(if (onPhone) Modifier.press(0.95f) { onClose(); Ask.open = Ask.Kind.PhoneQuality } else Modifier),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Box(Modifier.height(18.7.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF404040)).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
-                                            Txt(QUALITY_TAGS[Navidrome.quality] ?: "Original", 11f, color = C.sub, weight = Bold)
+                                            Txt(qualityTag(), 11f, color = C.sub, weight = Bold)
                                         }
-                                        Spacer(Modifier.width(10.dp))
-                                        Icon(G.Chevron, 15.dp, C.sub, back = Card)
+                                        if (onPhone) { Spacer(Modifier.width(10.dp)); Icon(G.Chevron, 15.dp, C.sub, back = Card) }
                                     }
+                                    if (active != null) { Spacer(Modifier.width(10.dp)); Icon(G.Chevron, 15.6.dp) }
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Now.item?.let { Txt("${it.track.title} \u2013 ${it.track.artistLine()}", 14f, color = C.green) }
@@ -243,6 +244,24 @@ data class FileInfo(val format: String, val kbps: Int, val hz: Int, val bits: In
         hz.takeIf { it > 0 }?.let { (if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(java.util.Locale.US, it / 1000.0)) + " kHz" },
         bits.takeIf { it > 0 }?.let { "$it-bit" },
     ).joinToString(" \u2022 ")
+}
+
+/**
+ * Spotify's quality tag for what plays now: "Original" when the file plays as it is (a song on this phone, the other
+ * phone's own copy of it, or streaming set to Original), else the streaming quality from Navidrome (also on a speaker,
+ * which gets the same stream).
+ */
+fun qualityTag(): String {
+    val item = Now.item
+    val streamed = Remote.active == null && Navidrome.quality > 0 && (item == null || !item.album.local)
+    return if (streamed) QUALITY_TAGS[Navidrome.quality] ?: "Original" else "Original"
+}
+
+/** The icon of the device that plays when it isn't this phone, as Spotify shows it in Connect and under the player. */
+fun deviceGlyph(): G = when {
+    Remote.active != null -> G.DevicePhone
+    Sonos.members.size > 1 -> G.DeviceGroup
+    else -> G.DeviceSpeaker
 }
 
 fun size(bytes: Long) = if (bytes >= 1_000_000_000) "%.2f GB".format(java.util.Locale.US, bytes / 1e9) else "%.1f MB".format(java.util.Locale.US, bytes / 1e6)

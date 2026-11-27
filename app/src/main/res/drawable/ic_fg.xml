@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The green round with three arcs, bent and turning up at the ends, symmetrical. Their weight sits in the middle of the round. -->
+<!-- The green round with three arcs, bent and turning up at the ends, symmetrical, their weight in the middle.
+     The round is as large as in Spotify's own icon (56 of 108, on black). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#1ED760" android:pathData="M54,21a33,33 0,1 1,0 66a33,33 0,1 1,0 -66z" />
-    <path android:fillColor="#00000000" android:strokeColor="#121212" android:strokeWidth="6.6" android:strokeLineCap="round" android:pathData="M33,43Q54,50 75,43" />
-    <path android:fillColor="#00000000" android:strokeColor="#121212" android:strokeWidth="5.8" android:strokeLineCap="round" android:pathData="M37,54.5Q54,60.5 71,54.5" />
-    <path android:fillColor="#00000000" android:strokeColor="#121212" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M41.5,66Q54,71 66.5,66" />
+    <path android:fillColor="#1ED760" android:pathData="M54,26a28,28 0,1 1,0 56a28,28 0,1 1,0 -56z" />
+    <path android:fillColor="#00000000" android:strokeColor="#121212" android:strokeWidth="5.6" android:strokeLineCap="round" android:pathData="M36.18,44.67Q54,50.61 71.82,44.67" />
+    <path android:fillColor="#00000000" android:strokeColor="#121212" android:strokeWidth="4.92" android:strokeLineCap="round" android:pathData="M39.58,54.42Q54,59.52 68.42,54.42" />
+    <path android:fillColor="#00000000" android:strokeColor="#121212" android:strokeWidth="4.24" android:strokeLineCap="round" android:pathData="M43.39,64.18Q54,68.42 64.61,64.18" />
 </vector>

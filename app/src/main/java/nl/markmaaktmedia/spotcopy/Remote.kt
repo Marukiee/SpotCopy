@@ -77,7 +77,9 @@ object Remote {
     private var reportedMs = 0L
     private var reportedAt = 0L
     private var moving = false
-    private var steps = 0
+    /** How many steps the other phone's media volume has (its volume keys'), 0 while unknown. */
+    var steps = 0
+        private set
 
     private var link: Link? = null
     /** Counts sessions, so work of an earlier one that is still under way does nothing. */
@@ -620,6 +622,13 @@ object Remote {
             lastVolumeAt = now()
             link?.send(msg(VOLUME).put("v", volume))
         }
+    }
+
+    /** One step of the other phone's own volume up or down, as its volume keys would (PixelPlayer's adjustVolume). */
+    fun adjustVolume(up: Boolean) {
+        val s = steps.takeIf { it > 0 } ?: 15
+        val step = Math.round(volume * s / 100f) + if (up) 1 else -1
+        changeVolume(Math.round(step.coerceIn(0, s) * 100f / s))
     }
 
     // The line

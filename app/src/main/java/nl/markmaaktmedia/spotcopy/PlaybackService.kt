@@ -52,7 +52,9 @@ class PlaybackService : MediaSessionService() {
         relevel = { main.post { level(player) } }
         level(player)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaSession.Builder(this, player)
+        // Android sees the music where it plays: on a speaker or another phone too (SessionPlayer).
+        val shown = SessionPlayer(player, packageName)
+        session = MediaSession.Builder(this, shown)
             .setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
@@ -74,8 +76,15 @@ class PlaybackService : MediaSessionService() {
                     Futures.immediateFuture(items.map { it.buildUpon().setUri(it.requestMetadata.mediaUri ?: it.localConfiguration?.uri).build() }.toMutableList())
             })
             .build()
+        shown.session = session
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat) })
+        // A speaker or phone doesn't tell the player here what it does, so it is looked at a few times a second.
+        watch = object : Runnable {
+            override fun run() { shown.check(); main.postDelayed(this, 400) }
+        }.also { main.post(it) }
     }
+
+    private var watch: Runnable? = null
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
@@ -142,6 +151,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        watch?.let { android.os.Handler(android.os.Looper.getMainLooper()).removeCallbacks(it) }
+        watch = null
         runCatching { enhancer?.release() }
         enhancer = null
         relevel = {}

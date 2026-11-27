@@ -261,8 +261,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             else -> tab = 0
         }
     }
-    // Back closes the top layer first: a sheet, lyrics, the queue, the player, a page, then the tab goes back to Home.
-    BackHandler(enabled = drawer || sheet || lyrics || queue || player || stack.isNotEmpty() || tab != 0) { back() }
+    // Back closes the top layer first: a sheet, Connect, lyrics, the queue, the player, a page, then the tab goes back to Home.
+    BackHandler(enabled = drawer || sheet || devices || lyrics || queue || player || stack.isNotEmpty() || tab != 0) { back() }
 
     // First start: ask what to call you, once, so mixes and lists carry your name.
     LaunchedEffect(Unit) {

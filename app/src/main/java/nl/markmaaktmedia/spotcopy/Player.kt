@@ -182,9 +182,10 @@ fun PlayerScreen(
                         Spacer(Modifier.width(13.dp))
                         if (Now.onPhone) Icon(G.Connect, 17.1.dp, C.text)
                         else {
-                            Icon(if (Remote.active != null) G.DevicePhone else G.Speaker, 16.dp, C.green)
+                            // Spotify (measured on the Oppo, playing on the MacBook): the device's icon and its name as it is, regular, green.
+                            Icon(deviceGlyph(), 16.dp, C.green)
                             Spacer(Modifier.width(8.dp))
-                            Txt(Now.device.uppercase(), 11.5f, color = C.green, weight = Bold, spacing = 1f)
+                            Txt(Now.device, 12f, color = C.green)
                         }
                     }
                     Box(Modifier.size(52.2.dp).label("Share").press(0.9f) { share(context, "${item.track.title} by ${item.track.artistLine()}") }, contentAlignment = Alignment.Center) {

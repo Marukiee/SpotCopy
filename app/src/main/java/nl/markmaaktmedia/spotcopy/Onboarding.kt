@@ -181,8 +181,8 @@ private fun Welcome() {
 @Composable
 private fun Logo(size: Dp, modifier: Modifier = Modifier) {
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        // The icon is drawn for a 108 dp adaptive icon; its green round is 66 of that.
-        Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(size * (108f / 66f)))
+        // The icon is drawn for a 108 dp adaptive icon; its green round is 56 of that.
+        Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(size * (108f / 56f)))
     }
 }
 

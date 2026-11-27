@@ -210,16 +210,19 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
                     Txt(item.track.title, 13.5f, weight = Bold)
                     Txt(item.track.artistLine(), 13f, color = C.sub)
                 } else {
-                    Txt("${item.track.title} • ${item.track.artistLine()}", 13.5f, weight = Bold)
+                    // Spotify while it plays on another device (measured on the Oppo): song and, lighter, artist on one line
+                    // that fades out; under it a green "plays on" mark with the device's name, regular.
+                    TxtPair(item.track.title, item.track.artistLine(), 13.5f, Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (Remote.active != null) G.DevicePhone else G.Speaker, 12.dp, C.green)
-                        Spacer(Modifier.width(5.dp))
-                        Txt(Now.device, 12.5f, color = C.green, weight = Bold)
+                        PlaysOn(11.8.dp, C.green)
+                        Spacer(Modifier.width(5.7.dp))
+                        Txt(Now.device, 12f, color = C.green)
                     }
                 }
             }
+            // The Connect button becomes the green icon of the device that plays.
             Box(Modifier.size(40.dp).label("Devices").press(0.9f, onDevices), contentAlignment = Alignment.Center) {
-                Icon(G.Connect, 20.2.dp, if (Now.onPhone) C.text else C.green)
+                if (Now.onPhone) Icon(G.Connect, 20.2.dp, C.text) else Icon(deviceGlyph(), 19.8.dp, C.green)
             }
             LikeButton(item, 22.5.dp, back, box = 40.dp)
             Box(Modifier.size(40.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {
@@ -302,46 +305,85 @@ fun OutlinePill(label: String, tall: Boolean = false, onClick: () -> Unit) {
     ) { Txt(label, if (tall) 15f else 13f, weight = Bold) }
 }
 
-/** The equaliser beside what plays: it moves while the music plays and stands still when paused. */
+/**
+ * Spotify's mark for music playing on another device, in the mini player: a speaker in a ring that opens to the right,
+ * with a small and a larger sound wave (traced from the Oppo at 8 times its size).
+ */
+@Composable
+fun PlaysOn(size: Dp, color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val s = this.size.width
+        val c = androidx.compose.ui.geometry.Offset(s / 2f, s / 2f)
+        fun arc(r: Float, from: Float, sweep: Float, w: Float) = drawArc(
+            color, from, sweep, false, topLeft = androidx.compose.ui.geometry.Offset(c.x - r * s, c.y - r * s),
+            size = androidx.compose.ui.geometry.Size(2 * r * s, 2 * r * s),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(w * s, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
+        arc(0.457f, 60f, 240f, 0.086f)
+        arc(0.21f, -38f, 76f, 0.078f)
+        arc(0.40f, -42f, 84f, 0.078f)
+        val cone = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0.235f * s, 0.49f * s); lineTo(0.53f * s, 0.275f * s); lineTo(0.53f * s, 0.706f * s); close()
+        }
+        drawPath(cone, color)
+    }
+}
+
+/**
+ * The equaliser beside what plays: three bars that move while the music plays and sink to three small squares when
+ * paused. Each bar rises and falls smoothly on two slow waves of its own that never line up, so they never bounce off
+ * the bottom or move in step; play and pause ease the bars into and out of that movement instead of jumping.
+ */
 @Composable
 fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier) {
-    // Spotify's: three bars 0.19 of the box wide at 0.06, 0.41 and 0.75; paused they sink to three small squares.
-    if (!Now.playing) {
-        androidx.compose.foundation.Canvas(modifier.size(size)) {
-            val w = this.size.width
-            for (x in listOf(0.06f, 0.41f, 0.75f)) drawRect(color, androidx.compose.ui.geometry.Offset(x * w, w * 0.81f), androidx.compose.ui.geometry.Size(0.19f * w, 0.19f * w))
-        }
-        return
+    val playing = Now.playing
+    val still = Prefs.reduce
+    val level = remember { Animatable(if (playing) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(playing) {
+        level.animateTo(if (playing) 1f else 0f, tween(if (playing) 280 else 360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
     }
-    // Reduce animations: the bars stand still at different heights.
-    if (Prefs.reduce) {
-        androidx.compose.foundation.Canvas(modifier.size(size)) {
-            val w = this.size.width
-            listOf(0.06f to 0.55f, 0.41f to 0.9f, 0.75f to 0.4f).forEach { (x, h) -> drawRect(color, androidx.compose.ui.geometry.Offset(x * w, w * (1f - h)), androidx.compose.ui.geometry.Size(0.19f * w, h * w)) }
+    val time = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // The clock runs while the bars move, and on while they sink after a pause.
+    androidx.compose.runtime.LaunchedEffect(playing, still) {
+        if (still) return@LaunchedEffect
+        var last = 0L
+        while (playing || level.value > 0f) {
+            androidx.compose.runtime.withFrameNanos { n -> if (last != 0L) time.floatValue += (n - last) / 1e9f; last = n }
         }
-        return
     }
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "bars")
-    val phase by t.animateFloat(
-        0f, (2 * Math.PI).toFloat(),
-        androidx.compose.animation.core.infiniteRepeatable(tween(1200, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "phase",
-    )
     androidx.compose.foundation.Canvas(modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        listOf(0.06f, 0.41f, 0.75f).forEachIndexed { i, x ->
-            val f = 0.19f + 0.81f * kotlin.math.abs(kotlin.math.sin(phase * (1f + i * 0.35f) + i * 1.3f))
+        val lv = level.value
+        val t = time.floatValue
+        BAR_X.forEachIndexed { i, x ->
+            // Reduce animations: the bars stand still at different heights.
+            val move = if (still) BAR_STILL[i] else barHeight(t, i)
+            val f = BAR_MIN + (move - BAR_MIN) * lv
             drawRect(color, androidx.compose.ui.geometry.Offset(x * w, (1f - f) * h), androidx.compose.ui.geometry.Size(0.19f * w, f * h))
         }
     }
+}
+
+// Spotify's bars: 0.19 of the box wide at 0.06, 0.41 and 0.75; paused they are squares 0.19 high.
+private val BAR_X = floatArrayOf(0.06f, 0.41f, 0.75f)
+private val BAR_STILL = floatArrayOf(0.55f, 0.9f, 0.4f)
+private const val BAR_MIN = 0.19f
+private val BAR_FAST = floatArrayOf(7.3f, 8.9f, 6.4f)
+private val BAR_SLOW = floatArrayOf(3.1f, 4.3f, 2.7f)
+private val BAR_PHASE = floatArrayOf(0f, 2.1f, 4.2f)
+
+/** A bar's height (share of the box) at [t] seconds: two waves at speeds that never meet, kept between low and full. */
+private fun barHeight(t: Float, i: Int): Float {
+    val v = 0.5f + 0.3f * kotlin.math.sin(t * BAR_FAST[i] + BAR_PHASE[i]) + 0.2f * kotlin.math.sin(t * BAR_SLOW[i] + BAR_PHASE[i] * 1.7f)
+    return BAR_MIN + (1f - BAR_MIN) * v.coerceIn(0f, 1f)
 }
 
 /** The app's own mark, where Spotify shows its logo: on mixes and tiles the app makes itself. */
 @Composable
 fun AppMark(size: Dp) {
     Box(Modifier.size(size).clip(CircleShape).background(C.bg)) {
-        Image(painterResource(R.drawable.ic_fg), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.7f; scaleY = 1.7f })
+        Image(painterResource(R.drawable.ic_fg), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.95f; scaleY = 1.95f }) // the green round (56 of 108) just past the edge
     }
 }
 

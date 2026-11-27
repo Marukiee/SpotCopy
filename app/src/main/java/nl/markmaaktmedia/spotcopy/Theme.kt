@@ -16,6 +16,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 
 object C {
     val bg = Color(0xFF121212)
@@ -82,6 +85,31 @@ fun Txt(
         textAlign = align,
         lineHeight = (size * 1.25f).sp,
         style = tight,
+    )
+}
+
+/**
+ * Two texts on one line, the first bold and the second lighter after a dot, that fade out at the end instead of an
+ * ellipsis: Spotify's mini player while the music plays on another device ("Song • Artist").
+ */
+@Composable
+fun TxtPair(first: String, second: String, textSize: Float, modifier: Modifier = Modifier, secondColor: Color = C.sub) {
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)); append(first); pop()
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = secondColor)); append(" \u2022 $second"); pop()
+    }
+    Text(
+        text,
+        modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent {
+            drawContent()
+            val fade = 28.dp.toPx()
+            drawRect(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - fade, endX = size.width),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        },
+        color = C.text, fontSize = textSize.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+        lineHeight = (textSize * 1.25f).sp, style = tight,
     )
 }
 
