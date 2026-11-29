@@ -99,7 +99,8 @@ class PlaybackService : MediaSessionService() {
      * before them), as Spotify plays them: next, not somewhere random in the shuffled order.
      */
     private fun front(player: ExoPlayer, start: Int, count: Int) {
-        if (!player.shuffleModeEnabled || count <= 0) return
+        // Songs that aren't in the queue can't go to the front (a count from another app could otherwise fill the memory).
+        if (!player.shuffleModeEnabled || count <= 0 || start < 0 || count > player.mediaItemCount - start) return
         val t = player.currentTimeline
         if (t.isEmpty) return
         val all = mutableListOf<Int>()
