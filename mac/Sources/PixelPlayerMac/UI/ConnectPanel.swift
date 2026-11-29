@@ -159,7 +159,8 @@ struct ConnectPanel: View {
     private func roomRow(_ room: SonosOutput.Room, indent: CGFloat, tree: TreeLine) -> some View {
         DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true, pending: sonos.isPending(room),
                   indent: indent, tree: tree, menu: { roomMenu(room) }) { sonos.tap(room) }
-            .help(sonos.isOn(room) ? "Take \(room.name) out of the group" : onSonos ? "Add \(room.name) to the group" : "Play only on \(room.name)")
+            .help(sonos.isGrouped(room) ? "Play only on \(room.name)" : sonos.isOn(room) ? "Take \(room.name) out of the group"
+                  : onSonos ? "Add \(room.name) to the group" : "Play on \(room.name)")
     }
 
     /// Under a room's three dots (and a right click), as on the phone: play there alone, add it to what plays, or take it

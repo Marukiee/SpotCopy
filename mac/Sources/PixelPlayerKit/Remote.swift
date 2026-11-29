@@ -65,13 +65,15 @@ public enum RemoteMessage: Sendable, Equatable {
         guard let data = line.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["t"] as? String else { return nil }
         func int(_ key: String) -> Int { (json[key] as? NSNumber)?.intValue ?? 0 }
+        // Times and the volume within sane bounds: a peer sending absurd numbers can't make the sums later overflow.
+        func ms(_ key: String) -> Int { min(max(int(key), -Int(Int32.max)), Int(Int32.max)) }
         func long(_ key: String) -> Int64 { (json[key] as? NSNumber)?.int64Value ?? 0 }
         func bool(_ key: String) -> Bool { (json[key] as? NSNumber)?.boolValue ?? false }
         switch type {
         case "hello": return .hello(name: json["name"] as? String ?? "", role: json["role"] as? String ?? "")
         case "state":
-            return .state(RemoteState(qid: long("qid"), id: json["id"] as? String, foreign: bool("foreign"), positionMs: int("pos"),
-                                      durationMs: int("dur"), playWhenReady: bool("play"), playing: bool("playing"), volume: int("vol")))
+            return .state(RemoteState(qid: long("qid"), id: json["id"] as? String, foreign: bool("foreign"), positionMs: ms("pos"),
+                                      durationMs: ms("dur"), playWhenReady: bool("play"), playing: bool("playing"), volume: min(max(int("vol"), 0), 100)))
         case "queued": return .queued(qid: long("qid"), missing: json["missing"] as? [String] ?? [], found: int("found"))
         case "volume_held": return .volumeHeld
         case "bye": return .bye

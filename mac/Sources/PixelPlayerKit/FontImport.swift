@@ -64,10 +64,14 @@ public enum FontImport {
         let manager = FileManager.default
         var found: [URL] = []
         var zips = 0
+        var folders = Set<String>()
         func walk(_ url: URL) {
             var isFolder: ObjCBool = false
             guard manager.fileExists(atPath: url.path, isDirectory: &isFolder) else { return }
             if isFolder.boolValue {
+                // Each real folder once: a link to the folder itself or a parent (in a download or a dropped folder)
+                // would otherwise make the walk go on and on, and the import with it.
+                guard folders.insert(url.resolvingSymlinksInPath().standardizedFileURL.path).inserted else { return }
                 let items = (try? manager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 items.sorted { $0.lastPathComponent < $1.lastPathComponent }.forEach(walk)
             } else if url.pathExtension.lowercased() == "zip" {

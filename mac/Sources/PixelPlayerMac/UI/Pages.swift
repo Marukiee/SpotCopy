@@ -315,8 +315,11 @@ struct QuickTile: View {
         // The play button lies over the end of the tile, so the title has the whole width when it is not shown.
         .overlay(alignment: .trailing) {
             ZStack {
-                PlayingBars(playing: model.isPlaying)
-                    .opacity(active && !hovering ? 1 : 0)
+                // Only on the tile that plays: hidden bars on the other tiles kept a 60 fps clock running (review).
+                if active {
+                    PlayingBars(playing: model.isPlaying && !hovering)
+                        .opacity(hovering ? 0 : 1)
+                }
                 GreenPlayButton(size: 32, playing: active && model.isPlaying, label: item.title) {
                     model.togglePlay(from: item.title) { Library.shared.songs(for: item.route) }
                 }
@@ -543,9 +546,11 @@ struct TrackListPage: View {
     @LocalState private var genre: String?
     @LocalState private var filterText = ""
     @LocalState private var searching = false
-    /// How far the list is scrolled, and where the play button and the column titles sit in it: past them, Spotify's bar
-    /// with play and title comes in at the top, and the column titles stay under it.
-    @LocalState private var scrolled: CGFloat = 0
+    /// Whether the list is scrolled past the play button and past the column titles: then Spotify's bar with play and title
+    /// comes in at the top, and the column titles stay under it. Only these two change while scrolling, not the offset
+    /// itself, so the page (and its sorting) is not drawn again on every frame (review, 2026-11-29).
+    @LocalState private var barOn = false
+    @LocalState private var columnsOn = false
     @LocalState private var playRowY: CGFloat = 320
     @LocalState private var columnsY: CGFloat = 420
     @LocalState private var position = ScrollPosition()
@@ -641,8 +646,8 @@ struct TrackListPage: View {
                     .padding(.horizontal, margin)
                     .padding(.bottom, 16)
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
-                        TrackRow(index: index + 1, song: song, context: songs, showAlbum: showAlbum, showAdded: showAdded && wide, showCover: showCover,
+                    ForEach(KeyedSong.rows(songs)) { row in
+                        TrackRow(index: row.index + 1, song: row.song, context: songs, showAlbum: showAlbum, showAdded: showAdded && wide, showCover: showCover,
                                  compact: compact)
                     }
                     if songs.isEmpty && (genre != nil || !filterText.isEmpty) {
@@ -668,7 +673,13 @@ struct TrackListPage: View {
         }
         .scrollPosition($position)
         .onChange(of: model.debugScroll) { _, y in if y >= 0 { position.scrollTo(y: y) } }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scrolled = y }
+        .onScrollGeometryChange(for: ScrolledPast.self) { geometry in
+            let y = geometry.contentOffset.y + geometry.contentInsets.top
+            return ScrolledPast(bar: y > playRowY, columns: y > columnsY - 64)
+        } action: { _, past in
+            barOn = past.bar
+            columnsOn = past.columns
+        }
         .ignoresSafeArea(.container, edges: .top)
         .background(alignment: .top) {
             if !dark {
@@ -680,8 +691,6 @@ struct TrackListPage: View {
         // Spotify's bar when the header has gone by (measured: 64 high in the header's colour under black 60%, play 48
         // 16 from the edge, the title 24 bold 8 beside it), and the column titles held under it on #1F1F1F.
         .overlay(alignment: .top) {
-            let barOn = scrolled > playRowY
-            let columnsOn = scrolled > columnsY - 64
             VStack(spacing: 0) {
                 if barOn {
                     HStack(spacing: 8) {
@@ -1204,6 +1213,29 @@ struct SearchPage: View {
         .frame(maxWidth: 1152, alignment: .leading)
         .frame(maxWidth: .infinity)
     }
+}
+
+/// A row of a song list by an id that is unique in the list: a playlist can hold the same song twice, and one id twice in
+/// a ForEach makes SwiftUI draw rows wrongly. The first time a song is its own id, a second time the id and its number.
+struct KeyedSong: Identifiable {
+    let id: String
+    let index: Int
+    let song: Song
+
+    static func rows(_ songs: [Song]) -> [KeyedSong] {
+        var seen: [String: Int] = [:]
+        return songs.enumerated().map { index, song in
+            let earlier = seen[song.id, default: 0]
+            seen[song.id] = earlier + 1
+            return KeyedSong(id: earlier == 0 ? song.id : "\(song.id)#\(earlier)", index: index, song: song)
+        }
+    }
+}
+
+/// Where a list is scrolled to, as far as its bar and column titles care.
+private struct ScrolledPast: Equatable {
+    var bar: Bool
+    var columns: Bool
 }
 
 /// The kinds the chips filter on.
@@ -1969,8 +2001,9 @@ struct ArtistPage: View {
 
     @LocalState private var width: CGFloat = 900
     private let bannerHeight: CGFloat = 360
-    /// How far the page is scrolled: past the play button, Spotify's bar with play and the name comes in at the top.
-    @LocalState private var scrolled: CGFloat = 0
+    /// Whether the page is scrolled past the play button: then Spotify's bar with play and the name comes in at the top.
+    /// Only this flag changes while scrolling, so the page is not drawn again on every frame.
+    @LocalState private var barOn = false
     /// Which releases Discography shows, by its chips.
     @LocalState private var releases: ReleaseKind = .popular
 
@@ -2042,11 +2075,11 @@ struct ArtistPage: View {
                     .allowsHitTesting(false)
             }
         }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scrolled = y }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > bannerHeight + 24 } action: { _, past in barOn = past }
         .background(PP.page)
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .top) {
-            let on = scrolled > bannerHeight + 24
+            let on = barOn
             ZStack {
                 if on {
                     HStack(spacing: 8) {

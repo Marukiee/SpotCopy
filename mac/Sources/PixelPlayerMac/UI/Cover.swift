@@ -229,7 +229,7 @@ actor CoverCache {
                 data = try? Data(contentsOf: picture)
             }
             if let data, let image = NSImage(data: data) {
-                try? data.write(to: file)
+                try? data.write(to: file, options: .atomic)
                 keep(image, key)
                 return image
             }
@@ -239,7 +239,7 @@ actor CoverCache {
         if url == nil { url = await MainActor.run(body: { Library.shared.coverURL(for: album) }) }
         guard let url,
               let (data, _) = try? await URLSession.shared.data(from: url), let image = NSImage(data: data) else { return nil }
-        try? data.write(to: file)
+        try? data.write(to: file, options: .atomic)
         keep(image, key)
         return image
     }

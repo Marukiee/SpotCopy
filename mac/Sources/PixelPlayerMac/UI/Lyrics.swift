@@ -34,7 +34,9 @@ enum LyricsLoader {
             found = await fromServer(client, id: id, artist: song.artist, title: song.title)
         }
         if found == nil, let online { found = Lyrics(lrclib: online) }
-        known[song.id] = .some(found)
+        // A lookup cut off halfway (skipping on while it reads) finds nothing; that is not kept as "no lyrics", or the
+        // song would show none for the rest of the session.
+        if !Task.isCancelled { known[song.id] = .some(found) }
         return found
     }
 
@@ -73,7 +75,13 @@ struct LyricsLines: View {
                 ChordLines(timeline: timeline, current: timeline.index(at: at),
                            progress: song.seconds > 0 ? at / Double(song.seconds) : 0, size: (size * 0.75).rounded())
             } else if Library.shared.isSample {
-                lines(Lyrics(lines: sampleLyrics.map { Lyrics.Line(text: $0) }), current: 3, follow: false)
+                if ProcessInfo.processInfo.environment["PP_SAMPLE_SYNCED"] != nil {
+                    // A scripted check of opening synced lyrics halfway through a song: a line every 12 seconds.
+                    let timed = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Line(time: Double($0.offset * 12), text: $0.element) })
+                    lines(timed, current: timed.index(at: model.position + 0.1), follow: true)
+                } else {
+                    lines(Lyrics(lines: sampleLyrics.map { Lyrics.Line(text: $0) }), current: 3, follow: false)
+                }
             } else if song.id.isEmpty {
                 empty
             } else if let loaded, loaded.songID == song.id {
@@ -122,10 +130,22 @@ struct LyricsLines: View {
             .opacity(follow && !placed ? 0 : 1)
             .onAppear {
                 guard follow else { placed = true; return }
-                if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
-                // One turn later the scroll has landed; then the lines fade in where they belong.
-                DispatchQueue.main.async { withAnimation(Motion.fade) { placed = true } }
+                placed = false
+                // The line sung at that moment, read again each time: the panel is still sliding in at first, and a scroll
+                // asked for before it is laid out is lost, so the lyrics started at the top (Mark, 2026-11-29).
+                let land = {
+                    if let line = lyrics.index(at: model.position + 0.1) { proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.35)) }
+                    else { proxy.scrollTo(-1, anchor: .top) }
+                }
+                land()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                    land()
+                    // Then the lines fade in where they belong; once more when the slide has ended, in case it moved.
+                    DispatchQueue.main.async { withAnimation(Motion.fade) { placed = true } }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { land() }
+                }
             }
+            .onDisappear { placed = false }
             .onChange(of: current) { _, line in
                 guard follow else { return }
                 withAnimation(Motion.panel) {

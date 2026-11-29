@@ -26,6 +26,17 @@ func fontImportChecks() {
         face("Mix-Bold.ttf", 700, intact: false, family: "a r k s"), face("Mix-Bold.woff2", 700),
         face("Mix-BoldItalic.woff", 700, italic: true), face("Mix-Extrabold.woff2", 800),
     ]
+    // A folder with links to itself is walked once, and the font in it is found once.
+    let loop = FileManager.default.temporaryDirectory.appendingPathComponent("font-loop-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: loop, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: loop.appendingPathComponent("Mix-Regular.ttf").path, contents: Data())
+    try? FileManager.default.createSymbolicLink(atPath: loop.appendingPathComponent("again").path, withDestinationPath: ".")
+    try? FileManager.default.createSymbolicLink(atPath: loop.appendingPathComponent("up").path, withDestinationPath: loop.path)
+    let looped = FontImport.collect([loop], unpackingInto: loop.appendingPathComponent("scratch"))
+    let linked = (try? FileManager.default.destinationOfSymbolicLink(atPath: loop.appendingPathComponent("again").path)) == "."
+    check(linked && looped.map(\.lastPathComponent) == ["Mix-Regular.ttf"], "a folder that links to itself is walked once")
+    try? FileManager.default.removeItem(at: loop)
+
     let picked = FontImport.pick(download)
     check(picked.count == 4, "one file per weight and slant")
     check(picked.first { $0.weight == 400 }?.url.lastPathComponent == "Mix-Regular.woff", "a whole WOFF beats a broken TTF")

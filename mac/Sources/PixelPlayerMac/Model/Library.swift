@@ -13,8 +13,9 @@ enum LibraryStatus: Equatable {
 }
 
 /// Where the Navidrome server is, and the token that logs in. The password itself is not kept: only a salt and the md5
-/// token Navidrome checks. Earlier versions kept the password in the keychain, which asked for the login password after
-/// every update (the app is signed with a certificate of its own, so each version looks new to the keychain).
+/// token Navidrome checks, one per server and user, so a token never goes to a server or user it wasn't made for.
+/// Not in the keychain: the app is signed with a certificate of its own, without a team, so the keychain takes every new
+/// version for another app and asks for the login password after each update (seen on 2026-11-25).
 struct ServerSettings: Equatable {
     var server: String
     var user: String
@@ -29,31 +30,19 @@ struct ServerSettings: Equatable {
     func save(password: String?) {
         UserDefaults.standard.set(server, forKey: "navidrome.server")
         UserDefaults.standard.set(user, forKey: "navidrome.user")
-        if let password, !password.isEmpty { Self.store(.make(password: password)) }
+        if let password, !password.isEmpty { store(.make(password: password)) }
     }
 
-    private static func store(_ auth: SubsonicConfig.SavedAuth) {
-        UserDefaults.standard.set(auth.salt, forKey: "navidrome.salt")
-        UserDefaults.standard.set(auth.token, forKey: "navidrome.token")
-    }
+    /// The token kept for this server and user, never one made for another: typing another server or user next to a
+    /// saved password asks for that password once.
+    var savedAuth: SubsonicConfig.SavedAuth? { SavedLogins().auth(server: server, user: user) }
 
-    static var savedAuth: SubsonicConfig.SavedAuth? {
-        guard let salt = UserDefaults.standard.string(forKey: "navidrome.salt"), let token = UserDefaults.standard.string(forKey: "navidrome.token"),
-              !salt.isEmpty, !token.isEmpty else { return nil }
-        return SubsonicConfig.SavedAuth(salt: salt, token: token)
-    }
+    private func store(_ auth: SubsonicConfig.SavedAuth) { SavedLogins().store(auth, server: server, user: user) }
 
+    /// The login for the start of the app. Without a token for this server and user, Settings asks for the password; the
+    /// keychain is never read, as that asks for the login password after an update.
     var config: SubsonicConfig? {
-        guard let url = URL(string: server.hasPrefix("http") ? server : "http://\(server)") else { return nil }
-        if let auth = Self.savedAuth {
-            var config = SubsonicConfig(server: url, user: user, password: "")
-            config.savedAuth = auth
-            return config
-        }
-        // Once, from an earlier version: the password from the keychain becomes a token, and the keychain is not asked again.
-        guard let password = Keychain.password(for: user) else { return nil }
-        let auth = SubsonicConfig.SavedAuth.make(password: password)
-        Self.store(auth)
+        guard let url = URL(string: server.hasPrefix("http") ? server : "http://\(server)"), let auth = savedAuth else { return nil }
         var config = SubsonicConfig(server: url, user: user, password: "")
         config.savedAuth = auth
         return config
@@ -479,9 +468,12 @@ final class Library {
             status = .failed("That is not a server address.")
             return
         }
-        // An empty password with a saved token reconnects with the token.
+        // An empty password reconnects with the token kept for this server and user; another server or user never gets it.
         var config = SubsonicConfig(server: url, user: settings.user, password: password)
-        if password.isEmpty, let auth = ServerSettings.savedAuth { config.savedAuth = auth }
+        if password.isEmpty {
+            guard let auth = settings.savedAuth else { status = .failed("Type the password for this server."); return }
+            config.savedAuth = auth
+        }
         let candidate = SubsonicClient(config: config)
         status = .loading("Connecting")
         do {
@@ -652,7 +644,12 @@ final class Library {
     /// Builds the one library: local files first, each knowing its server twin, and the server songs that have no local copy.
     private func rebuild() {
         let tints: [UInt32] = [0x23408F, 0x5B2A86, 0x14594F, 0x8C3A1E, 0x2B5C8F, 0x0F7C80, 0x4A2C7A]
-        func tint(_ id: String) -> UInt32 { tints[abs(id.hashValue) % tints.count] }
+        // The same colour for an album at every launch: Swift's hashValue changes per launch, so it is counted here (FNV-1a).
+        func tint(_ id: String) -> UInt32 {
+            var hash: UInt64 = 0xcbf29ce484222325
+            for byte in id.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+            return tints[Int(hash % UInt64(tints.count))]
+        }
         func makeAlbum(_ album: SubsonicAlbum) -> Album {
             Album(id: album.id, title: album.name, artist: album.artist ?? "Unknown artist", year: album.year ?? 0, genre: album.genre ?? "",
                   coverArtID: album.coverArt ?? album.id, tint: tint(album.id))

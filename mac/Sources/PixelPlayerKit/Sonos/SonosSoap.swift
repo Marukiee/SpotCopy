@@ -192,7 +192,20 @@ public final class SonosSoapClient: Sendable {
               let h = Int(parts[0]), let m = Int(parts[1]),
               let s = Int(parts[2].split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
         else { return 0 }
+        // A speaker (or something that answers like one) sending absurd numbers gives 0 instead of an overflow crash.
+        guard h.magnitude <= 1_000_000, m.magnitude <= 1_000_000, s.magnitude <= 1_000_000 else { return 0 }
         return ((h * 60 + m) * 60 + s) * 1000
+    }
+
+    /// The speaker's track number (counted from 1) as an index in the queue; -1 when missing or absurd.
+    public static func trackIndex(_ value: String?) -> Int {
+        guard let number = Int(value ?? ""), number.magnitude <= 1_000_000 else { return -1 }
+        return number - 1
+    }
+
+    /// A volume the speaker reports, kept to 0...100; nil when it isn't a number.
+    public static func volume(_ value: String?) -> Int? {
+        Int(value ?? "").map { min(max($0, 0), 100) }
     }
 
     public static func msToHms(_ ms: Int) -> String {

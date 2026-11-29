@@ -85,6 +85,11 @@ private func sonosPureChecks() {
     check(SonosSoapClient.hmsToMs("0:03:41") == 221_000, "sonos: hms to ms")
     check(SonosSoapClient.hmsToMs("1:02:03.500") == 3_723_000, "sonos: hms with fraction")
     check(SonosSoapClient.hmsToMs("NOT_IMPLEMENTED") == 0 && SonosSoapClient.hmsToMs("") == 0 && SonosSoapClient.hmsToMs(nil) == 0, "sonos: bad hms is 0")
+    check(SonosSoapClient.hmsToMs("99999999999999:00:00") == 0 && SonosSoapClient.hmsToMs("0:0:9223372036854775807") == 0, "sonos: absurd hms is 0, not a crash")
+    check(SonosSoapClient.hmsToMs("-0:00:05") == 5_000 && SonosSoapClient.hmsToMs("10:00:00") == 36_000_000, "sonos: normal hms unchanged")
+    check(SonosSoapClient.trackIndex("3") == 2 && SonosSoapClient.trackIndex(nil) == -1 && SonosSoapClient.trackIndex("NOT") == -1, "sonos: track number to index")
+    check(SonosSoapClient.trackIndex("-9223372036854775808") == -1 && SonosSoapClient.trackIndex("0") == -1, "sonos: absurd track number gives -1")
+    check(SonosSoapClient.volume("37") == 37 && SonosSoapClient.volume("") == nil && SonosSoapClient.volume("9223372036854775807") == 100 && SonosSoapClient.volume("-4") == 0, "sonos: volume kept to 0...100")
     check(SonosSoapClient.msToHms(221_999) == "0:03:41" && SonosSoapClient.msToHms(3_723_000) == "1:02:03" && SonosSoapClient.msToHms(-5) == "0:00:00", "sonos: ms to hms")
 
     // Responses and faults
@@ -219,8 +224,12 @@ private func sonosPureChecks() {
     check(SonosController.playStateCommand(wantPlaying: false, transport: "TRANSITIONING") == "Pause", "sonos: TRANSITIONING takes a pause")
     check(SonosController.playStateCommand(wantPlaying: true, transport: "PAUSED_PLAYBACK") == "Play" && SonosController.playStateCommand(wantPlaying: false, transport: "STOPPED") == nil,
           "sonos: play state commands")
-    check(SonosController.groupVolumeTargets(["a": 30, "b": 21], groupVolume: 40) == ["a": 47, "b": 33], "sonos: group volume keeps shares")
-    check(SonosController.groupVolumeTargets(["a": 90, "b": 10], groupVolume: 80) == ["a": 100, "b": 60], "sonos: group volume caps at 100")
+    check(SonosController.groupVolumeTargets(["a": 30, "b": 21], groupVolume: 40) == ["a": 44, "b": 36], "sonos: group volume above the mean, towards 100 together")
+    check(SonosController.groupVolumeTargets(["a": 50, "b": 25], groupVolume: 74) == ["a": 79, "b": 69], "sonos: group volume 50/25 to 74")
+    check(SonosController.groupVolumeTargets(["a": 50, "b": 25], groupVolume: 20) == ["a": 27, "b": 13], "sonos: group volume below the mean, towards 0 together")
+    check(SonosController.groupVolumeTargets(["a": 50, "b": 25], groupVolume: 100) == ["a": 100, "b": 100], "sonos: group volume 100 is all 100")
+    check(SonosController.groupVolumeTargets(["a": 50, "b": 25], groupVolume: 0) == ["a": 0, "b": 0], "sonos: group volume 0 is all 0")
+    check(SonosController.groupVolumeTargets(["a": 90, "b": 10], groupVolume: 80) == ["a": 96, "b": 64], "sonos: group volume 90/10 to 80")
     check(SonosController.groupVolumeTargets(["a": 0, "b": 0], groupVolume: 25) == ["a": 25, "b": 25], "sonos: silent rooms move together")
     check(SonosController.nearestIndex(of: "a", in: ["a", "b", "a", "c", "a"], around: 3) == 2 && SonosController.nearestIndex(of: "z", in: ["a"], around: 0) == -1,
           "sonos: nearest index")

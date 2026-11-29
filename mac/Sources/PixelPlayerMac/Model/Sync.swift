@@ -94,7 +94,8 @@ final class FavoritesSync {
                     }
                 } else {
                     let starred = try await client.starred().song ?? []
-                    var ids = Set(starred.filter { FavoriteIndex.locals(for: Library.key(for: $0), in: library.songKeys).contains(songID) }.map(\.id))
+                    let locals = LocalFavorites(library.songKeys)
+                    var ids = Set(starred.filter { locals.locals(for: Library.key(for: $0)).contains(songID) }.map(\.id))
                     if let own = serverID(for: song, index: index) { ids.insert(own) }
                     try await client.unstar(songIDs: Array(ids))
                     state.base.subtract(ids)
@@ -129,7 +130,8 @@ final class FavoritesSync {
             liked[id] = server
         }
         var targets: [String: Set<String>] = [:]
-        for star in starredSongs { targets[star.id] = FavoriteIndex.locals(for: Library.key(for: star), in: library.songKeys) }
+        let locals = LocalFavorites(library.songKeys)
+        for star in starredSongs { targets[star.id] = locals.locals(for: Library.key(for: star)) }
         let plan = FavoritesMerge.plan(liked: liked, base: state.base, starred: starred, likeTargets: targets)
         for id in plan.toStar {
             do { try await client.star(songIDs: [id]) } catch SubsonicError.server { continue } catch { break }

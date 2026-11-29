@@ -9,7 +9,7 @@
 #   scripts/setup-secrets.sh
 set -euo pipefail
 
-REPO="${PIXELPLAYER_REPO:-Marukiee/PixelPlayer-Mac}"
+REPO="${PIXELPLAYER_REPO:-Marukiee/SpotCopy}"
 DIR="${PIXELPLAYER_KEYSTORES:-$HOME/keystores}"
 
 for file in pixelplayer-mac-signing.p12 pixelplayer-mac-signing.password pixelplayer-update-ed25519.secret; do

@@ -229,15 +229,17 @@ final class Updater {
             guard expected == actual else { throw UpdateError.checksum }
         }
 
-        if let key = Bundle.main.object(forInfoDictionaryKey: "PixelPlayerUpdatePublicKey") as? String,
-           let raw = Data(base64Encoded: key), !key.isEmpty {
-            guard let sigURL = release.sigURL else { throw UpdateError.signature }
-            let signature = Data(base64Encoded: try await text(of: sigURL).trimmingCharacters(in: .whitespacesAndNewlines))
-            guard let signature,
-                  let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: raw),
-                  publicKey.isValidSignature(signature, for: data)
-            else { throw UpdateError.signature }
-        }
+        // Every build carries the key (build-app.sh puts it in). Without it nothing is installed, so the check is never
+        // skipped.
+        guard let key = Bundle.main.object(forInfoDictionaryKey: "PixelPlayerUpdatePublicKey") as? String, !key.isEmpty,
+              let raw = Data(base64Encoded: key)
+        else { throw UpdateError.signature }
+        guard let sigURL = release.sigURL else { throw UpdateError.signature }
+        let signature = Data(base64Encoded: try await text(of: sigURL).trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let signature,
+              let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: raw),
+              publicKey.isValidSignature(signature, for: data)
+        else { throw UpdateError.signature }
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pixelplayer-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

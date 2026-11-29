@@ -17,6 +17,29 @@ func matchingChecks() {
     let index = FavoriteIndex(server: [server, other])
     check(index.serverID(for: local) == "so7", "a local song finds its server id")
     check(FavoriteIndex.locals(for: server, in: [local]) == [local.id], "a star lights up the local copy")
+    // The index built once answers exactly as the lookup per star: accents and case, artist contained in a longer
+    // credit, the same album preferred, server rows by id, a local file with a server id, and no match.
+    let locals: [TrackKey] = [
+        TrackKey(id: "f1", title: "Café del Mar", artist: "Energy 52", album: "Café del Mar", durationMs: 1),
+        TrackKey(id: "f2", title: "cafe DEL mar", artist: "Energy 52 & Friends", album: "Best Of", durationMs: 2),
+        TrackKey(id: "f3", title: "Café del Mar", artist: "Someone Else", album: "Café del Mar", durationMs: 3),
+        TrackKey(id: "f4", title: "Lighthouse", artist: "Nova Lind", album: "Shore", durationMs: 4),
+        TrackKey(id: "f5", title: "Lighthouse", artist: "Nova Lind", album: "Live", durationMs: 5),
+        TrackKey(id: "so4", title: "Lighthouse", artist: "Nova Lind", album: "Shore", durationMs: 4, serverID: "so4"),
+        TrackKey(id: "f6", title: "Lighthouse", artist: "Nova Lind", album: "Other", durationMs: 4, serverID: "so4"),
+        TrackKey(id: "f7", title: "Alone", artist: "", album: "", durationMs: 6),
+    ]
+    let stars: [TrackKey] = [
+        TrackKey(id: "so1", title: "Cafe del Mar", artist: "energy 52", album: "Café del Mar", durationMs: 1, serverID: "so1"),
+        TrackKey(id: "so2", title: "Café del Mar", artist: "Energy 52", album: "Nowhere", durationMs: 1, serverID: "so2"),
+        TrackKey(id: "so4", title: "Lighthouse", artist: "Nova Lind", album: "Shore", durationMs: 4, serverID: "so4"),
+        TrackKey(id: "so5", title: "Lighthouse", artist: "Nova", album: "Elsewhere", durationMs: 4, serverID: "so5"),
+        TrackKey(id: "so6", title: "Missing", artist: "Nobody", album: "", durationMs: 1, serverID: "so6"),
+        TrackKey(id: "so7", title: "Alone", artist: "", album: "", durationMs: 6, serverID: nil),
+    ]
+    let grouped = LocalFavorites(locals)
+    check(stars.allSatisfy { grouped.locals(for: $0) == FavoriteIndex.locals(for: $0, in: locals) }, "the grouped local index answers as the lookup per star")
+    check(grouped.locals(for: stars[2]) == ["f4", "so4", "f6"], "a star finds its same-album file and its own server rows")
 
     // A first sync: the server has stars, the Mac has none yet. Only additions, never a removal.
     let starred: Set<String> = ["so1", "so2", "so3"]
