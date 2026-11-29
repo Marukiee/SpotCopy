@@ -22,6 +22,21 @@ public struct SubsonicConfig: Sendable, Equatable {
             let salt = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()
             return SavedAuth(salt: salt, token: SubsonicClient.token(password: password, salt: salt))
         }
+
+        /// The server and user a saved token belongs to, written one way however it was typed, so a token only ever goes
+        /// back to the server and user it was made for. No scheme means http, as the app reads it; the house address and
+        /// the domain of the same server are two different servers here.
+        public static func owner(server: String, user: String) -> String? {
+            let typed = server.trimmingCharacters(in: .whitespacesAndNewlines)
+            let user = user.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !typed.isEmpty, !user.isEmpty,
+                  let parts = URLComponents(string: typed.contains("://") ? typed : "http://" + typed),
+                  let scheme = parts.scheme?.lowercased(), let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
+            let port = parts.port.flatMap { (scheme == "http" && $0 == 80) || (scheme == "https" && $0 == 443) ? nil : $0 }
+            var path = parts.path
+            while path.hasSuffix("/") { path.removeLast() }
+            return "\(scheme)://\(host)\(port.map { ":\($0)" } ?? "")\(path)|\(user)"
+        }
     }
 
     public init(server: URL, user: String, password: String, client: String = "PixelPlayerMac", version: String = "1.16.1") {
@@ -30,6 +45,41 @@ public struct SubsonicConfig: Sendable, Equatable {
         self.password = password
         self.client = client
         self.version = version
+    }
+}
+
+/// The kept Navidrome tokens, one per server and user (see `SavedAuth.owner`), in the app's settings. The one token of
+/// earlier versions belongs to the server and user saved with it, and moves there once, so an update logs nobody out.
+public struct SavedLogins {
+    static let key = "navidrome.logins"
+    private let defaults: UserDefaults
+    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    public func auth(server: String, user: String) -> SubsonicConfig.SavedAuth? {
+        guard let owner = SubsonicConfig.SavedAuth.owner(server: server, user: user), let kept = all()[owner],
+              let salt = kept["salt"], let token = kept["token"], !salt.isEmpty, !token.isEmpty else { return nil }
+        return SubsonicConfig.SavedAuth(salt: salt, token: token)
+    }
+
+    public func store(_ auth: SubsonicConfig.SavedAuth, server: String, user: String) {
+        guard let owner = SubsonicConfig.SavedAuth.owner(server: server, user: user) else { return }
+        var logins = all()
+        logins[owner] = ["salt": auth.salt, "token": auth.token]
+        defaults.set(logins, forKey: Self.key)
+    }
+
+    private func all() -> [String: [String: String]] {
+        var logins = defaults.dictionary(forKey: Self.key) as? [String: [String: String]] ?? [:]
+        if let salt = defaults.string(forKey: "navidrome.salt"), let token = defaults.string(forKey: "navidrome.token") {
+            if !salt.isEmpty, !token.isEmpty, let server = defaults.string(forKey: "navidrome.server"), let user = defaults.string(forKey: "navidrome.user"),
+               let owner = SubsonicConfig.SavedAuth.owner(server: server, user: user), logins[owner] == nil {
+                logins[owner] = ["salt": salt, "token": token]
+                defaults.set(logins, forKey: Self.key)
+            }
+            defaults.removeObject(forKey: "navidrome.salt")
+            defaults.removeObject(forKey: "navidrome.token")
+        }
+        return logins
     }
 }
 

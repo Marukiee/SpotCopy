@@ -104,14 +104,14 @@ private struct SourcesPane: View {
             Section {
                 TextField("Server", text: $server, prompt: Text("http://server:4533"))
                 TextField("User", text: $user)
-                SecureField("Password", text: $password, prompt: Text(ServerSettings.savedAuth != nil ? "Saved" : ""))
+                SecureField("Password", text: $password, prompt: Text(ServerSettings(server: server, user: user).savedAuth != nil ? "Saved" : ""))
                 LabeledContent("Status") {
                     HStack(spacing: 8) {
                         statusText
                         Button(library.client == nil ? "Connect" : "Reconnect") {
                             Task { await library.connect(ServerSettings(server: server, user: user), password: password) }
                         }
-                        .disabled(server.isEmpty || user.isEmpty || (password.isEmpty && ServerSettings.savedAuth == nil) || library.isSample)
+                        .disabled(server.isEmpty || user.isEmpty || (password.isEmpty && ServerSettings(server: server, user: user).savedAuth == nil) || library.isSample)
                     }
                 }
                 SaveMixesToggle()

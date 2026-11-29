@@ -44,4 +44,39 @@ func remoteChecks() {
     check(url.contains("s=\(config.savedAuth!.salt)") && url.contains("t=\(SubsonicClient.token(password: "secret", salt: config.savedAuth!.salt))"),
           "a saved token logs in with its own salt")
     check(SubsonicClient(config: config).streamURL(id: "so-1").absoluteString == url, "a saved token gives the same address each time")
+
+    // A saved token only goes back to the server and user it was made for.
+    let owner = SubsonicConfig.SavedAuth.owner
+    check(owner("http://music.local:4533", "listener") == "http://music.local:4533|listener", "token owner: server and user")
+    check(owner("music.local:4533", "listener") == owner("http://music.local:4533/", " listener "), "token owner: no scheme is http, slash and spaces ignored")
+    check(owner("HTTP://Music.Local:4533", "listener") == owner("http://music.local:4533", "listener"), "token owner: scheme and host in any case")
+    check(owner("http://music.local:80", "listener") == owner("http://music.local", "listener"), "token owner: the default port is the same server")
+    check(owner("http://192.168.1.20:4533", "listener") != owner("https://music.example.org", "listener"), "token owner: house address and domain are two servers")
+    check(owner("http://music.local:4533", "listener") != owner("http://music.local:4534", "listener"), "token owner: another port is another server")
+    check(owner("http://music.local:4533", "listener") != owner("https://music.local:4533", "listener"), "token owner: https is another server")
+    check(owner("http://music.local:4533", "listener") != owner("http://music.local:4533", "other"), "token owner: another user")
+    check(owner("", "listener") == nil && owner("http://music.local", "") == nil, "token owner: none without server or user")
+
+    // Kept per server and user, in a settings file of its own here, never the app's.
+    let suite = "pixelplayer.checks.logins"
+    if let defaults = UserDefaults(suiteName: suite) {
+        defaults.removePersistentDomain(forName: suite)
+        // The single token of an earlier version moves to the server and user saved with it.
+        defaults.set("music.local:4533", forKey: "navidrome.server")
+        defaults.set("listener", forKey: "navidrome.user")
+        defaults.set("abc123", forKey: "navidrome.salt")
+        defaults.set("tok", forKey: "navidrome.token")
+        let logins = SavedLogins(defaults: defaults)
+        check(logins.auth(server: "http://music.local:4533/", user: "listener") == SubsonicConfig.SavedAuth(salt: "abc123", token: "tok"),
+              "saved logins: the old token stays for its own server")
+        check(defaults.string(forKey: "navidrome.salt") == nil && defaults.string(forKey: "navidrome.token") == nil, "saved logins: the old keys are gone")
+        check(logins.auth(server: "https://music.example.org", user: "listener") == nil, "saved logins: no token for another server")
+        check(logins.auth(server: "music.local:4533", user: "other") == nil, "saved logins: no token for another user")
+        logins.store(SubsonicConfig.SavedAuth(salt: "s2", token: "t2"), server: "https://music.example.org", user: "listener")
+        check(logins.auth(server: "https://music.example.org", user: "listener")?.token == "t2"
+              && logins.auth(server: "music.local:4533", user: "listener")?.token == "tok", "saved logins: house address and domain each keep their own")
+        logins.store(SubsonicConfig.SavedAuth(salt: "s3", token: "t3"), server: "music.local:4533", user: "listener")
+        check(logins.auth(server: "music.local:4533", user: "listener")?.token == "t3", "saved logins: a new password replaces the token")
+        defaults.removePersistentDomain(forName: suite)
+    } else { check(false, "saved logins: a settings file for the check") }
 }
