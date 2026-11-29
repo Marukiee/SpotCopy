@@ -41,7 +41,7 @@ struct ConnectPanel: View {
                         // Every speaker (Mark, 2026-11-29): one in the group green with a green check, another with an
                         // empty round under the pointer; a click links it to the group, or takes it out again.
                         ForEach(sonos.rooms) { room in
-                            DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true) {
+                            DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true, pending: sonos.isPending(room)) {
                                 sonos.setRoom(room, on: !sonos.isOn(room))
                             }
                             .help(sonos.isOn(room) ? "Take \(room.name) out of the group" : onSonos ? "Add \(room.name) to the group" : "Play on \(room.name)")
@@ -156,6 +156,8 @@ private struct DeviceRow: View {
     var chosen = false
     /// A speaker that can join the group: an empty round at the end under the pointer.
     var selectable = false
+    /// Just tapped and not there yet: the round turns into a spinner until the speaker really plays (or has left).
+    var pending = false
     let action: () -> Void
     @LocalState private var hovering = false
 
@@ -168,13 +170,20 @@ private struct DeviceRow: View {
                 if let detail { Text(detail).font(.mix(14)).foregroundStyle(PP.subdued).lineLimit(2) }
             }
             Spacer(minLength: 8)
-            if chosen {
-                PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
-                    .frame(width: 28, height: 28)
-            } else if selectable && hovering {
-                Circle().strokeBorder(PP.subdued, lineWidth: 1.5).frame(width: 16, height: 16)
-                    .frame(width: 28, height: 28)
+            ZStack {
+                if pending {
+                    ConnectSpinner().frame(width: 16, height: 16)
+                        .transition(.opacity)
+                } else if chosen {
+                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                } else if selectable && hovering {
+                    Circle().strokeBorder(PP.subdued, lineWidth: 1.5).frame(width: 16, height: 16)
+                }
             }
+            .frame(width: 28, height: 28)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: pending)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: chosen)
         }
         .padding(.horizontal, 12)
         .frame(minHeight: 56)
@@ -183,6 +192,22 @@ private struct DeviceRow: View {
         .onTapGesture(perform: action)
         .onHover { hovering = $0 && !Debug.active }
         .animation(nil, value: hovering)
+    }
+}
+
+/// The round of a speaker on its way: the grey ring with a green arc going round, as big as the check it turns into.
+private struct ConnectSpinner: View {
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let turn = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+            ZStack {
+                Circle().strokeBorder(PP.subdued.opacity(0.5), lineWidth: 1.5)
+                Circle().inset(by: 0.75).trim(from: 0, to: 0.28)
+                    .stroke(PP.primary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .rotationEffect(.degrees(turn * 360 - 90))
+            }
+        }
+        .accessibilityLabel("Connecting")
     }
 }
 

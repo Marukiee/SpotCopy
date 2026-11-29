@@ -19,6 +19,9 @@ final class SonosOutput {
     /// A short line in Connect about what just happened (a takeover, a skipped song, an unreachable server).
     private(set) var note: String?
     private(set) var connecting = false
+    /// Rooms just tapped in Connect that are not where they were asked to be yet, with whether they should play along:
+    /// Connect shows a spinner in place of the round until the speaker really plays (or has really left the group).
+    private(set) var pending: [String: Bool] = [:]
 
     var controlsPlayback: Bool { connecting || session != nil }
 
@@ -116,12 +119,21 @@ final class SonosOutput {
         }
     }
 
+    func isPending(_ room: Room) -> Bool { pending[room.id] != nil }
+
     func setRoom(_ room: Room, on: Bool) {
         if sample {
-            if on { model.group.insert(room.id) } else { model.group.remove(room.id) }
+            // The sample speakers take a moment too, as real ones do, so the spinner can be seen.
+            markPending(room.id, on: on)
+            Task {
+                try? await Task.sleep(for: .milliseconds(Debug.active ? 2500 : 1200))
+                if on { model.group.insert(room.id) } else { model.group.remove(room.id) }
+                pending[room.id] = nil
+            }
             return
         }
         guard let controller = ensureController() else { return }
+        markPending(room.id, on: on)
         if let group = session?.group {
             var others = Set(group.members.map(\.uuid)).subtracting([group.coordinatorUUID])
             if on {
@@ -140,7 +152,7 @@ final class SonosOutput {
     }
 
     private func start(groupID: String, controller: SonosController) {
-        guard !model.current.id.isEmpty else { note = "Play a song first."; return }
+        guard !model.current.id.isEmpty else { note = "Play a song first."; pending = [:]; return }
         model.refreshFromLibrary()
         // The speaker fetches the music from Navidrome. Without the server's copy of the song that plays it would skip
         // song after song (as it did through 25 songs on 2026-11-26), so it does not take over: the Mac plays on.
@@ -151,6 +163,7 @@ final class SonosOutput {
                 SonosLog.write("connect refused: \(model.current.title) has no server copy, library=\(Library.shared.status)")
                 note = Library.shared.client == nil ? "Sign in to Navidrome first: the speaker plays from your server."
                     : "\(model.current.title) is only on this Mac, so the speaker can't play it. Pick a song from your server."
+                pending = [:]
             }
             return
         }
@@ -174,6 +187,7 @@ final class SonosOutput {
             connecting = false
             // The speakers did not take it: the Mac plays on from the same spot.
             if !ok, session == nil {
+                pending = [:]
                 ended()
                 if model.isPlaying { Playback.shared.setPlaying(true) }
             }
@@ -194,6 +208,7 @@ final class SonosOutput {
             note = nil
             if case .loading = Library.shared.status {
                 note = "Your library is still loading. Try again in a moment."
+                pending = [:]
                 return
             }
             start(groupID: groupID, controller: controller)
@@ -209,6 +224,7 @@ final class SonosOutput {
             session = nil
             connecting = false
             ended()
+            settlePending()
             if playing { Playback.shared.setPlaying(true) }
         }
     }
@@ -219,7 +235,29 @@ final class SonosOutput {
         Task { await controller.switchToLocal() }
         session = nil
         connecting = false
+        pending = [:]
         ended()
+    }
+
+    /// Waits for a tapped room. A speaker that never gets there lets go of the spinner after 20 seconds.
+    private func markPending(_ id: String, on: Bool) {
+        pending[id] = on
+        Task {
+            try? await Task.sleep(for: .seconds(20))
+            if pending[id] == on { pending[id] = nil }
+        }
+    }
+
+    /// A tapped room is there once it is in the group, the group took over and, while the music plays, the speaker
+    /// plays it too; or once it is out of the group.
+    private func settlePending() {
+        guard !pending.isEmpty else { return }
+        for (id, on) in pending {
+            let inGroup = session?.group.members.contains { $0.uuid == id } ?? false
+            let there = on ? inGroup && !connecting && session?.isConnecting == false && (!model.isPlaying || session?.transportState == "PLAYING")
+                : !inGroup
+            if there { pending[id] = nil }
+        }
     }
 
     private func ended() {
@@ -283,9 +321,11 @@ final class SonosOutput {
             session = state
             if state != nil { connecting = false }
             if state == nil, had { ended() }
+            settlePending()
         case .message(let message):
             note = Self.text(message)
         }
+        if case .groups = event { settlePending() }
     }
 
     private static func text(_ message: SonosMessage) -> String {
