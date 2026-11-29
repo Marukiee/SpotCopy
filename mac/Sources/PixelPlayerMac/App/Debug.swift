@@ -397,7 +397,11 @@ enum Debug {
             ChordsModel.shared.pasteText = value == "1" ? ChordSamples.pasted : ""
             ChordsModel.shared.adding = value == "0" ? nil : model.current
         case "chordimport":
-            ChordsModel.shared.importing = value == "1"
+            // `chordimport:<folder>` imports the chord files in that folder and shows the list, `chordimport:0` closes it.
+            if value == "0" { ChordsModel.shared.imported = nil } else { ChordsModel.shared.importFiles([URL(fileURLWithPath: value)]) }
+        case "chordedit":
+            // `chordedit:1` opens Edit chords (or Add chords) for the song that plays, as its menu does.
+            if value == "1" { ChordsModel.shared.edit(model.current) } else { ChordsModel.shared.adding = nil }
         case "render":
             // `render:<name>[:sheet]` draws the window (or its sheet) into a picture without the screen, so it also works
             // while the screen is locked. Glass and materials come out flat; for checking content, not looks.

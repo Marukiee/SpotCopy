@@ -47,14 +47,19 @@ public struct ChordSheet: Equatable, Sendable {
 
     public var title: String?
     public var artist: String?
+    /// The album and length of the song it was saved for, so it is found again among several of the same name.
+    public var album: String?
+    public var duration: Int?
     public var key: String?
     /// The capo the chords are written for (Ultimate Guitar's "Capo: 2nd fret"), 0 without one.
     public var capo: Int
     public var lines: [Line]
 
-    public init(title: String? = nil, artist: String? = nil, key: String? = nil, capo: Int = 0, lines: [Line]) {
+    public init(title: String? = nil, artist: String? = nil, album: String? = nil, duration: Int? = nil, key: String? = nil, capo: Int = 0, lines: [Line]) {
         self.title = title
         self.artist = artist
+        self.album = album
+        self.duration = duration
         self.key = key
         self.capo = capo
         self.lines = lines
@@ -172,6 +177,11 @@ public enum ChordPro {
                 switch name {
                 case "title", "t": sheet.title = value.isEmpty ? nil : value
                 case "artist", "subtitle", "st": if sheet.artist == nil, !value.isEmpty { sheet.artist = value }
+                case "album": sheet.album = value.isEmpty ? nil : value
+                case "duration":
+                    // Seconds, or minutes and seconds.
+                    let parts = value.split(separator: ":").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                    sheet.duration = parts.count == 2 ? parts[0] * 60 + parts[1] : parts.first
                 case "key", "k": sheet.key = value.isEmpty ? nil : value
                 case "capo": sheet.capo = Int(value.filter(\.isNumber)) ?? 0
                 case "comment", "c", "ci", "comment_italic", "cb", "comment_box", "highlight":
@@ -229,6 +239,8 @@ public enum ChordPro {
         var out: [String] = []
         if let title = sheet.title { out.append("{title: \(title)}") }
         if let artist = sheet.artist { out.append("{artist: \(artist)}") }
+        if let album = sheet.album { out.append("{album: \(album)}") }
+        if let duration = sheet.duration { out.append("{duration: \(duration / 60):\(String(format: "%02d", duration % 60))}") }
         if let key = sheet.key { out.append("{key: \(key)}") }
         if sheet.capo > 0 { out.append("{capo: \(sheet.capo)}") }
         if !out.isEmpty { out.append("") }
@@ -395,7 +407,14 @@ public enum UltimateGuitar {
         let characters = Array(words.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression))
         let indent = characters.prefix { $0 == " " }.count
         var parts: [ChordSheet.Part] = []
-        let sorted = chords.sorted { $0.column < $1.column }
+        var sorted = chords.sorted { $0.column < $1.column }.map { (name: $0.name, column: $0.column) }
+        // A chord one column off, on the space before a word, belongs to that word.
+        for n in sorted.indices {
+            var column = sorted[n].column
+            while column < characters.count, characters[column] == " ", column + 1 < characters.count,
+                  n + 1 == sorted.count || column + 1 < sorted[n + 1].column { column += 1 }
+            sorted[n].column = column
+        }
         let firstColumn = sorted.first.map { min($0.column, characters.count) } ?? characters.count
         if firstColumn > indent { parts.append(ChordSheet.Part(text: String(characters[indent..<firstColumn]))) }
         for (n, chord) in sorted.enumerated() {

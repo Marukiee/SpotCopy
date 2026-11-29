@@ -66,12 +66,12 @@ struct LyricsLines: View {
     var body: some View {
         let song = model.current
         VStack(alignment: .leading, spacing: 0) {
-            if ChordsModel.shared.on, let sheet = ChordsModel.shared.shapes(for: song),
-               Library.shared.isSample || loaded?.songID == song.id {
-                // Chords over the words, timed by the lyrics when they are synced.
-                let lyrics = Library.shared.isSample ? sampleTimedLyrics : loaded?.lyrics
-                let timeline = ChordTimeline.make(sheet: sheet, lyrics: lyrics, duration: Double(song.seconds))
-                ChordLines(timeline: timeline, current: timeline.index(at: Library.shared.isSample ? 21 : model.position + 0.1), size: (size * 0.75).rounded())
+            if ChordsModel.shared.on, Library.shared.isSample || loaded?.songID == song.id,
+               let timeline = ChordsModel.shared.timeline(for: song, lyrics: Library.shared.isSample ? sampleTimedLyrics : loaded?.lyrics) {
+                // Chords over the words, timed by the lyrics when they are synced; otherwise the sheet scrolls along.
+                let at = Library.shared.isSample ? 21 : model.position + 0.1
+                ChordLines(timeline: timeline, current: timeline.index(at: at),
+                           progress: song.seconds > 0 ? at / Double(song.seconds) : 0, size: (size * 0.75).rounded())
             } else if Library.shared.isSample {
                 lines(Lyrics(lines: sampleLyrics.map { Lyrics.Line(text: $0) }), current: 3, follow: false)
             } else if song.id.isEmpty {

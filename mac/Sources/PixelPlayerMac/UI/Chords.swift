@@ -1,42 +1,182 @@
 import SwiftUI
 import PixelPlayerKit
 
-/// Chords with the lyrics: on or off (remembered), and per song the capo and how far the sound is transposed.
+/// Chords with the lyrics: on or off (remembered), the chords library (a folder of ChordPro files, for instance one that
+/// Syncthing shares with the phone), and per song the capo and how far the sound is transposed.
 @MainActor @Observable
 final class ChordsModel {
     static let shared = ChordsModel()
+    private static let env = ProcessInfo.processInfo.environment
 
     var on: Bool { didSet { if !Debug.active { UserDefaults.standard.set(on, forKey: "chords.on") } } }
-    private var capos: [String: Int] = [:]
-    private var transposes: [String: Int] = [:]
-    /// The song whose chords are being pasted, while that sheet is open.
+    /// Every chord in Spotify's green; off (the default), the chords take the colour of the words and the line playing
+    /// now has them green.
+    var allGreen: Bool { didSet { if !Debug.active { UserDefaults.standard.set(allGreen, forKey: "chords.allGreen") } } }
+    /// The folder the chords are kept in; nil is the app's own folder.
+    private(set) var chosenFolder: URL?
+    private(set) var entries: [ChordLibrary.Entry] = []
+    /// Per song (by artist and title), remembered on this Mac.
+    private var capos: [String: Int]
+    private var transposes: [String: Int]
+    /// The song whose chords are being pasted or edited, while that sheet is open.
     var adding: Song?
-    /// What Add chords opens with (a scripted run pastes a made-up page).
+    /// What Add chords opens with: the song's chords when it has them, or a made-up page in a scripted run.
     var pasteText = ""
-    var importing = false
-
-    /// The colour of the chord names: Spotify's green, or the tint of the words (`PP_CHORD_COLOR=tint` in a scripted run).
-    let green = ProcessInfo.processInfo.environment["PP_CHORD_COLOR"] != "tint"
+    /// What the last import found, while its list shows.
+    var imported: [ChordImportSheet.Item]?
 
     private init() {
-        on = Debug.active ? false : UserDefaults.standard.bool(forKey: "chords.on")
+        let defaults = UserDefaults.standard
+        on = Debug.active ? false : defaults.bool(forKey: "chords.on")
+        allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
+        capos = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.capo") as? [String: Int] ?? [:])
+        transposes = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.transpose") as? [String: Int] ?? [:])
+        if let path = Self.env["PP_CHORDS_FOLDER"] { chosenFolder = URL(fileURLWithPath: path) }
+        else if !Debug.active, let path = defaults.string(forKey: "chords.folder") { chosenFolder = URL(fileURLWithPath: path) }
+        reload()
+    }
+
+    /// The app's own folder, used until another is chosen. A scripted run keeps its own.
+    static var ownFolder: URL {
+        if let debug = Debug.directory { return debug.appendingPathComponent("chords") }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("PixelPlayer/Chords")
+    }
+
+    var folder: URL { chosenFolder ?? Self.ownFolder }
+    var library: ChordLibrary { ChordLibrary(folder: folder) }
+
+    func choose(folder: URL?) {
+        chosenFolder = folder
+        if !Debug.active { UserDefaults.standard.set(folder?.path, forKey: "chords.folder") }
+        reload()
+    }
+
+    /// Reads the folder again: new files from the phone (through Syncthing) show up.
+    func reload() {
+        entries = library.load()
+        found.removeAll()
+        timelines.removeAll()
+    }
+
+    private var found: [String: ChordLibrary.Entry?] = [:]
+
+    /// The library's sheet for a song, found by its title and artist. Remembered until the folder is read again.
+    func entry(for song: Song) -> ChordLibrary.Entry? {
+        if let known = found[song.id] { return known }
+        let entry = ChordMatch.sheet(for: song.chordKey, in: entries)
+        found[song.id] = .some(entry)
+        return entry
     }
 
     func sheet(for song: Song) -> ChordSheet? {
-        if Library.shared.isSample, song.title == "Blue Hour" { return ChordPro.parse(sampleChordPro) }
-        return nil
+        if Library.shared.isSample, song.title == "Blue Hour", entries.isEmpty { return ChordPro.parse(sampleChordPro) }
+        return entry(for: song)?.sheet
     }
 
-    func capo(for song: Song, sheet: ChordSheet) -> Int { capos[song.id] ?? sheet.capo }
-    func transpose(for song: Song) -> Int { transposes[song.id] ?? 0 }
-    func setCapo(_ value: Int, for song: Song) { capos[song.id] = min(max(value, 0), 11) }
-    func setTranspose(_ value: Int, for song: Song) { transposes[song.id] = min(max(value, -11), 11) }
+    /// Saves pasted or edited chords for a song, over its earlier file if it had one.
+    func save(_ sheet: ChordSheet, for song: Song) {
+        _ = try? library.save(sheet, for: song.chordKey, replacing: entry(for: song)?.file)
+        reload()
+    }
+
+    /// Moves the song's chord file to the Trash.
+    func remove(for song: Song) {
+        guard let file = entry(for: song)?.file else { return }
+        try? FileManager.default.trashItem(at: file, resultingItemURL: nil)
+        reload()
+    }
+
+    /// Opens Add chords: empty for a song without chords, with its chords for one that has them.
+    func edit(_ song: Song) {
+        pasteText = sheet(for: song).map { ChordPro.format($0) } ?? ""
+        adding = song
+    }
+
+    private static func songKey(_ song: Song) -> String { TextMatch.fold(song.artist) + "|" + TextMatch.fold(song.title) }
+
+    func capo(for song: Song, sheet: ChordSheet) -> Int { capos[Self.songKey(song)] ?? sheet.capo }
+    func transpose(for song: Song) -> Int { transposes[Self.songKey(song)] ?? 0 }
+    func setCapo(_ value: Int, for song: Song) {
+        capos[Self.songKey(song)] = min(max(value, 0), 11)
+        if !Debug.active { UserDefaults.standard.set(capos, forKey: "chords.capo") }
+    }
+    func setTranspose(_ value: Int, for song: Song) {
+        transposes[Self.songKey(song)] = min(max(value, -11), 11)
+        if !Debug.active { UserDefaults.standard.set(transposes, forKey: "chords.transpose") }
+    }
 
     /// The chords to play for a song, with its capo and transposition.
     func shapes(for song: Song) -> ChordSheet? {
         guard let sheet = sheet(for: song) else { return nil }
         return sheet.shapes(capo: capo(for: song, sheet: sheet), transpose: transpose(for: song))
     }
+
+    private var timelines: [String: ChordTimeline] = [:]
+
+    /// The song's chords laid along its lyrics, worked out once per song, capo, transposition and lyrics, not on every
+    /// tick of the position.
+    func timeline(for song: Song, lyrics: Lyrics?) -> ChordTimeline? {
+        guard let sheet = shapes(for: song) else { return nil }
+        let key = "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
+        if let known = timelines[key] { return known }
+        let made = ChordTimeline.make(sheet: sheet, lyrics: lyrics, duration: Double(song.seconds))
+        timelines[key] = made
+        return made
+    }
+
+    /// Reads chord files (or every chord file in folders), saves each with the song it goes with, and lists what happened.
+    func importFiles(_ urls: [URL]) {
+        var files: [URL] = []
+        for url in urls {
+            var isFolder: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue {
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+                files += names.sorted().map { url.appendingPathComponent($0) }
+            } else {
+                files.append(url)
+            }
+        }
+        let songs = Library.shared.songs.map(\.chordKey)
+        var items: [ChordImportSheet.Item] = []
+        for file in files where ChordImport.extensions.contains(file.pathExtension.lowercased()) && !file.lastPathComponent.hasPrefix(".") {
+            guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) else {
+                items.append(.init(file: file.lastPathComponent, song: nil, problem: "Couldn't be read"))
+                continue
+            }
+            let sheets = ChordImport.read(name: file.lastPathComponent, text: text)
+            if sheets.isEmpty { items.append(.init(file: file.lastPathComponent, song: nil, problem: "No chord sheet in this file")) }
+            for found in sheets {
+                let label = sheets.count > 1 ? "\(file.lastPathComponent): \(found.title)" : file.lastPathComponent
+                if found.sheet.isEmpty {
+                    items.append(.init(file: label, song: nil, problem: found.sheet.lines.contains { $0.kind == .tab } ? "Only tablature, no chords" : "No chords in this file"))
+                } else if let song = ChordMatch.song(title: found.title, artist: found.artist, in: songs) {
+                    _ = try? library.save(found.sheet, for: song, replacing: ChordMatch.sheet(for: song, in: entries)?.file)
+                    entries = library.load()
+                    items.append(.init(file: label, song: "\(song.title) \u{2022} \(song.artist)", problem: nil))
+                } else {
+                    // Kept under its own name: it links by itself once the song is in the library, or by hand now.
+                    let key = TrackKey(id: "", title: found.title, artist: found.artist, album: "", durationMs: 0)
+                    let saved = try? library.save(found.sheet, for: key)
+                    let who = found.artist.isEmpty ? "" : " by \(found.artist)"
+                    items.append(.init(file: label, song: nil, problem: "No song called \u{201C}\(found.title)\u{201D}\(who) in your library", choose: true, saved: saved))
+                }
+            }
+        }
+        reload()
+        imported = items
+    }
+
+    /// Links a sheet that found no song to the one picked by hand: the file then carries that song's title and artist.
+    func link(_ file: URL, to song: Song) {
+        guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else { return }
+        _ = try? library.save(ChordPro.parse(text), for: song.chordKey, replacing: file)
+        reload()
+    }
+}
+
+extension Song {
+    /// What the chords library compares: title, artist, album and length.
+    var chordKey: TrackKey { TrackKey(id: id, title: title, artist: artist, album: album.title, durationMs: seconds * 1000) }
 }
 
 /// The made-up chords of the design shots, over the sample lyrics. The last line holds two lines of the lyrics, as
@@ -78,6 +218,8 @@ let sampleTimedLyrics = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Lin
 struct ChordLines: View {
     let timeline: ChordTimeline
     let current: Int?
+    /// How far the song is (0 to 1), so an untimed sheet scrolls along with it.
+    var progress: Double = 0
     var size: CGFloat = 30
     @LocalState private var placed = false
 
@@ -93,7 +235,8 @@ struct ChordLines: View {
                 ForEach(timeline.rows.indices, id: \.self) { i in
                     let row = timeline.rows[i]
                     ChordRow(row: row, size: size,
-                             state: !follow || i == current ? .now : i < (current ?? -1) ? .sung : .coming)
+                             state: !follow || i == current ? .now : i < (current ?? -1) ? .sung : .coming,
+                             playing: follow && i == current)
                         .id(i)
                 }
             }
@@ -109,6 +252,12 @@ struct ChordLines: View {
                     if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.32)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
+            // Without times the sheet moves along with the song: the row as far down the sheet as the song is far along
+            // stays a third from the top.
+            .onChange(of: follow || timeline.rows.isEmpty ? -1 : min(timeline.rows.count - 1, Int(progress * Double(timeline.rows.count)))) { _, row in
+                guard row >= 0 else { return }
+                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.32)) }
+            }
         }
     }
 }
@@ -120,6 +269,8 @@ private struct ChordRow: View {
     let row: ChordTimeline.Row
     let size: CGFloat
     let state: LineState
+    /// The line played now (only when the sheet follows the song).
+    var playing = false
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
@@ -203,7 +354,8 @@ private struct ChordRow: View {
     }
 
     private var chordStyle: AnyShapeStyle {
-        guard ChordsModel.shared.green else { return textStyle }
+        // By default the chords are in the colour of the words, and green on the line played now.
+        guard ChordsModel.shared.allGreen else { return playing ? AnyShapeStyle(PP.primary) : textStyle }
         switch state {
         case .now: return AnyShapeStyle(PP.primary)
         case .sung: return AnyShapeStyle(PP.primary.opacity(0.45))
@@ -298,7 +450,7 @@ struct FlowLayout: Layout {
 // MARK: Controls
 
 /// Over the lyrics, on the right: Chords on or off, and while on the transposition and the capo. A song without chords
-/// gets Add chords instead.
+/// shows nothing here: Add chords is in its menu (right click, or the three dots).
 struct ChordControls: View {
     let song: Song
     @Environment(PlayerModel.self) private var model
@@ -327,16 +479,6 @@ struct ChordControls: View {
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: Capsule())
                 .help(chords.on ? "Hide chords" : "Show chords")
-            } else {
-                Button { chords.adding = song } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
-                        Text("Add chords").font(.mix(14, .bold))
-                    }
-                    .padding(.horizontal, 16).frame(height: 40).contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: Capsule())
             }
         }
         .fixedSize()

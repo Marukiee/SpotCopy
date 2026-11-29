@@ -13,6 +13,7 @@ struct SettingsView: View {
             Tab("General", systemImage: "gearshape", value: SettingsTab.general) { GeneralPane() }
             Tab("Sources", systemImage: "music.note.house", value: SettingsTab.sources) { SourcesPane() }
             Tab("Playback", systemImage: "play.circle", value: SettingsTab.playback) { PlaybackPane() }
+            Tab("Chords", systemImage: "guitars", value: SettingsTab.chords) { ChordsPane() }
             Tab("Appearance", systemImage: "paintpalette", value: SettingsTab.appearance) { AppearancePane() }
             Tab("Developer", systemImage: "chevron.left.forwardslash.chevron.right", value: SettingsTab.developer) { DeveloperPane() }
         }
@@ -314,6 +315,46 @@ private struct PlaybackPane: View {
         .disabled(true)
         .formStyle(.grouped)
         .frame(height: 300)
+    }
+}
+
+/// Chords over the lyrics: where the chord files are kept, importing a folder of them, and their colour.
+private struct ChordsPane: View {
+    private var allGreen: Binding<Bool> { Binding(get: { ChordsModel.shared.allGreen }, set: { ChordsModel.shared.allGreen = $0 }) }
+
+    var body: some View {
+        let chords = ChordsModel.shared
+        Form {
+            Section {
+                LabeledContent("Chords folder") {
+                    HStack(spacing: 8) {
+                        Text(chords.chosenFolder.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "In the app")
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Button("Choose\u{2026}") { chords.askForFolder() }
+                    }
+                }
+                if chords.chosenFolder != nil {
+                    LabeledContent("") { Button("Use the app\u{2019}s own folder") { chords.choose(folder: nil) } }
+                }
+                LabeledContent("In the folder", value: chords.entries.count == 1 ? "1 song" : "\(chords.entries.count) songs")
+            } footer: {
+                Text("One ChordPro file per song. A folder that Syncthing shares with your phone gives SpotCopy there the same chords.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("Ultimate Guitar or ChordPro files") { Button("Import\u{2026}") { chords.askToImport() } }
+            } footer: {
+                Text("Choose files or a folder: text copied from Ultimate Guitar, ChordPro, or JSON from an export. Each goes with the song of the same title and artist.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("All chords green", isOn: allGreen)
+            } footer: {
+                Text("Off, the chords have the colour of the words, and the line playing now has them green.").foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 420)
     }
 }
 

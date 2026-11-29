@@ -71,7 +71,7 @@ enum RepeatMode: String {
 }
 
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
-    case general, sources, playback, appearance, developer
+    case general, sources, playback, chords, appearance, developer
     var id: String { rawValue }
 }
 

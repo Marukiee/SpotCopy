@@ -20,6 +20,7 @@ struct PixelPlayerApp: App {
             RootView()
                 .environment(model)
                 .tint(PP.primary)
+                .chordSheets()
         }
         // No toolbar band at the top: the content runs to the edge and the traffic lights sit in the sidebar.
         .windowStyle(.hiddenTitleBar)
@@ -172,6 +173,9 @@ struct PlaybackCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Playlist") { CreateButton.askForName() }
                 .keyboardShortcut("n", modifiers: .command)
+            Divider()
+            // Chord sheets from Ultimate Guitar exports or ChordPro files, a folder or files at a time.
+            Button("Import Chords\u{2026}") { ChordsModel.shared.askToImport() }
         }
         // ⌘F searches in the list on the page.
         CommandGroup(after: .textEditing) {

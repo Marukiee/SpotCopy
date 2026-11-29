@@ -246,6 +246,7 @@ struct NowPlayingView: View {
                 ChordControls(song: model.current)
             }
             .padding(.bottom, ChordsModel.shared.on && chordStrip != nil ? 16 : 28)
+            .onAppear { ChordsModel.shared.reload() }
             if ChordsModel.shared.on, let chordStrip {
                 ChordStrip(chords: chordStrip).padding(.bottom, 20).transition(.opacity)
             }
@@ -271,15 +272,6 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(.container, edges: .top)
         .background { CoverBackdrop(album: model.current.album).ignoresSafeArea(.all, edges: [.top, .bottom]) }
-        .sheet(isPresented: Binding(get: { ChordsModel.shared.adding != nil }, set: { if !$0 { ChordsModel.shared.adding = nil } })) {
-            if let song = ChordsModel.shared.adding {
-                AddChordsSheet(song: song, text: ChordsModel.shared.pasteText,
-                               lyrics: Library.shared.isSample ? sampleTimedLyrics : nil) { ChordsModel.shared.adding = nil }
-            }
-        }
-        .sheet(isPresented: Binding(get: { ChordsModel.shared.importing }, set: { ChordsModel.shared.importing = $0 })) {
-            ChordImportSheet(items: ChordSamples.imported) { ChordsModel.shared.importing = false }
-        }
     }
 }
 
@@ -868,6 +860,16 @@ enum SongMenu {
             .item("Go to artist", icon: .svg("artist"), shortcut: "⌥A") { model.go(.artist(song.artist)) },
             .item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) },
             SleepTimerMenu.entry,
+            .divider,
+            // Chords from Ultimate Guitar or ChordPro, kept in the chords folder; shown over the lyrics.
+            .item(ChordsModel.shared.sheet(for: song) == nil ? "Add chords" : "Edit chords", icon: .svg(ChordsModel.shared.sheet(for: song) == nil ? "plus" : "add")) {
+                ChordsModel.shared.edit(song)
+            },
+        ]
+        if ChordsModel.shared.entry(for: song) != nil {
+            entries.append(.item("Remove chords", icon: .svg("trash")) { ChordsModel.shared.remove(for: song) })
+        }
+        entries += [
             .divider,
             .item("Song Info", icon: .svg("info")) { model.infoSong = song },
         ]

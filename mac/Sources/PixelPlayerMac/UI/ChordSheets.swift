@@ -6,7 +6,7 @@ import PixelPlayerKit
 struct AddChordsSheet: View {
     let song: Song
     @State var text: String
-    let lyrics: Lyrics?
+    @State var lyrics: Lyrics?
     let onClose: () -> Void
 
     var body: some View {
@@ -14,7 +14,7 @@ struct AddChordsSheet: View {
         let timeline = ChordTimeline.make(sheet: sheet, lyrics: lyrics, duration: Double(song.seconds))
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Add chords").font(.mix(22, .bold))
+                Text(ChordsModel.shared.sheet(for: song) == nil ? "Add chords" : "Edit chords").font(.mix(22, .bold))
                 Text("\(song.title) \u{2022} \(song.artist)").font(.mix(13)).foregroundStyle(PP.subdued)
             }
             HStack(alignment: .top, spacing: 16) {
@@ -43,7 +43,10 @@ struct AddChordsSheet: View {
                 Button("Cancel", action: onClose)
                     .buttonStyle(.plain).font(.mix(14, .bold)).foregroundStyle(PP.subdued)
                     .padding(.horizontal, 12)
-                Button(action: onClose) {
+                Button {
+                    ChordsModel.shared.save(sheet, for: song)
+                    onClose()
+                } label: {
                     Text("Save").font(.mix(14, .bold)).foregroundStyle(.black)
                         .padding(.horizontal, 28).frame(height: 40)
                         .background(Capsule().fill(sheet.isEmpty ? Color.white.opacity(0.4) : .white))
@@ -55,6 +58,10 @@ struct AddChordsSheet: View {
         .padding(24)
         .frame(width: 860, height: 580)
         .background(PP.menu)
+        .task(id: song.id) {
+            guard lyrics == nil, !Library.shared.isSample else { return }
+            lyrics = await LyricsLoader.lyrics(for: song)
+        }
     }
 
     private func column<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -75,7 +82,9 @@ struct AddChordsSheet: View {
             Image(systemName: follows ? "checkmark.circle.fill" : "info.circle.fill")
                 .foregroundStyle(follows ? AnyShapeStyle(PP.primary) : AnyShapeStyle(PP.subdued))
             VStack(alignment: .leading, spacing: 1) {
-                Text(follows ? "Follows the lyrics: \(timeline.matched) of \(timeline.sung) lines" : "No synced lyrics: the chords scroll with the song")
+                Text(follows ? "Follows the lyrics: \(timeline.matched) of \(timeline.sung) lines"
+                     : timeline.sung > 0 ? "Only \(timeline.matched) of \(timeline.sung) lines found in the lyrics: the chords scroll with the song"
+                     : "No synced lyrics: the chords scroll with the song")
                     .font(.mix(13, .bold))
                 Text([sheet.chords.count == 1 ? "1 chord" : "\(sheet.chords.count) chords", sheet.capo > 0 ? "capo \(sheet.capo)" : nil, sheet.key.map { "key \($0)" }]
                     .compactMap { $0 }.joined(separator: " \u{2022} "))
@@ -85,40 +94,51 @@ struct AddChordsSheet: View {
     }
 }
 
-/// What a folder of chord files gave: each file, the song it went with, or why it didn't.
+/// What a folder of chord files gave: each file, the song it went with, or why it didn't. A sheet that found no song
+/// is kept in the library under its own title, and can be linked to a song by hand here.
 struct ChordImportSheet: View {
     struct Item: Identifiable {
         let id = UUID()
         let file: String
-        let song: String?
-        let problem: String?
+        var song: String?
+        var problem: String?
         /// The file holds chords but no song by its name was found: picking the song by hand helps.
         var choose = false
+        /// Where the unlinked sheet was kept.
+        var saved: URL?
     }
 
-    let items: [Item]
+    @State var items: [Item]
     let onClose: () -> Void
+    @State private var picking: UUID?
+    @State private var query = ""
 
     var body: some View {
         let added = items.filter { $0.problem == nil }.count
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Import chords").font(.mix(22, .bold))
-                Text("\(added) of \(items.count) files added to your chords").font(.mix(13)).foregroundStyle(PP.subdued)
+                Text("\(added) of \(items.count) added to your chords").font(.mix(13)).foregroundStyle(PP.subdued)
             }
-            ScrollView {
-                VStack(spacing: 0) {
-                    // Those that need a look first.
-                    ForEach(items.sorted { ($0.problem != nil ? 0 : 1) < ($1.problem != nil ? 0 : 1) }) { item in
-                        row(item)
+            if let picking, let item = items.first(where: { $0.id == picking }) {
+                songPicker(for: item)
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        // Those that need a look first.
+                        ForEach(items.sorted { ($0.problem != nil ? 0 : 1) < ($1.problem != nil ? 0 : 1) }) { item in
+                            row(item)
+                        }
                     }
                 }
+                .scrollIndicators(.never)
             }
-            .scrollIndicators(.never)
             HStack {
                 Spacer()
-                Button(action: onClose) {
-                    Text("Done").font(.mix(14, .bold)).foregroundStyle(.black)
+                Button {
+                    if picking != nil { picking = nil } else { onClose() }
+                } label: {
+                    Text(picking != nil ? "Back" : "Done").font(.mix(14, .bold)).foregroundStyle(.black)
                         .padding(.horizontal, 28).frame(height: 40)
                         .background(Capsule().fill(.white))
                 }
@@ -140,8 +160,8 @@ struct ChordImportSheet: View {
                 Text(item.problem ?? item.song ?? "").font(.mix(12)).foregroundStyle(PP.subdued).lineLimit(1)
             }
             Spacer()
-            if item.choose {
-                Button {} label: {
+            if item.choose, item.saved != nil {
+                Button { query = ""; picking = item.id } label: {
                     Text("Choose song").font(.mix(13, .bold))
                         .padding(.horizontal, 14).frame(height: 32)
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.5)))
@@ -152,9 +172,53 @@ struct ChordImportSheet: View {
         .padding(.horizontal, 12).frame(height: 56)
         .hoverHighlight(radius: 6)
     }
+
+    /// The library's songs, narrowed by what is typed; a click links the sheet to that song.
+    private func songPicker(for item: Item) -> some View {
+        let words = TextMatch.fold(query).split(separator: " ")
+        let songs = Library.shared.songs.filter { song in
+            let text = TextMatch.fold(song.title + " " + song.artist)
+            return words.allSatisfy { text.contains($0) }
+        }.prefix(200)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Which song are the chords of \(item.file) for?").font(.mix(13, .bold))
+            TextField("Search your songs", text: $query)
+                .textFieldStyle(.plain).font(.mix(14))
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(Capsule().fill(PP.field))
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(songs)) { song in
+                        Button {
+                            if let file = item.saved { ChordsModel.shared.link(file, to: song) }
+                            if let k = items.firstIndex(where: { $0.id == item.id }) {
+                                items[k].problem = nil
+                                items[k].song = "\(song.title) \u{2022} \(song.artist)"
+                                items[k].choose = false
+                            }
+                            picking = nil
+                        } label: {
+                            HStack(spacing: 12) {
+                                CoverArt(album: song.album, radius: 4).frame(width: 36, height: 36)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(song.title).font(.mix(14)).lineLimit(1)
+                                    Text(song.artist).font(.mix(12)).foregroundStyle(PP.subdued).lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, 8).frame(height: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverHighlight(radius: 6)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+    }
 }
 
-/// Made-up sheets for the design shots: a page copied from Ultimate Guitar, and what a folder import reports.
+/// A made-up page copied from Ultimate Guitar, for the design shots.
 enum ChordSamples {
     static let pasted = """
     Blue Hour Chords by Odile Brandt Trio
@@ -190,13 +254,55 @@ enum ChordSamples {
     Here in the blue hour, we don't need a song
     """
 
-    static let imported: [ChordImportSheet.Item] = [
-        .init(file: "Blue Hour.txt", song: "Blue Hour \u{2022} Odile Brandt Trio", problem: nil),
-        .init(file: "Night Signal (Chords).txt", song: "Night Signal \u{2022} Kestrel Bay", problem: nil),
-        .init(file: "Paper Boats.txt", song: nil, problem: "No song called \u{201C}Paper Boats\u{201D} by Juniper Vale in your library", choose: true),
-        .init(file: "Low Sun.json", song: "Low Sun \u{2022} Ferro & June", problem: nil),
-        .init(file: "Harbour Lights tab.txt", song: nil, problem: "Only tablature, no chords"),
-        .init(file: "Wildflower Morning.txt", song: "Wildflower Morning \u{2022} Juniper Vale", problem: nil),
-        .init(file: "Copper Moon.txt", song: "Copper Moon \u{2022} Ruby Ash", problem: nil),
-    ]
+}
+
+extension View {
+    /// Add chords and the import list, over the main window from wherever they are asked for (the song menu, the File
+    /// menu, Settings).
+    func chordSheets() -> some View {
+        self
+            .sheet(isPresented: Binding(get: { ChordsModel.shared.adding != nil }, set: { if !$0 { ChordsModel.shared.adding = nil } })) {
+                if let song = ChordsModel.shared.adding {
+                    AddChordsSheet(song: song, text: ChordsModel.shared.pasteText,
+                                   lyrics: Library.shared.isSample ? sampleTimedLyrics : nil) { ChordsModel.shared.adding = nil }
+                        .environment(PlayerModel.shared)
+                }
+            }
+            .sheet(isPresented: Binding(get: { ChordsModel.shared.imported != nil }, set: { if !$0 { ChordsModel.shared.imported = nil } })) {
+                if let items = ChordsModel.shared.imported {
+                    ChordImportSheet(items: items) { ChordsModel.shared.imported = nil }
+                        .environment(PlayerModel.shared)
+                }
+            }
+    }
+}
+
+extension ChordsModel {
+    /// The open panel for chord files: files or whole folders, text, ChordPro or JSON.
+    func askToImport() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Chords"
+        panel.message = "Choose chord files or a folder of them: text copied from Ultimate Guitar, ChordPro, or JSON from an export."
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Import"
+        NSApp.activate()
+        MainWindow.show(open: nil)
+        guard panel.runModal() == .OK else { return }
+        importFiles(panel.urls)
+    }
+
+    /// The open panel for the chords folder.
+    func askForFolder() {
+        let panel = NSOpenPanel()
+        panel.title = "Chords Folder"
+        panel.message = "Choose the folder to keep the chords in. A folder Syncthing shares with your phone gives SpotCopy there the same chords."
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Use Folder"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        choose(folder: url)
+    }
 }

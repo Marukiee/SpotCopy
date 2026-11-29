@@ -96,6 +96,10 @@ func chordChecks() {
     check(chorus?.parts.first?.chord == "C", "UG: a chord one column before the indented words still starts them")
     check(!ug.lines.contains { $0.text.lowercased().contains("tuning") }, "UG: the tuning is left out")
 
+    let offByOne = UltimateGuitar.sheet(from: "G                     D\nThe streetlights hum a quiet tune")
+    check(offByOne.lines.first?.parts == [.init(chord: "G", text: "The streetlights hum a "), .init(chord: "D", text: "quiet tune")],
+          "UG: a chord on the space before a word goes with that word")
+
     // Ultimate Guitar's own markup, as its JSON exports carry it.
     let marked = "[Verse 1]\n[tab][ch]Am[/ch]        [ch]F[/ch]\nTwo coffees going cold[/tab]\n[tab]e|---0---0---|\nB|---1---1---|[/tab]"
     let raw = UltimateGuitar.sheet(from: marked)
