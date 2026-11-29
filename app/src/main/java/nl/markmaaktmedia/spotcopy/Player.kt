@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
@@ -81,6 +82,18 @@ fun PlayerScreen(
     val line = words?.takeIf { it.synced }?.lines?.lastOrNull { it.ms <= Now.millis + 300 }?.text?.takeIf { it.isNotBlank() }
     // Past the controls, a bar with the song and a play button takes the top, as on Spotify.
     val compact by remember { derivedStateOf { scroll.value > with(density) { 640.dp.toPx() } } }
+    // Where the finger has the position line (a share of the song), so the time follows it as on Spotify. Kept a moment
+    // after letting go, until the player has caught up, so the time and the knob don't jump back first.
+    var seekAt by remember { mutableStateOf<Float?>(null) }
+    var dropped by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(dropped) {
+        val at = seekAt ?: return@LaunchedEffect
+        if (dropped == 0) return@LaunchedEffect
+        val ms = (at * item.track.seconds * 1000).toLong()
+        kotlinx.coroutines.withTimeoutOrNull(2500) { androidx.compose.runtime.snapshotFlow { Now.millis }.first { kotlin.math.abs(it - ms) < 1500 } }
+        seekAt = null
+    }
+    val shownMs = seekAt?.let { (it * item.track.seconds * 1000).toLong() } ?: Now.millis
 
     // Pulled down from the top, the whole player follows the finger; let go and it goes down or back up.
     val pull = remember {
@@ -143,16 +156,17 @@ fun PlayerScreen(
                 }
                 // Title and artist, with the like button at the right.
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Too long for the line, they run sideways as on Spotify instead of ending in dots.
                     Column(Modifier.weight(1f)) {
-                        Txt(item.track.title, 20f, Modifier.height(26.3.dp).press(0.97f) { open(Ref.AlbumOf(album.id)) }, weight = Bold)
-                        Txt(item.track.artistLine(), 16f, Modifier.height(24.8.dp).press(0.97f) { open(Ref.Artist(album.artist)) }, color = Color.White.copy(alpha = 0.7f))
+                        Marquee(item.track.title, 20f, Modifier.height(26.3.dp).press(0.97f) { open(Ref.AlbumOf(album.id)) }, weight = Bold)
+                        Marquee(item.track.artistLine(), 16f, Modifier.height(24.8.dp).press(0.97f) { open(Ref.Artist(album.artist)) }, color = Color.White.copy(alpha = 0.7f))
                     }
                     LikeButton(item, 31.6.dp, tint, box = 50.dp)
                 }
                 Spacer(Modifier.height(11.9.dp))
-                Seek()
+                Seek(seekAt, onMove = { seekAt = it }, onDrop = { seekAt = it; dropped++ })
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 2.dp)) {
-                    Txt(duration((Now.millis / 1000).toInt()), 11f, Modifier.weight(1f), color = Color.White.copy(alpha = 0.7f))
+                    Txt(duration((shownMs / 1000).toInt()), 11f, Modifier.weight(1f), color = Color.White.copy(alpha = 0.7f))
                     Txt(duration(item.track.seconds.coerceAtLeast(0)), 11f, color = Color.White.copy(alpha = 0.7f))
                 }
                 Spacer(Modifier.height(15.2.dp))
@@ -220,18 +234,21 @@ fun PlayerScreen(
         }
         // The compact bar once the controls have scrolled away.
         androidx.compose.animation.AnimatedVisibility(compact, enter = androidx.compose.animation.fadeIn(Motion.fadeIn), exit = androidx.compose.animation.fadeOut(Motion.fadeOut)) {
-        Row(
-            Modifier.fillMaxWidth().background(tint).padding(top = top).height(64.dp).padding(start = 24.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Txt(item.track.title, 15f, weight = Bold)
-                Txt(item.track.artistLine(), 12.5f, color = Color.White.copy(alpha = 0.7f))
+        Box(Modifier.fillMaxWidth().background(tint).padding(top = top).height(64.dp)) {
+            Row(Modifier.fillMaxSize().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Marquee(item.track.title, 15f, weight = Bold)
+                    Marquee(item.track.artistLine(), 12.5f, color = Color.White.copy(alpha = 0.7f))
+                }
+                LikeButton(item, 22.5.dp, tint, box = 44.dp)
+                Box(Modifier.size(44.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {
+                    if (Now.playing) Icon(G.Pause, 17.5.dp) else Icon(G.Play, 16.4.dp)
+                }
             }
-            LikeButton(item, 22.5.dp, tint, box = 44.dp)
-            Box(Modifier.size(44.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {
-                if (Now.playing) Icon(G.Pause, 17.5.dp) else Icon(G.Play, 16.4.dp)
-            }
+            // Spotify's thin position line along the bottom of the bar (measured on ref/22-player-3): 2 dp over the
+            // whole width, the played part white, the rest white at 10 %.
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.1f)))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((seekAt ?: Now.position).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
         }
         }
     }
@@ -356,19 +373,32 @@ private fun Toggle(icon: G, height: Float, on: Boolean, one: Boolean = false, la
     }
 }
 
-/** The position line, 3 dp with an 8 dp knob, as Spotify's: tap or drag along it to go elsewhere in the song. */
+/**
+ * The position line, 3 dp with an 8 dp knob, as Spotify's: tap or drag along it to go elsewhere in the song. [at] is
+ * where the finger has it (or where it was let go), told through [onMove] while dragging and [onDrop] at the end.
+ */
 @Composable
-private fun Seek() {
+private fun Seek(at: Float?, onMove: (Float?) -> Unit, onDrop: (Float) -> Unit) {
+    val move by androidx.compose.runtime.rememberUpdatedState(onMove)
+    val drop by androidx.compose.runtime.rememberUpdatedState(onDrop)
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(24.dp)
-            .pointerInput(Unit) { detectTapGestures { Now.seek((it.x / size.width).coerceIn(0f, 1f)) } }
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    val to = (it.x / size.width).coerceIn(0f, 1f)
+                    Now.seek(to); drop(to)
+                }
+            }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
-                    onDragStart = { Now.dragging = true },
-                    onDragEnd = { Now.seek(Now.position); Now.dragging = false },
-                    onDragCancel = { Now.dragging = false },
-                ) { change, _ -> Now.position = (change.position.x / size.width).coerceIn(0f, 1f) }
+                    onDragStart = { o -> Now.dragging = true; move((o.x / size.width).coerceIn(0f, 1f)) },
+                    onDragEnd = { val to = Now.position; Now.seek(to); Now.dragging = false; drop(to) },
+                    onDragCancel = { Now.dragging = false; move(null) },
+                ) { change, _ ->
+                    Now.position = (change.position.x / size.width).coerceIn(0f, 1f)
+                    move(Now.position)
+                }
             },
         contentAlignment = Alignment.CenterStart,
-    ) { SeekLine(Now.position) }
+    ) { SeekLine(at ?: Now.position) }
 }
