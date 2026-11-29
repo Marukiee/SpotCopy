@@ -10,6 +10,9 @@ package nl.markmaaktmedia.spotcopy
 data class ChordSheet(
     val title: String? = null,
     val artist: String? = null,
+    /** The album and length (seconds) of the song it was saved for, so it is found again among several of the same name. */
+    val album: String? = null,
+    val duration: Int? = null,
     val key: String? = null,
     /** The capo the chords are written for (Ultimate Guitar's "Capo: 2nd fret"), 0 without one. */
     val capo: Int = 0,
@@ -69,7 +72,7 @@ object Chord {
     fun isChord(token: String): Boolean = pattern.matches(token)
 
     /** The root note's place in the octave (C is 0) and how many characters it takes. */
-    private fun note(text: String): Pair<Int, Int>? {
+    internal fun note(text: String): Pair<Int, Int>? {
         val base = text.firstOrNull()?.let { letters[it] } ?: return null
         return when (text.getOrNull(1)) {
             '#', '♯' -> (base + 1) % 12 to 2
@@ -115,6 +118,8 @@ object ChordPro {
     fun parse(text: String): ChordSheet {
         var title: String? = null
         var artist: String? = null
+        var album: String? = null
+        var duration: Int? = null
         var key: String? = null
         var capo = 0
         val lines = mutableListOf<ChordLine>()
@@ -130,6 +135,12 @@ object ChordPro {
                 when (name) {
                     "title", "t" -> title = value.ifEmpty { null }
                     "artist", "subtitle", "st" -> if (artist == null && value.isNotEmpty()) artist = value
+                    "album" -> album = value.ifEmpty { null }
+                    "duration" -> {
+                        // Seconds, or minutes and seconds.
+                        val parts = value.split(':').mapNotNull { it.trim().toIntOrNull() }
+                        duration = if (parts.size == 2) parts[0] * 60 + parts[1] else parts.firstOrNull()
+                    }
                     "key", "k" -> key = value.ifEmpty { null }
                     "capo" -> capo = value.filter { it.isDigit() }.toIntOrNull() ?: 0
                     "comment", "c", "ci", "comment_italic", "cb", "comment_box", "highlight" -> if (value.isNotEmpty()) lines += ChordLine.section(value)
@@ -154,7 +165,7 @@ object ChordPro {
         }
         while (lines.lastOrNull()?.kind == ChordKind.Blank) lines.removeAt(lines.size - 1)
         while (lines.firstOrNull()?.kind == ChordKind.Blank) lines.removeAt(0)
-        return ChordSheet(title, artist, key, capo, lines)
+        return ChordSheet(title, artist, album, duration, key, capo, lines)
     }
 
     /** One line of words with chords in square brackets. */
@@ -183,6 +194,8 @@ object ChordPro {
         val out = mutableListOf<String>()
         sheet.title?.let { out += "{title: $it}" }
         sheet.artist?.let { out += "{artist: $it}" }
+        sheet.album?.let { out += "{album: $it}" }
+        sheet.duration?.let { out += "{duration: ${it / 60}:${(it % 60).toString().padStart(2, '0')}}" }
         sheet.key?.let { out += "{key: $it}" }
         if (sheet.capo > 0) out += "{capo: ${sheet.capo}}"
         if (out.isNotEmpty()) out += ""
@@ -250,7 +263,7 @@ object UltimateGuitar {
         }
         while (lines.lastOrNull()?.kind == ChordKind.Blank) lines.removeAt(lines.size - 1)
         while (lines.firstOrNull()?.kind == ChordKind.Blank) lines.removeAt(0)
-        return ChordSheet(title, artist, key, capo, lines)
+        return ChordSheet(title, artist, key = key, capo = capo, lines = lines)
     }
 
     /** Without UG's markup, tabs and no-break spaces as spaces, so the columns line up as on the page. */
@@ -321,7 +334,13 @@ object UltimateGuitar {
         val chars = words.trimEnd()
         val indent = chars.takeWhile { it == ' ' }.length
         val parts = mutableListOf<ChordPart>()
-        val sorted = chords.sortedBy { it.column }
+        // A chord one column off, on the space before a word, belongs to that word.
+        val sorted = chords.sortedBy { it.column }.toMutableList()
+        for (n in sorted.indices) {
+            var column = sorted[n].column
+            while (column < chars.length && chars[column] == ' ' && column + 1 < chars.length && (n + 1 == sorted.size || column + 1 < sorted[n + 1].column)) column++
+            sorted[n] = sorted[n].copy(column = column)
+        }
         val firstColumn = sorted.firstOrNull()?.let { minOf(it.column, chars.length) } ?: chars.length
         if (firstColumn > indent) parts += ChordPart(text = chars.substring(indent, firstColumn))
         sorted.forEachIndexed { n, chord ->

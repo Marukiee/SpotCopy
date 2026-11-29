@@ -41,4 +41,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
     // Unit tests of the plain Kotlin parts (chord sheets), run on the computer with ./gradlew testDebugUnitTest.
     testImplementation("junit:junit:4.13.2")
+    // Android's own org.json is only a stub in unit tests; this is the real one, for reading JSON exports there.
+    testImplementation("org.json:json:20250517")
 }
