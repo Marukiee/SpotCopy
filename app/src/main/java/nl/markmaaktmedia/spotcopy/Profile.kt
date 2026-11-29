@@ -75,24 +75,42 @@ private fun PageTop(title: String, onBack: () -> Unit) {
     }
 }
 
-/** What you opened and played last, newest first. */
+/** What you opened and played last, newest first, under a heading per day as on Spotify: Today, Yesterday, then dates. */
 @Composable
 fun RecentsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
     val list = Store.recents.mapNotNull(Lib::find)
+    val days = list.groupBy { dayOf(Store.openedAt[it.ref.code()]) }
     Column(Modifier.fillMaxSize().background(C.bg)) {
         PageTop("Recents", onBack)
         if (list.isEmpty()) Txt("What you play shows up here.", 15f, Modifier.padding(24.dp), color = C.sub)
         LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
-            items(list, key = { it.ref.code() }) { c ->
-                Row(Modifier.fillMaxWidth().press(0.98f) { open(c.ref) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ArtView(c.art, 64.dp, if (c.kind == Kind.Artist) 32.dp else 4.dp)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Txt(c.title, 16f)
-                        Txt(c.subtitle, 13.5f, color = C.sub)
+            days.forEach { (day, group) ->
+                item(key = "day/$day") { Txt(day, 16f, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), weight = Bold) }
+                items(group, key = { it.ref.code() }) { c ->
+                    Row(Modifier.fillMaxWidth().press(0.98f) { open(c.ref) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ArtView(c.art, 64.dp, if (c.kind == Kind.Artist) 32.dp else 4.dp)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Txt(c.title, 16f)
+                            Txt(c.subtitle, 13.5f, color = C.sub)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** The heading for a day: "Today", "Yesterday", else the date; what was opened before the app kept times is "Earlier". */
+private fun dayOf(seconds: Long?): String {
+    if (seconds == null) return "Earlier"
+    val zone = java.time.ZoneId.systemDefault()
+    val day = java.time.Instant.ofEpochSecond(seconds).atZone(zone).toLocalDate()
+    val today = java.time.LocalDate.now(zone)
+    return when {
+        day == today -> "Today"
+        day == today.minusDays(1) -> "Yesterday"
+        day.year == today.year -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
+        else -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy", java.util.Locale.ENGLISH))
     }
 }
 

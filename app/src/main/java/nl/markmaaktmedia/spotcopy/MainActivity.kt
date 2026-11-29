@@ -341,7 +341,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         ) { s ->
             Box(Modifier.fillMaxSize().background(C.bg)) {
                 when (val d = s.dest) {
-                    is Dest.Page -> CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
+                    // A genre tile has a genre page of its own (Spotify); everything else is a list page.
+                    is Dest.Page -> genreTile(d.ref)?.let { GenreScreen(it, onBack = ::back, open = open) } ?: CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
                     Dest.Find -> FindScreen(query, { query = it }, onBack = ::back, open = open)
                     Dest.Settings -> SettingsScreen(onBack = ::back, onAccount = { push(Dest.Account) }, onSection = { push(Dest.SettingsPage(it)) }, onSearch = { push(Dest.SettingsSearch) })
                     is Dest.SettingsPage -> SettingsSection(d.section, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = { push(Dest.Account) }, starts = starts, onSearch = { push(Dest.SettingsSearch) })

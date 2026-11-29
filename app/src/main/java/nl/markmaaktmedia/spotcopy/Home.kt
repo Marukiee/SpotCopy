@@ -163,7 +163,7 @@ private fun Feed(list: LazyListState, open: (Ref) -> Unit, onRecents: () -> Unit
  * cards; "Show all" at the right in 14 sp bold grey where Spotify has it.
  */
 @Composable
-private fun HomeHeader(text: String, small: String? = null, onShowAll: (() -> Unit)? = null, below: Dp = 7.5.dp) {
+fun HomeHeader(text: String, small: String? = null, onShowAll: (() -> Unit)? = null, below: Dp = 7.5.dp) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 31.dp, bottom = below), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (small != null) Txt(small, 13f, color = C.sub)

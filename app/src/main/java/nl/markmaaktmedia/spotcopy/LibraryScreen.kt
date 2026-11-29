@@ -142,6 +142,20 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onCreate: () -> Unit
     }
 }
 
+/** Whether a list can be pinned in Your Library: everything that shows there (not genres or search). */
+fun canPin(c: Collection) = c.ref !is Ref.Tile && c.ref !is Ref.Search
+
+/** The menu line for pinning, in Spotify's words: "Pin playlist", "Unpin album", "Pin artist". */
+fun pinLabel(c: Collection): String {
+    val what = when (c.kind) { Kind.Album -> "album"; Kind.Artist -> "artist"; Kind.Playlist -> "playlist" }
+    return (if (Store.pinned(c.ref)) "Unpin " else "Pin ") + what
+}
+
+/** Pin or unpin from the menu; past four pins it says so, as Spotify only takes four. */
+fun togglePin(c: Collection) {
+    if (!Store.pin(c.ref, !Store.pinned(c.ref))) Toast.show("You can pin up to 4 items")
+}
+
 /** Whether a shelf row's name or who made it holds what was typed (folded, so "hakan" finds Håkan). */
 private fun ShelfPick.matches(q: String): Boolean {
     // Mixes and radios are kept by their code; their name comes from their page.
