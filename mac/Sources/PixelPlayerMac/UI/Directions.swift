@@ -30,13 +30,8 @@ struct RootView: View {
                     // The queue or Connect slides in from the right, in the same place, as in Spotify. Spotify opens it in
                     // one frame, but Mark likes the slide (2026-11-26).
                     if model.showDevices || model.showQueue {
-                        Group {
-                            if model.showDevices { ConnectPanel() } else { QueueInspector() }
-                        }
-                        .frame(width: 320)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .padding(.leading, 8)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        RightColumn()
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
                 .padding(.horizontal, 8)
@@ -340,6 +335,45 @@ struct BrowseGlyph: Shape {
         // The oval in the tray.
         path.addEllipse(in: CGRect(x: ox + 9 * s, y: oy + 13.5 * s, width: 6 * s, height: 4 * s))
         return path
+    }
+}
+
+/// The queue or Connect on the right, with the thin line beside it to drag it wider or narrower, as Your Library on the
+/// left and as in Spotify (Mark, 2026-11-29). The width is remembered.
+struct RightColumn: View {
+    @Environment(PlayerModel.self) private var model
+    @AppStorage("rightPanel.width") private var width: Double = 320
+    @LocalState private var dragStart: Double?
+    /// The width while dragging; stored once the drag ends, not on every step.
+    @LocalState private var liveWidth: Double?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Color.clear
+                .frame(width: 8)
+                .contentShape(Rectangle())
+                .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                .gesture(
+                    DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { value in
+                            let start = dragStart ?? width
+                            if dragStart == nil { dragStart = start }
+                            var still = Transaction()
+                            still.disablesAnimations = true
+                            withTransaction(still) { liveWidth = min(560, max(280, start - value.translation.width)) }
+                        }
+                        .onEnded { _ in
+                            if let liveWidth { width = liveWidth }
+                            liveWidth = nil
+                            dragStart = nil
+                        }
+                )
+            Group {
+                if model.showDevices { ConnectPanel() } else { QueueInspector() }
+            }
+            .frame(width: liveWidth ?? width)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
     }
 }
 

@@ -278,10 +278,10 @@ final class PlayerModel {
     /// The list the music plays from, for "Next from …" in the queue; empty when it is not one of the library's lists.
     var playingFrom = ""
 
-    func play(_ song: Song, in context: [Song] = []) {
+    func play(_ song: Song, in context: [Song] = [], remember: Bool = true) {
         if !context.isEmpty {
             playingFrom = Self.source(of: context)
-            if let route = Self.sourceRoute(of: context) { notePlayed(route) }
+            if remember, let route = Self.sourceRoute(of: context) { notePlayed(route) }
         }
         if Library.shared.isSample {
             current = song
@@ -384,6 +384,13 @@ final class PlayerModel {
     /// The lists played last, newest first (route keys), for Recents in Your Library. Remembered.
     var recentLists: [String] = UserDefaults.standard.stringArray(forKey: "library.recentLists") ?? [] {
         didSet { UserDefaults.standard.set(recentLists, forKey: "library.recentLists") }
+    }
+
+    /// A song picked in Search plays with its album after it, as Spotify's "Playing from search": the album does not
+    /// come to the top of Recents and is not marked in Your Library (Mark, 2026-11-29).
+    func playFromSearch(_ song: Song) {
+        play(song, in: Library.shared.songs(for: .album(song.album.id)), remember: false)
+        playingFrom = "Search"
     }
 
     func notePlayed(_ route: Route) {

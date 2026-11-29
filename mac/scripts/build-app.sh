@@ -15,8 +15,8 @@ PLIST="$APP/Contents/Info.plist"
 cp Resources/Info.plist "$PLIST"
 # The key the update signatures are checked with (scripts/gen-update-key.swift made it).
 plutil -replace PixelPlayerUpdatePublicKey -string "$(tr -d '[:space:]' < Resources/update-public-key.txt)" "$PLIST"
-# A local name and icon, when branding.local/ holds them (that folder stays out of git): name, make-icon.swift.
-NAME="PixelPlayer"
+# The name, and a local name and icon when branding.local/ holds them (that folder stays out of git).
+NAME="SpotCopy"
 [ -f branding.local/name ] && NAME="$(tr -d '\n' < branding.local/name)"
 ICONSCRIPT="scripts/make-icon.swift"
 [ -f branding.local/make-icon.swift ] && ICONSCRIPT="branding.local/make-icon.swift"

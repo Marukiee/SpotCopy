@@ -51,8 +51,10 @@ final class Updater {
     }
 
     private let owner = "Marukiee"
-    private let repo = "PixelPlayer-Mac"
-    private let assetName = "PixelPlayer-macOS.zip"
+    /// One repository for Android and Mac (2026-11-29): the Mac releases are the ones tagged mac-v.
+    private let repo = "SpotCopy"
+    private let assetName = "SpotCopy-macOS.zip"
+    private let tagPrefix = "mac-v"
 
     /// `PP_UPDATE_TEST_FROM` lets a development build pretend to be an older release,
     /// so the whole update path can be exercised without touching the installed app.
@@ -114,9 +116,9 @@ final class Updater {
         state = .checking
         installFailed = false
         do {
-            var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(owner)/\(repo)/releases/latest")!)
+            var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(owner)/\(repo)/releases?per_page=40")!)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            request.setValue("PixelPlayer-Mac/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            request.setValue("SpotCopy-Mac/\(currentVersion)", forHTTPHeaderField: "User-Agent")
             request.timeoutInterval = 20
             let (data, response) = try await URLSession.shared.data(for: request)
             // 404 means nothing has been published yet, which is not a failure.
@@ -127,9 +129,20 @@ final class Updater {
                 return
             }
             guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = json["tag_name"] as? String
+                  let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]]
             else { throw UpdateError.feed }
+            // The newest published Mac release; the Android ones in the same list have other tags.
+            guard let json = list.first(where: { release in
+                      (release["tag_name"] as? String)?.hasPrefix(tagPrefix) == true
+                          && release["draft"] as? Bool != true && release["prerelease"] as? Bool != true
+                  }),
+                  let tag = (json["tag_name"] as? String).map({ String($0.dropFirst(tagPrefix.count - 1)) })
+            else {
+                lastChecked = Date()
+                UserDefaults.standard.set(lastChecked, forKey: "updateLastChecked")
+                state = .upToDate
+                return
+            }
 
             lastChecked = Date()
             UserDefaults.standard.set(lastChecked, forKey: "updateLastChecked")
@@ -193,7 +206,7 @@ final class Updater {
     // MARK: Steps
 
     private func download(_ release: Release) async throws -> URL {
-        let target = FileManager.default.temporaryDirectory.appendingPathComponent("PixelPlayer-\(release.version).zip")
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("SpotCopy-\(release.version).zip")
         try? FileManager.default.removeItem(at: target)
         // A download task moves data in big chunks. Walking the response byte by byte, as an
         // earlier version did, took minutes for a few megabytes.

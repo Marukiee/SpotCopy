@@ -1,14 +1,14 @@
-name: Release
+name: Mac release
 
 # Push a tag like v1.2.3 and this builds, signs and publishes the app.
 # Run by hand from the Actions tab to try the build without publishing.
 on:
   push:
-    tags: ["v*"]
+    tags: ["mac-v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: Version tag to build, for example v0.1.0 (ignored when run from a tag)
+        description: Version tag to build, for example mac-v0.2.8 (ignored when run from a tag)
         type: string
       publish:
         description: Create the GitHub Release, not only build the files
@@ -43,14 +43,14 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$REF_TYPE" = tag ]; then tag="$REF_NAME"; else tag="$INPUT_TAG"; fi
-          re='^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$'
-          [[ "$tag" =~ $re ]] || { echo "::error::'$tag' is not a version tag like v1.2.3"; exit 1; }
+          re='^mac-v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$'
+          [[ "$tag" =~ $re ]] || { echo "::error::'$tag' is not a version tag like mac-v1.2.3"; exit 1; }
           major=$((10#${BASH_REMATCH[1]})); minor=$((10#${BASH_REMATCH[2]})); patch=$((10#${BASH_REMATCH[3]}))
           publish=false
           if [ "$REF_TYPE" = tag ] || [ "$INPUT_PUBLISH" = true ]; then publish=true; fi
           {
             echo "tag=$tag"
-            echo "version=${tag#v}"
+            echo "version=${tag#mac-v}"
             echo "code=$((major * 10000 + minor * 100 + patch))"
             echo "prerelease=$([[ "$tag" == *-* ]] && echo true || echo false)"
             echo "publish=$publish"
@@ -60,6 +60,9 @@ jobs:
     name: Mac app
     needs: meta
     runs-on: macos-26
+    defaults:
+      run:
+        working-directory: mac
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.meta.outputs.version }}
@@ -100,16 +103,17 @@ jobs:
           PIXELPLAYER_UPDATE_ED25519_SECRET: ${{ secrets.PIXELPLAYER_UPDATE_ED25519_SECRET }}
         run: |
           set -euo pipefail
-          mkdir release
-          ditto -c -k --keepParent dist.noindex/PixelPlayer.app release/PixelPlayer-macOS.zip
-          (cd release && shasum -a 256 PixelPlayer-macOS.zip > PixelPlayer-macOS.zip.sha256)
-          swift scripts/sign-update.swift release/PixelPlayer-macOS.zip > release/PixelPlayer-macOS.zip.sig
-          cp release/PixelPlayer-macOS.zip "release/PixelPlayer-v$VERSION-macOS.zip"
+          mkdir release staged
+          ditto dist.noindex/PixelPlayer.app staged/SpotCopy.app
+          ditto -c -k --keepParent staged/SpotCopy.app release/SpotCopy-macOS.zip
+          (cd release && shasum -a 256 SpotCopy-macOS.zip > SpotCopy-macOS.zip.sha256)
+          swift scripts/sign-update.swift release/SpotCopy-macOS.zip > release/SpotCopy-macOS.zip.sig
+          cp release/SpotCopy-macOS.zip "release/SpotCopy-v$VERSION-macOS.zip"
 
       - uses: actions/upload-artifact@v7
         with:
           name: macos
-          path: release/*
+          path: mac/release/*
           if-no-files-found: error
 
   publish:
@@ -135,16 +139,16 @@ jobs:
       - name: Release notes
         env:
           VERSION: ${{ needs.meta.outputs.version }}
-        run: python3 scripts/release-notes.py "$VERSION" > notes.md
+        run: python3 mac/scripts/release-notes.py "$VERSION" > notes.md
 
-      # The app looks for PixelPlayer-macOS.zip with .sha256 and .sig in releases/latest.
+      # The app looks for the newest mac-v release and its SpotCopy-macOS.zip with .sha256 and .sig (Android has its own tags).
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.meta.outputs.tag }}
-          name: PixelPlayer ${{ needs.meta.outputs.version }}
+          name: SpotCopy for Mac ${{ needs.meta.outputs.version }}
           target_commitish: ${{ github.sha }}
           body_path: notes.md
-          make_latest: ${{ needs.meta.outputs.prerelease != 'true' }}
+          make_latest: false
           prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
           fail_on_unmatched_files: true
           files: dist/*

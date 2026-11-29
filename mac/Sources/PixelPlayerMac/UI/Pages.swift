@@ -747,7 +747,7 @@ struct TrackColumns: View {
 
     private func header(_ title: String?, _ key: TrackOrder) -> some View {
         // Newest first is the natural way for dates, smallest first for the rest; the arrow points up for A to Z.
-        let active = order == key && key != .custom && (order != own || reversed)
+        let active = order == key && key != .custom
         let ascending = key == .added ? reversed : !reversed
         return SortHeader(title: title, active: active, ascending: ascending, sortable: order != nil) { onSort(key) }
     }
@@ -766,7 +766,8 @@ private struct SortHeader: View {
             HStack(spacing: 4) {
                 if let title { Text(title).lineLimit(1) } else { ClockIcon().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).frame(width: 16, height: 16) }
                 if active {
-                    SortCaret(up: ascending).fill(PP.primary).frame(width: 8, height: 5)
+                    // Spotify's green triangle, 11 by 6, a little after the word.
+                    SortCaret(up: ascending).fill(PP.primary).frame(width: 11, height: 6).padding(.leading, 4)
                 }
             }
             .foregroundStyle(active || (hovering && sortable) ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
@@ -1354,7 +1355,7 @@ private struct SearchResultRow: View {
         switch row {
         case .song(let song):
             SearchHistory.shared.remember(SearchHistory.code(song: song))
-            model.play(song, in: songs)
+            model.playFromSearch(song)
         case .album(let album):
             SearchHistory.shared.remember(SearchHistory.code(album: album))
             model.play(Library.shared.songs(for: .album(album.id)))

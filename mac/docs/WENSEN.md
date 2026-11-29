@@ -92,6 +92,11 @@ Alles wat Mark vroeg, met wat klaar is en wat nog moet. Bijgewerkt bij elke rond
 - Eigen iconen in plaats van systeemiconen (terug en vooruit, uitklappen, weergave, volume, klok); Home-tegels, kaarten en groene knop op maat; Browse all; lege wachtrij met Find something to play; wachtrij voor Connect in de speler.
 - Connect als paneel rechts zoals Spotify, op de plek van de wachtrij, met groepsvolume, volume per kamer en telefoons.
 - Lokale naam en icoon (SpotCopy met het Android-icoon) uit branding.local, buiten git.
+- Een repo voor Android en Mac: de Mac-app staat in Marukiee/SpotCopy onder mac/, Mac-releases met tag mac-v, de updater zoekt daar; naam SpotCopy en het Android-icoon (achtergrond #121212 zoals Spotify's) in de code.
+- Connect zoals Spotify: kaart met het huidige apparaat en een pijltje naar volume en Disconnect; alle speakers in de lijst, in de groep groen met vinkje, andere met een leeg rondje onder de muis om te koppelen.
+- Rechterpaneel (wachtrij, Connect) versleepbaar in breedte.
+- Zoekpaneel: plusje of vinkje bij nummers, drie puntjes en play op de hoes onder de muis; na een suggestie sluit het paneel. Spelen uit Zoeken telt niet voor Recents.
+- Geen paars streepje onder de eerste rij; sorteerpijltje op Spotify's maat; klok als Spotify; play-knop op Home-tegels weer rechts; dunne hoekjes voor terug en vooruit.
 
 ## In 0.2.7 (uitgebracht)
 

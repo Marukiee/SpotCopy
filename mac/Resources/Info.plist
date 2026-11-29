@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>PixelPlayer Dev</string>
-    <key>CFBundleDisplayName</key><string>PixelPlayer Dev</string>
+    <key>CFBundleName</key><string>SpotCopy Dev</string>
+    <key>CFBundleDisplayName</key><string>SpotCopy Dev</string>
     <key>CFBundleIdentifier</key><string>nl.markmaaktmedia.PixelPlayer.dev</string>
     <key>CFBundleExecutable</key><string>PixelPlayerMac</string>
     <key>CFBundlePackageType</key><string>APPL</string>

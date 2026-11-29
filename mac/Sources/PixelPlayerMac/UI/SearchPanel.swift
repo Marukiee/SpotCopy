@@ -45,10 +45,13 @@ final class SearchPanel {
         return rows
     }
 
+    /// A key in the field, or the cursor coming into it. Text set by the app itself after a pick (with the cursor gone)
+    /// does not open the panel again.
     func typingStarted() {
+        installKeys()
+        guard focused else { return }
         dismissed = false
         highlighted = nil
-        installKeys()
     }
 
     /// Enter: the row the arrow keys are on, or a search for what is typed.
@@ -69,7 +72,7 @@ final class SearchPanel {
             return
         case .song(let song):
             SearchHistory.shared.remember(SearchHistory.code(song: song))
-            model.play(song, in: Library.shared.songs(for: .album(song.album.id)))
+            model.playFromSearch(song)
         case .album(let album):
             SearchHistory.shared.remember(SearchHistory.code(album: album))
             model.go(.album(album.id))
@@ -82,11 +85,12 @@ final class SearchPanel {
         close()
     }
 
-    /// The results page for this text; the field keeps it.
+    /// The results page for this text; the field keeps it, the panel goes and the typing ends, as in Spotify (it stayed
+    /// open after a click on a suggestion, because the new text in the field opened it again; Mark, 2026-11-29).
     private func search(_ text: String) {
+        close()
+        holding = false
         model.searchText = text
-        dismissed = true
-        highlighted = nil
     }
 
     /// Esc, or a pick: the panel goes and the typing ends.
@@ -322,6 +326,20 @@ private struct SearchPanelRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             picture
+                .overlay {
+                    // Spotify's play on the cover under the pointer; it plays the song, the album, the artist or the list.
+                    if hovering, !isSuggestion {
+                        Button { play() } label: {
+                            ZStack {
+                                Color.black.opacity(0.5)
+                                PlayGlyph().fill(Color.white).frame(width: 14, height: 16).offset(x: 1)
+                            }
+                            .clipShape(isArtist ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 4, style: .continuous)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Play")
+                    }
+                }
             switch row {
             case .suggestion(let text):
                 suggestionText(text).lineLimit(1)
@@ -340,11 +358,24 @@ private struct SearchPanelRowView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Remove from recent searches")
-            } else if case .song(let song) = row, saved(song) {
-                // Spotify's green check: the song is in Liked Songs or a playlist, as the button in the player shows it.
-                PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
-                    .padding(.trailing, 4)
-                    .help("Saved")
+            } else if case .song(let song) = row {
+                // As Spotify's: the three dots under the pointer, and always the save mark at the end, a plus to save
+                // the song or the green check when it is saved (in Liked Songs or a playlist).
+                HStack(spacing: 16) {
+                    if hovering {
+                        QueueMore(song: song, owner: "panel:" + song.id)
+                    }
+                    let isSaved = saved(song)
+                    Button { PlayerModel.shared.setLiked(song, !isSaved) } label: {
+                        PlayerIconImage(symbol: isSaved ? "checkmark.circle.fill" : "plus.circle", size: 16)
+                            .foregroundStyle(isSaved ? AnyShapeStyle(PP.primary) : AnyShapeStyle(PP.subdued))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(isSaved ? "Remove from Liked Songs" : "Save to Liked Songs")
+                }
+                .padding(.trailing, 4)
             }
         }
         .padding(.horizontal, 12)
@@ -358,6 +389,26 @@ private struct SearchPanelRowView: View {
     }
 
     private var isSuggestion: Bool { if case .suggestion = row { true } else { false } }
+    private var isArtist: Bool { if case .artist = row { true } else { false } }
+
+    private func play() {
+        let model = PlayerModel.shared
+        switch row {
+        case .song(let song):
+            SearchHistory.shared.remember(SearchHistory.code(song: song))
+            model.playFromSearch(song)
+        case .album(let album):
+            SearchHistory.shared.remember(SearchHistory.code(album: album))
+            model.play(Library.shared.songs(for: .album(album.id)))
+        case .artist(let name, _):
+            SearchHistory.shared.remember(SearchHistory.code(artist: name))
+            model.play(Library.shared.songs(for: .artist(name)))
+        case .playlist(let playlist):
+            model.play(playlist.songs)
+        case .suggestion:
+            break
+        }
+    }
 
     private func saved(_ song: Song) -> Bool { PlayerModel.shared.likedIDs.contains(song.id) || Library.shared.inPlaylist(song) }
 

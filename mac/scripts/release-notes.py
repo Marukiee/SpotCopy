@@ -13,7 +13,7 @@ version = sys.argv[1].lstrip("v") if len(sys.argv) > 1 else ""
 entries = json.loads((Path(__file__).resolve().parent.parent / "changelog.json").read_text())
 entry = next((e for e in entries if e["version"] == version), None)
 if entry is None:
-    print(f"## PixelPlayer {version}")
+    print(f"## SpotCopy for Mac {version}")
 else:
     text = entry["en"]
     print(f"## {text['title']}\n")

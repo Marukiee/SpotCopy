@@ -262,9 +262,9 @@ struct PlayerIconImage: View {
         } else if symbol == "pause.fill" {
             PauseGlyph().frame(width: size * 0.62, height: size * 0.8)
         } else if symbol == "chevron.left" || symbol == "chevron.right" {
-            // Spotify's back arrow (traced), turned round for forward.
-            SpotifyIcon(name: "back").fill(style: FillStyle(eoFill: true))
-                .frame(width: size * 0.9, height: size * 0.9)
+            // A thin chevron, as Spotify's on the Mac (back, forward, the arrow in Connect); the Android arrow has a stem.
+            ChevronShape().stroke(style: StrokeStyle(lineWidth: max(1.4, size * 0.11), lineCap: .round, lineJoin: .round))
+                .frame(width: size * 0.45, height: size * 0.85)
                 .scaleEffect(x: symbol == "chevron.right" ? -1 : 1)
         } else if symbol == "arrow.up.left.and.arrow.down.right" {
             SpotifyIcon(name: "expand").fill(style: FillStyle(eoFill: true)).frame(width: size * 0.85, height: size * 0.85)
@@ -279,6 +279,17 @@ struct PlayerIconImage: View {
         } else {
             Image(systemName: symbol).font(.system(size: size, weight: weight))
         }
+    }
+}
+
+/// A chevron pointing left, drawn.
+struct ChevronShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        return p
     }
 }
 
@@ -658,6 +669,8 @@ struct PlayingBars: View {
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
             }
         }
+        // A size of their own: without it they took all the room, and the play button on a Home tile moved to its middle.
+        .frame(width: 14, height: 14)
         .onChange(of: playing) { _, now in if now { started = .now } }
         .accessibilityLabel(playing ? "Playing" : "Paused")
     }

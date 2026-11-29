@@ -1,12 +1,12 @@
-# PixelPlayer voor Mac
+# SpotCopy voor Mac
 
-[![Release](https://img.shields.io/github/v/release/Marukiee/PixelPlayer-Mac)](https://github.com/Marukiee/PixelPlayer-Mac/releases/latest)
-[![Licentie](https://img.shields.io/github/license/Marukiee/PixelPlayer-Mac)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Marukiee/SpotCopy?filter=mac-v*)](https://github.com/Marukiee/SpotCopy/releases)
+[![Licentie](https://img.shields.io/github/license/Marukiee/SpotCopy)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-macOS%2026-blue)
 
 [English](README.md) | Nederlands
 
-**Je Navidrome-bibliotheek en de muziek op je Mac in een native speler.** PixelPlayer voor Mac werkt zoals PixelPlayer op Android: een nummer dat op de Mac staat speelt van de Mac, likes en luisterbeurten lopen gelijk met je server, en de muziek kan naar je Sonos-speakers of je telefoon.
+**Je Navidrome-bibliotheek en de muziek op je Mac in een native speler.** SpotCopy voor Mac werkt zoals PixelPlayer op Android: een nummer dat op de Mac staat speelt van de Mac, likes en luisterbeurten lopen gelijk met je server, en de muziek kan naar je Sonos-speakers of je telefoon.
 
 ## Screenshots
 
@@ -24,8 +24,8 @@
 
 ## Installeren
 
-1. Download `PixelPlayer-v<versie>-macOS.zip` bij de [nieuwste release](https://github.com/Marukiee/PixelPlayer-Mac/releases/latest).
-2. Open de zip en zet PixelPlayer in Programma's.
+1. Download `SpotCopy-v<versie>-macOS.zip` bij de nieuwste *SpotCopy for Mac*-[release](https://github.com/Marukiee/SpotCopy/releases).
+2. Open de zip en zet SpotCopy in Programma's.
 3. De eerste keer: klik met rechts op de app en kies Open. macOS vraagt dit omdat de app met een eigen certificaat is ondertekend en niet door Apple.
 4. Kies in Instellingen › Sources je muziekmap en log in bij Navidrome.
 
