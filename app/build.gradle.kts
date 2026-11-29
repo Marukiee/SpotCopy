@@ -10,8 +10,13 @@ android {
         applicationId = "nl.markmaaktmedia.spotcopy"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
+    }
+    buildTypes {
+        // Releases are signed with the key every build on Mark's phone had so far (this Mac's debug key, also v0.3.0 and
+        // v0.4.0), so an update goes over the installed app without removing it and its data.
+        release { signingConfig = signingConfigs.getByName("debug") }
     }
     buildFeatures { compose = true }
     // What's new reads the changelog in the repo root (the update sheet reads it there on the release's tag), one copy to write.
