@@ -278,12 +278,15 @@ fun UpdateSheetContent(ui: UpdateUi) {
             }
             Spacer(Modifier.height(22.dp))
             GreenBar(ui, 48.dp, Modifier.fillMaxWidth())
+            // Once it downloads, Not now folds away and the bar settles down to the bottom with the sheet (Mark: it shouldn't
+            // float over the empty room).
             val busy = ui.phase != UpdatePhase.Rest && ui.failure == null
-            val later by animateFloatAsState(if (busy) 0f else 1f, tween(180), label = "later")
-            Box(
-                Modifier.padding(top = 2.dp).fillMaxWidth().height(48.dp).graphicsLayer { alpha = later }.press(0.97f) { if (!busy) ui.later() },
-                contentAlignment = Alignment.Center,
-            ) { Txt("Not now", 15f, weight = Bold) }
+            androidx.compose.animation.AnimatedVisibility(!busy, enter = fadeIn(tween(220)) + expandVertically(Fold), exit = fadeOut(tween(140)) + shrinkVertically(Fold)) {
+                Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(48.dp).press(0.97f) { ui.later() }, contentAlignment = Alignment.Center) {
+                    Txt("Not now", 15f, weight = Bold)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
