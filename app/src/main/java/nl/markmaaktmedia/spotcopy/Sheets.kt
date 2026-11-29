@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -145,14 +147,16 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                     val lead = block.first()
                     if (block.size > 1) item(key = "group:" + lead.uuid) {
                         val playingHere = active?.uuid == lead.uuid
+                        val key = "group:" + lead.uuid
                         DeviceRow(
                             G.DeviceGroup, "${lead.name} + ${block.size - 1}", on = playingHere, sub = block.joinToString(", ") { it.name },
                             more = { onClose(); Ask.open = Ask.Kind.Room(lead.uuid, group = true) },
+                            busy = key in Sonos.waiting, trouble = Sonos.trouble[key],
                         ) {
                             when {
-                                active == null -> Sonos.playGroup(lead)
+                                active == null -> { Sonos.expect(key, true); Sonos.playGroup(lead) }
                                 playingHere -> Toast.show("Playing on ${lead.name} + ${block.size - 1}")
-                                else -> block.forEach(Sonos::join)
+                                else -> block.forEach { Sonos.expect(it.uuid, true); Sonos.join(it) }
                             }
                         }
                     }
@@ -165,11 +169,12 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                     if (room.paired) G.DeviceGroup else G.DeviceSpeaker, room.name, on = inGroup,
                                     sub = if (block.size > 1) "Grouped with $with" else null,
                                     more = { onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
+                                    busy = room.uuid in Sonos.waiting, trouble = Sonos.trouble[room.uuid],
                                 ) {
                                     when {
-                                        active == null -> Sonos.playOnly(room)
-                                        !inGroup -> Sonos.join(room)
-                                        grouped && room.uuid != active.uuid -> Sonos.leave(room)
+                                        active == null -> { Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
+                                        !inGroup -> { Sonos.expect(room.uuid, true); Sonos.join(room) }
+                                        grouped && room.uuid != active.uuid -> { Sonos.expect(room.uuid, false); Sonos.leave(room) }
                                         grouped -> Toast.show("Take the other rooms out first, or choose Play here on one of them")
                                     }
                                 }
@@ -248,15 +253,15 @@ fun RoomSheet(uuid: String, group: Boolean = false, done: () -> Unit) {
     Spacer(Modifier.height(8.dp))
     // The group's row: play on all its rooms, or take them apart.
     if (group) {
-        RoomRow("Play here") { done(); Sonos.playGroup(room) }
-        if (rooms.size > 1) RoomRow("Ungroup") { done(); Sonos.ungroup(room) }
+        RoomRow("Play here") { done(); Sonos.expect("group:" + room.uuid, true); Sonos.playGroup(room) }
+        if (rooms.size > 1) RoomRow("Ungroup") { done(); rooms.filter { it.uuid != room.uuid }.forEach { Sonos.expect(it.uuid, false) }; Sonos.ungroup(room) }
         Spacer(Modifier.height(8.dp))
         return
     }
     // On this room alone: out of its group first, so the rooms it was grouped with don't play along.
-    RoomRow("Play here") { done(); Sonos.playOnly(room) }
-    if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { done(); Sonos.join(room) }
-    if (Sonos.members.size > 1 && Sonos.members.any { it.uuid == uuid } && Sonos.active?.uuid != uuid) RoomRow("Take out of the group") { done(); Sonos.leave(room) }
+    RoomRow("Play here") { done(); Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
+    if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { done(); Sonos.expect(room.uuid, true); Sonos.join(room) }
+    if (Sonos.members.size > 1 && Sonos.members.any { it.uuid == uuid } && Sonos.active?.uuid != uuid) RoomRow("Take out of the group") { done(); Sonos.expect(room.uuid, false); Sonos.leave(room) }
     RoomRow(if (fav) "Remove from favourites" else "Add to favourites") { done(); Store.toggleSonosFav(uuid) }
     Spacer(Modifier.height(8.dp))
 }
@@ -386,7 +391,10 @@ fun PhoneQualitySheet(done: () -> Unit) {
 
 /** A device in Connect: Spotify's grey icon, the name, a green tick where it plays, and the dots for its menu. */
 @Composable
-private fun DeviceRow(icon: G, name: String, on: Boolean, more: (() -> Unit)? = null, note: String? = null, sub: String? = null, onClick: () -> Unit) {
+private fun DeviceRow(
+    icon: G, name: String, on: Boolean, more: (() -> Unit)? = null, note: String? = null, sub: String? = null,
+    busy: Boolean = false, trouble: String? = null, onClick: () -> Unit,
+) {
     // A device that can't be reached now ([note]): the whole row dimmed with the reason under the name, as Spotify's.
     Row(
         Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).then(if (note != null) Modifier.graphicsLayer { alpha = 0.35f } else Modifier).padding(start = 20.dp, end = 8.dp),
@@ -397,10 +405,36 @@ private fun DeviceRow(icon: G, name: String, on: Boolean, more: (() -> Unit)? = 
             Txt(name, 16f)
             if (note != null) Txt(note, 13f, color = C.sub)
             if (sub != null) Txt(sub, 13f, color = C.sub)
+            if (trouble != null) Txt(trouble, 13f, color = Color(0xFFF15E6C), lines = 2)
         }
-        if (on) Icon(G.Tick, 14.dp, C.green, Modifier.padding(end = 6.dp))
+        // After a tap: a spinner until the speaker has really taken it, then the tick springs in (as on the Mac).
+        Box(Modifier.padding(end = 6.dp).size(20.dp), contentAlignment = Alignment.Center) {
+            if (busy) Spinner(16.dp)
+            else androidx.compose.animation.AnimatedVisibility(
+                on,
+                enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 500f), initialScale = 0.4f) +
+                    androidx.compose.animation.fadeIn(tween(90)),
+                exit = androidx.compose.animation.fadeOut(tween(120)),
+            ) { Icon(G.Tick, 14.dp, C.green) }
+        }
         if (more != null) Box(Modifier.size(48.dp).label("More for $name").press(0.9f, more), contentAlignment = Alignment.Center) { Icon(G.Dots, 3.4.dp, back = Color(0xFF1F1F1F)) }
         else Spacer(Modifier.width(48.dp))
+    }
+}
+
+/** Connect's spinner: a grey ring with a green arc going round, once every 0.9 s. */
+@Composable
+private fun Spinner(size: androidx.compose.ui.unit.Dp) {
+    val turn by androidx.compose.animation.core.rememberInfiniteTransition(label = "spin").animateFloat(
+        0f, 360f, androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "turn",
+    )
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val w = 2.dp.toPx()
+        val inset = w / 2
+        val box = androidx.compose.ui.geometry.Size(this.size.width - w, this.size.height - w)
+        val at = androidx.compose.ui.geometry.Offset(inset, inset)
+        drawArc(Color.White.copy(alpha = 0.18f), 0f, 360f, false, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+        drawArc(C.green, turn - 90f, 90f, false, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
 }
 

@@ -116,6 +116,10 @@ class MainActivity : ComponentActivity() {
 
     /** For tests and screenshots: "onboarding" or "onboarding:<page>" (welcome, music, server, login, mixes) shows that page. */
     private fun openOnboarding(intent: Intent) {
+        // For screenshots in a debug build: "spin" puts Connect's spinner on a room (by its name) for 20 s, telling the speaker nothing.
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
+        }
         val s = intent.getStringExtra("screen") ?: return
         if (!s.startsWith("onboarding")) return
         val name = s.substringAfter(":", "welcome")

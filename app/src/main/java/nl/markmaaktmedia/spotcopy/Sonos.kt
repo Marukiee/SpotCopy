@@ -64,6 +64,44 @@ object Sonos {
     private var sentKey: String? = null
     /** Seen playing since the last song was sent: only then does a stop mean the song ended. */
     private var heard = false
+
+    /**
+     * Rooms (and groups, as "group:<lead>") a tap is still waiting on, for Connect's spinner: to play there or join
+     * ([Wait.joining]), or to leave. Done when the room is in the group that plays (or out of it) and, when music should
+     * play, the speaker itself says PLAYING; given up after 20 seconds.
+     */
+    class Wait(val joining: Boolean, val needsPlay: Boolean, val since: Long)
+    val waiting = androidx.compose.runtime.mutableStateMapOf<String, Wait>()
+    /** What went wrong after a tap, shown under the room in Connect until the next tap. */
+    val trouble = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** The speaker's own word that it plays (GetTransportInfo), not that it was told to. */
+    private var reallyPlaying = false
+
+    /** A tap on a room or group in Connect: show the spinner until it has come through. */
+    fun expect(key: String, joining: Boolean, needsPlay: Boolean = joining && (active == null || playing) && Now.item != null) {
+        trouble.remove(key)
+        val w = Wait(joining, needsPlay, System.currentTimeMillis())
+        waiting[key] = w
+        scope.launch { delay(20_000); if (waiting[key] === w) waiting.remove(key) }
+    }
+
+    /** Clears the waits that have come through. */
+    private fun settle() {
+        val a = active
+        waiting.toMap().forEach { (key, w) ->
+            val inPlay = if (key.startsWith("group:")) a?.uuid == key.removePrefix("group:")
+            else speakers.firstOrNull { it.uuid == key }?.let { r -> a != null && r.coordinator == a.uuid } == true
+            val done = if (w.joining) inPlay && (!w.needsPlay || reallyPlaying) else !inPlay
+            if (done) waiting.remove(key)
+        }
+    }
+
+    /** A tap didn't come through: the spinners go and the reason shows under those rooms (or as a message when none waits). */
+    private fun fail(text: String) {
+        if (waiting.isEmpty()) { Toast.show(text); return }
+        waiting.keys.toList().forEach { trouble[it] = text }
+        waiting.clear()
+    }
     private lateinit var app: Context
 
     fun init(context: Context) {
@@ -162,8 +200,10 @@ object Sonos {
         sentKey = null
         poll?.cancel()
         if (s == null) { playing = false; return }
+        reallyPlaying = false
         Now.localPause()
-        Now.item?.let { send(it, Now.millis, play = true) }
+        val item = Now.item
+        if (item == null) fail("Nothing to play yet") else send(item, Now.millis, play = true)
         poll = scope.launch { while (isActive) { refresh(); delay(1130) } }
         readVolumes()
         scope.launch { runCatching { volume = call(active!!.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() ?: volume } }
@@ -176,7 +216,7 @@ object Sonos {
     fun playOnly(room: Speaker) {
         val others = speakers.filter { it.coordinator == room.coordinator && it.uuid != room.uuid }
         val before = active
-        if (others.isEmpty() && before?.uuid == room.uuid) return
+        if (others.isEmpty() && before?.uuid == room.uuid) { settle(); return }
         scope.launch {
             if (others.isNotEmpty()) {
                 if (room.uuid == room.coordinator) others.forEach { o -> runCatching { call(o.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") } }
@@ -186,6 +226,7 @@ object Sonos {
             }
             if (before != null && before.uuid != room.uuid) stopHere()
             choose(speakers.firstOrNull { it.uuid == room.uuid } ?: room)
+            settle()
             discover()
         }
     }
@@ -193,9 +234,10 @@ object Sonos {
     /** Play on a whole Sonos group as it is (its lead takes the commands); what played before on another speaker stops. */
     fun playGroup(lead: Speaker) {
         val before = active
-        if (before?.uuid == lead.uuid) return
+        if (before?.uuid == lead.uuid) { settle(); return }
         if (before != null) stopHere()
         choose(lead)
+        settle()
     }
 
     /** Take a Sonos group apart: every room but the lead leaves; the lead plays on if it played. */
@@ -220,12 +262,12 @@ object Sonos {
         heard = false
         scope.launch {
             runCatching {
-                val url = streamUrl(item) ?: return@runCatching
+                val url = streamUrl(item) ?: run { fail("This song isn't on your server, so ${s.name} can't play it"); return@runCatching }
                 call(s.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to url, "CurrentURIMetaData" to didl(item, url))
                 if (fromMs > 2000) call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(fromMs))
                 if (play) call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
                 playing = play
-            }.onFailure { Toast.show("${s.name} didn't take the song") }
+            }.onFailure { fail("${s.name} didn't take the song") }
         }
     }
 
@@ -292,16 +334,20 @@ object Sonos {
     fun join(room: Speaker) {
         val lead = active ?: return
         scope.launch {
-            runCatching { call(room.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to "x-rincon:${lead.uuid}", "CurrentURIMetaData" to "") }
+            val ok = runCatching { call(room.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to "x-rincon:${lead.uuid}", "CurrentURIMetaData" to "") }.isSuccess
+            if (!ok) { fail("${room.name} didn't answer"); return@launch }
             speakers.replaceAll { if (it.uuid == room.uuid) it.copy(coordinator = lead.uuid) else it }
+            settle()
             readVolumes(); discover()
         }
     }
 
     fun leave(room: Speaker) {
         scope.launch {
-            runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }
+            val ok = runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }.isSuccess
+            if (!ok) { fail("${room.name} didn't answer"); return@launch }
             speakers.replaceAll { if (it.uuid == room.uuid) it.copy(coordinator = it.uuid) else it }
+            settle()
             volumes.remove(room.uuid); discover()
         }
     }
@@ -314,10 +360,12 @@ object Sonos {
             positionMs = ms(pos["RelTime"]); durationMs = ms(pos["TrackDuration"])
             val state = call(s.host, AVT, "GetTransportInfo", "InstanceID" to "0")["CurrentTransportState"]
             if (state == "PLAYING") heard = true
+            reallyPlaying = state == "PLAYING"
             playing = state == "PLAYING" || state == "TRANSITIONING"
             // The song ended on the speaker: the queue moves on, which sends the next one.
             if (heard && state == "STOPPED") { heard = false; Now.next() }
         }
+        settle()
     }
 
     private fun streamUrl(item: Item): String? = when {
