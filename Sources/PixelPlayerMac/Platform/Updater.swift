@@ -327,7 +327,7 @@ enum UpdateError: Error {
         case .feed: String(localized: "Could not read the releases from GitHub")
         case .noAsset: String(localized: "This release has no Mac download")
         case .checksum: String(localized: "The download is damaged (checksum does not match)")
-        case .signature: String(localized: "The download is not signed by PixelPlayer, so it was not installed")
+        case .signature: "The download is not signed by \(AppName.shown), so it was not installed"
         case .unpack: String(localized: "The download could not be unpacked")
         case .identity: String(localized: "The new version is signed by someone else, so it was not installed")
         }

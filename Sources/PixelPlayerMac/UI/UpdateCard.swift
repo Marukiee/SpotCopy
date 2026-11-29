@@ -74,7 +74,7 @@ struct UpdateCard: View {
 
     private func title(_ phase: Phase, _ release: Updater.Release) -> String {
         if case .failed = phase { return "The update did not work" }
-        return "PixelPlayer \(release.version)"
+        return "\(AppName.shown) \(release.version)"
     }
 
     private func subtitle(_ phase: Phase, _ release: Updater.Release) -> String {

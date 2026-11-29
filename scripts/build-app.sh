@@ -15,9 +15,17 @@ PLIST="$APP/Contents/Info.plist"
 cp Resources/Info.plist "$PLIST"
 # The key the update signatures are checked with (scripts/gen-update-key.swift made it).
 plutil -replace PixelPlayerUpdatePublicKey -string "$(tr -d '[:space:]' < Resources/update-public-key.txt)" "$PLIST"
+# A local name and icon, when branding.local/ holds them (that folder stays out of git): name, make-icon.swift.
+NAME="PixelPlayer"
+[ -f branding.local/name ] && NAME="$(tr -d '\n' < branding.local/name)"
+ICONSCRIPT="scripts/make-icon.swift"
+[ -f branding.local/make-icon.swift ] && ICONSCRIPT="branding.local/make-icon.swift"
 if [ "$MODE" = release ]; then
-  plutil -replace CFBundleName -string PixelPlayer "$PLIST"
-  plutil -replace CFBundleDisplayName -string PixelPlayer "$PLIST"
+  plutil -replace CFBundleName -string "$NAME" "$PLIST"
+  plutil -replace CFBundleDisplayName -string "$NAME" "$PLIST"
+else
+  plutil -replace CFBundleName -string "$NAME Dev" "$PLIST"
+  plutil -replace CFBundleDisplayName -string "$NAME Dev" "$PLIST"
   plutil -replace CFBundleIdentifier -string nl.markmaaktmedia.PixelPlayer "$PLIST"
   plutil -replace CFBundleShortVersionString -string "${VERSION:?set VERSION}" "$PLIST"
   plutil -replace CFBundleVersion -string "${BUILD:-1}" "$PLIST"
@@ -29,7 +37,7 @@ cp -R Resources/Icons "$APP/Contents/Resources/Icons"
 # The icon, drawn in code (scripts/make-icon.swift), in every size macOS asks for.
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"
-swift scripts/make-icon.swift "$ICONSET/base.png" 1024
+swift "$ICONSCRIPT" "$ICONSET/base.png" 1024
 for size in 16 32 128 256 512; do
   sips -z $size $size "$ICONSET/base.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
   sips -z $((size * 2)) $((size * 2)) "$ICONSET/base.png" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null

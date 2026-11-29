@@ -229,6 +229,14 @@ struct PressStyle: ButtonStyle {
     }
 }
 
+/// The app's name as the build gives it (PixelPlayer, or a local name), without the " Dev" of a test build.
+enum AppName {
+    static let shown: String = {
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "PixelPlayer"
+        return name.hasSuffix(" Dev") ? String(name.dropLast(4)) : name
+    }()
+}
+
 /// Spotify's buttons: the main one a green pill with black text, a second one a pill with a grey ring and white text,
 /// and in a dialog's footer plain white text. Bold and easy to read on the dark panels (the system's tinted buttons gave
 /// white on light green and green on dark green).

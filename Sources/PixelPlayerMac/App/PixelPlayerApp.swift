@@ -16,7 +16,7 @@ struct PixelPlayerApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("PixelPlayer", id: "main") {
+        WindowGroup(AppName.shown, id: "main") {
             RootView()
                 .environment(model)
                 .tint(PP.primary)
@@ -36,7 +36,7 @@ struct PixelPlayerApp: App {
                 .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
         }
         // Not in the menu bar during scripted captures, so a run leaves nothing behind on the screen.
-        MenuBarExtra("PixelPlayer", systemImage: "music.note", isInserted: MenuBarSetting.shared.binding) {
+        MenuBarExtra(AppName.shown, systemImage: "music.note", isInserted: MenuBarSetting.shared.binding) {
             MenuBarPanel()
                 .environment(model)
                 .tint(PP.primary)

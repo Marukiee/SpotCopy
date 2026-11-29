@@ -55,7 +55,7 @@ struct OnboardingView: View {
         VStack(spacing: 16) {
             Spacer(minLength: 0)
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 128, height: 128)
-            Text("Welcome to PixelPlayer").titleFont(32)
+            Text("Welcome to \(AppName.shown)").titleFont(32)
             Text("Your music from this Mac and from your Navidrome server in one place, on your speakers and your phone too. A few steps and you are listening.")
                 .font(.mix(16)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
             Spacer(minLength: 0)
@@ -129,7 +129,7 @@ struct OnboardingView: View {
 
     private var sonos: some View {
         step(symbol: "hifispeaker.2.fill", title: "Sonos",
-             text: "Play on your speakers from this Mac, in one room or several. macOS asks once if PixelPlayer may look on this network.") {
+             text: "Play on your speakers from this Mac, in one room or several. macOS asks once if \(AppName.shown) may look on this network.") {
             Form {
                 Toggle("Find speakers on this network", isOn: $findSpeakers)
                     .onChange(of: findSpeakers) {
@@ -171,7 +171,7 @@ struct OnboardingView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Spotify")
-                            Text("Comes in a later version of PixelPlayer.").font(.mix(12)).foregroundStyle(.secondary)
+                            Text("Comes in a later version of \(AppName.shown).").font(.mix(12)).foregroundStyle(.secondary)
                         }
                     } icon: { Image(systemName: "music.note.list") }
                 }

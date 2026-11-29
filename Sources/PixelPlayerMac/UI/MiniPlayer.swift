@@ -61,7 +61,7 @@ struct MenuBarPanel: View {
             }
             Divider()
             HStack {
-                Button("Open PixelPlayer") { MainWindow.show(open: openWindow) }
+                Button("Open \(AppName.shown)") { MainWindow.show(open: openWindow) }
                 Spacer()
                 SettingsLink { Image(systemName: "gearshape") }.help("Settings")
             }

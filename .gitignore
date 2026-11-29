@@ -6,3 +6,4 @@ dist/
 design/*/los/run.log
 .claude/
 dist.noindex/
+branding.local/

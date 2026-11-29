@@ -102,7 +102,7 @@ struct RootView: View {
                 // The bar is hosted apart from the page, so it needs its own: no square ring around round buttons.
                 .focusEffectDisabled()
         }
-        .navigationTitle(model.fullPlayer ? "Now Playing" : "PixelPlayer")
+        .navigationTitle(model.fullPlayer ? "Now Playing" : AppName.shown)
     }
 }
 

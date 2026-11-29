@@ -1372,7 +1372,7 @@ struct ConnectPage: View {
             VStack(spacing: 6) {
                 Text(library.scanning ? "Reading your music" : "Connect your music").titleFont(24)
                 Text(library.scanning ? "The first time takes a moment for a large folder. Your songs appear here by themselves."
-                     : "PixelPlayer plays your Navidrome library, with the music on this Mac first.")
+                     : "\(AppName.shown) plays your Navidrome library, with the music on this Mac first.")
                     .foregroundStyle(PP.subdued)
                     .multilineTextAlignment(.center)
             }
