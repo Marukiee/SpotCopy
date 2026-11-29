@@ -45,7 +45,7 @@ struct ConnectPanel: View {
                         ForEach(sonos.blocks) { block in
                             if block.rooms.count > 1 {
                                 DeviceRow(kind: .speakers, name: block.title, chosen: sonos.plays(block), selectable: !sonos.plays(block),
-                                          pending: sonos.isPending(block), tree: .group) { sonos.tap(block) }
+                                          pending: sonos.isPending(block), tree: .group, menu: { groupMenu(block) }) { sonos.tap(block) }
                                     .help(sonos.plays(block) ? "Playing on \(block.title)" : onSonos ? "Add these rooms to the group" : "Play on \(block.title)")
                                 ForEach(Array(block.rooms.enumerated()), id: \.element.id) { index, room in
                                     roomRow(room, indent: 28, tree: index == block.rooms.count - 1 ? .last : .middle)
@@ -148,8 +148,23 @@ struct ConnectPanel: View {
 
     private func roomRow(_ room: SonosOutput.Room, indent: CGFloat, tree: TreeLine) -> some View {
         DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true, pending: sonos.isPending(room),
-                  indent: indent, tree: tree) { sonos.tap(room) }
+                  indent: indent, tree: tree, menu: { roomMenu(room) }) { sonos.tap(room) }
             .help(sonos.isOn(room) ? "Take \(room.name) out of the group" : onSonos ? "Add \(room.name) to the group" : "Play only on \(room.name)")
+    }
+
+    /// Under a room's three dots (and a right click), as on the phone: play there alone, add it to what plays, or take it
+    /// out of its Sonos group.
+    private func roomMenu(_ room: SonosOutput.Room) -> [MenuEntry] {
+        var entries: [MenuEntry] = [.item("Play here", icon: .svg("play")) { sonos.playHere(room) }]
+        if onSonos, !sonos.isOn(room) { entries.append(.item("Group rooms", icon: .svg("plus")) { sonos.setRoom(room, on: true) }) }
+        if sonos.isGrouped(room) { entries.append(.item("Take out of the group", icon: .svg("close")) { sonos.takeOut(room) }) }
+        return entries
+    }
+
+    /// Under a group's three dots: play on the whole group, or take it apart.
+    private func groupMenu(_ block: SonosOutput.Block) -> [MenuEntry] {
+        [.item("Play here", icon: .svg("play")) { sonos.playHere(block) },
+         .item("Ungroup", icon: .svg("close")) { sonos.ungroup(block) }]
     }
 
     private func backToMac() {
@@ -175,6 +190,8 @@ private struct DeviceRow: View {
     /// A room of a group, set in under the group's row.
     var indent: CGFloat = 0
     var tree: TreeLine = .none
+    /// A room's or a group's choices: three dots under the pointer, and the same menu on a right click.
+    var menu: (() -> [MenuEntry])? = nil
     let action: () -> Void
     @LocalState private var hovering = false
 
@@ -187,6 +204,16 @@ private struct DeviceRow: View {
                 if let detail { Text(detail).font(.mix(14)).foregroundStyle(PP.subdued).lineLimit(2) }
             }
             Spacer(minLength: 8)
+            if let menu, hovering || Debug.hovered(name) {
+                MenuButton(owner: "device:" + name, entries: menu) {
+                    PlayerIconImage(symbol: "ellipsis", size: 14)
+                        .foregroundStyle(PP.icon)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .fixedSize()
+                .help("More options for \(name)")
+            }
             ZStack {
                 if pending {
                     ConnectSpinner().frame(width: 16, height: 16)
@@ -209,6 +236,7 @@ private struct DeviceRow: View {
         .background { TreeLines(kind: tree) }
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
+        .spotContextMenu(owner: "devicemenu:" + name) { menu?() ?? [] }
         .onHover { hovering = $0 && !Debug.active }
         .animation(nil, value: hovering)
     }

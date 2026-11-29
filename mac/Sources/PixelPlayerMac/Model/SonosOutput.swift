@@ -184,6 +184,61 @@ final class SonosOutput {
         start(.only(room.id), controller: controller)
     }
 
+    // MARK: The three dots of a room or a group, as on the phone
+
+    /// Whether Sonos has this room grouped with others now.
+    func isGrouped(_ room: Room) -> Bool { blocks.contains { $0.rooms.count > 1 && $0.rooms.contains(room) } }
+
+    /// Plays on this room alone, also while another group plays: it comes out of its group first.
+    func playHere(_ room: Room) {
+        if sample {
+            markPending(room.id, on: true)
+            Task {
+                try? await Task.sleep(for: .milliseconds(Debug.active ? 2500 : 1200))
+                model.group = [room.id]
+                pending[room.id] = nil
+            }
+            return
+        }
+        guard let controller = ensureController() else { return }
+        markPending(room.id, on: true)
+        start(.only(room.id), controller: controller)
+    }
+
+    /// Plays on the whole group as Sonos has it, also while another group plays.
+    func playHere(_ block: Block) {
+        guard !plays(block) else { return }
+        if sample || session == nil { tap(block); return }
+        guard let controller = ensureController() else { return }
+        markPending("group:" + block.id, on: true)
+        start(.group(block.id), controller: controller)
+    }
+
+    /// Takes a room out of its Sonos group, also when nothing plays on that group.
+    func takeOut(_ room: Room) {
+        if sample || isOn(room) { setRoom(room, on: false); return }
+        guard let controller = ensureController(), let group = groups.first(where: { $0.members.contains { $0.uuid == room.id } }),
+              group.members.count > 1 else { return }
+        if group.coordinatorUUID == room.id {
+            // The room that leads hands the group to another room, as the Sonos app does.
+            Task { await controller.removeCoordinator(groupID: group.id) }
+        } else {
+            let rest = Set(group.members.map(\.uuid)).subtracting([room.id, group.coordinatorUUID])
+            Task { await controller.setGroupMembers(groupID: group.id, memberUUIDs: rest) }
+        }
+    }
+
+    /// Every room of the group on its own again; the room that leads keeps playing when the music was there.
+    func ungroup(_ block: Block) {
+        if sample {
+            if plays(block) { model.group = [block.lead.id] }
+            return
+        }
+        guard let controller = ensureController() else { return }
+        for room in block.rooms.dropFirst() where isOn(room) { markPending(room.id, on: false) }
+        Task { await controller.ungroup(groupID: block.id) }
+    }
+
     /// A group's row: with nothing on the speakers the music goes to the whole group; while another group plays, its
     /// rooms join that one.
     func tap(_ block: Block) {
