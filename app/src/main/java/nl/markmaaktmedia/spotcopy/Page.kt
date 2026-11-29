@@ -161,7 +161,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
     val solid by remember(c.ref, barPx) { derivedStateOf { barShown() > 0.5f } }
     // The bar's title: fades in and rises 6 dp in 220 ms when the big title has gone under the bar, and back out.
     val titleIn = remember(c.ref) { Animatable(0f) }
-    LaunchedEffect(titleUnder) { titleIn.animateTo(if (titleUnder) 1f else 0f, tween(if (titleUnder) 220 else 160, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(titleUnder, titleIn) { titleIn.animateTo(if (titleUnder) 1f else 0f, tween(if (titleUnder) 220 else 160, easing = FastOutSlowInEasing)) }
     val headColor = if (plain) LikedTop else tintColor(c.tint, 0.46f)
 
     Box(Modifier.fillMaxSize().background(C.bg)) {

@@ -49,8 +49,8 @@ fun arrange(c: Collection, sort: ListSort, query: String, genre: String?): List<
     return list
 }
 
-/** A song's genre as the chips show it: the first one when the tag has several. */
-fun genreOf(item: Item): String = item.album.genre.split(';', '/', ',').firstOrNull()?.trim().orEmpty()
+/** A song's genre as the chips show it: the first one when the tag has several (Navidrome joins them with ";"). */
+fun genreOf(item: Item): String = item.album.genre.split(';').firstOrNull()?.trim().orEmpty()
 
 /** The genres in a list, the most common first, at most 15, for Liked Songs' chips. */
 fun genresIn(items: List<Item>): List<String> =
