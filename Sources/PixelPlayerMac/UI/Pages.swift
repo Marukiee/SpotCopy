@@ -601,7 +601,9 @@ struct TrackListPage: View {
                     if dark {
                         VStack(spacing: 0) {
                             header.tint.overlay(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom))
-                            header.tint.overlay(LinearGradient(colors: [.black.opacity(0.6), PP.page], startPoint: .top, endPoint: .bottom))
+                            // One layer, from the darkened colour to the page: with the colour under a fading overlay, its last
+                            // row of pixels showed through as a thin purple line across the first song (Mark, 2026-11-29).
+                            LinearGradient(colors: [header.tint.mix(with: .black, by: 0.6), PP.page], startPoint: .top, endPoint: .bottom)
                                 .frame(height: 232)
                         }
                         .padding(.bottom, -232)
@@ -706,7 +708,7 @@ struct TrackListPage: View {
 
     private func columns(order: TrackOrder, reversed: Bool, compact: Bool, wide: Bool) -> some View {
         TrackColumns(showAlbum: showAlbum, showAdded: showAdded && wide, compact: compact,
-                     order: showSort ? order : nil, reversed: reversed) { key in
+                     order: showSort ? order : nil, reversed: reversed, own: firstOrder) { key in
             withAnimation(Motion.panel) { model.sortTracks(by: key, current: order, default: firstOrder) }
         }
         .padding(.horizontal, margin - 12)
@@ -722,6 +724,8 @@ struct TrackColumns: View {
     /// The order the list is in; nil where the titles do not sort (an album).
     var order: TrackOrder? = nil
     var reversed = false
+    /// The list's own order: no arrow while it is in that order, as Spotify (Liked Songs shows none until you sort).
+    var own: TrackOrder? = nil
     var onSort: (TrackOrder) -> Void = { _ in }
 
     var body: some View {
@@ -743,7 +747,7 @@ struct TrackColumns: View {
 
     private func header(_ title: String?, _ key: TrackOrder) -> some View {
         // Newest first is the natural way for dates, smallest first for the rest; the arrow points up for A to Z.
-        let active = order == key && key != .custom
+        let active = order == key && key != .custom && (order != own || reversed)
         let ascending = key == .added ? reversed : !reversed
         return SortHeader(title: title, active: active, ascending: ascending, sortable: order != nil) { onSort(key) }
     }
@@ -970,16 +974,16 @@ struct SteppedTitle: View {
     }
 }
 
-/// The clock over the times, drawn: a round with two hands.
+/// The clock over the times, as Spotify's: a round, and the hands straight up and straight to the right.
 struct ClockIcon: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         let r = min(rect.width, rect.height) / 2 - 0.75
         let c = CGPoint(x: rect.midX, y: rect.midY)
         p.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
-        p.move(to: CGPoint(x: c.x, y: c.y - r * 0.55))
+        p.move(to: CGPoint(x: c.x, y: c.y - r * 0.6))
         p.addLine(to: c)
-        p.addLine(to: CGPoint(x: c.x + r * 0.45, y: c.y + r * 0.3))
+        p.addLine(to: CGPoint(x: c.x + r * 0.45, y: c.y))
         return p
     }
 }
