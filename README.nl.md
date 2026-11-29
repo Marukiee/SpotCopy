@@ -2,10 +2,11 @@
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android-3DDC84)](#bouwen)
+[![Mac](https://img.shields.io/badge/platform-macOS%2026-blue)](mac/README.nl.md)
 
 [English](README.md) | Nederlands
 
-**Een muziekspeler voor Android die eruitziet en werkt als Spotify, voor je eigen muziek.** Hij speelt wat op je telefoon en op je Navidrome-server staat, en stuurt het naar je Sonos-speakers. Geen Spotify-account en geen Spotify-inhoud: je eigen bibliotheek in een bekend jasje.
+**Een muziekspeler voor Android en de Mac die eruitziet en werkt als Spotify, voor je eigen muziek.** Hij speelt wat op je telefoon en op je Navidrome-server staat, en stuurt het naar je Sonos-speakers. Geen Spotify-account en geen Spotify-inhoud: je eigen bibliotheek in een bekend jasje.
 
 SpotCopy is een werknaam en de app is jong: hij speelt de muziek op je telefoon en op je Navidrome-server, hier of op je Sonos-speakers.
 
@@ -26,6 +27,10 @@ SpotCopy is een werknaam en de app is jong: hij speelt de muziek op je telefoon 
 - **Je eigen bronnen.** Muziek op deze telefoon en op een Navidrome-server (Subsonic) naast elkaar, met voor elk een filter.
 - **Sonos.** Kies een kamer in het apparatenpaneel en het nummer gaat daarheen; voeg kamers toe aan de groep, zet het volume, of neem het terug naar de telefoon.
 - **Geen Spotify.** Geen naam, logo of bestanden van Spotify: een eigen app-icoon, eigen iconen en getekende voorbeeldhoezen.
+
+## Mac
+
+De Mac-app staat in [mac/](mac/README.nl.md): dezelfde look, dezelfde Navidrome-bibliotheek, Sonos en je telefoon als speler op afstand. Download `SpotCopy-v<versie>-macOS.zip` bij de nieuwste release *SpotCopy for Mac* op de [releasepagina](https://github.com/Marukiee/SpotCopy/releases); daarna werkt hij zichzelf bij. Mac-releases hebben de tag `mac-v<versie>`.
 
 ## Installeren
 

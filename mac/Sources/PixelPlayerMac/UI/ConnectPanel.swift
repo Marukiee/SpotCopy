@@ -1,0 +1,267 @@
+import SwiftUI
+import PixelPlayerKit
+
+/// Connect as Spotify shows it (audit of open.spotify.com, 2026-11-29): a panel of 320 on the right, where the queue is,
+/// with Connect and a cross at the top; a card in #1F1F1F with the device that plays now, its name green; under it the
+/// other devices as rows with grey icons, the name in white and a grey line. Ours keeps what PixelPlayer adds: the volume
+/// of the group and of each room, Sonos rooms to add to the group, phones as remote players, and the tips.
+struct ConnectPanel: View {
+    @Environment(PlayerModel.self) private var model
+    private var remote: RemoteController { .shared }
+    private var sonos: SonosOutput { .shared }
+    /// The card opened with its arrow: the volume, the volume of each room, the rooms in the group, Disconnect.
+    @LocalState private var details = false
+
+    private var onSonos: Bool { sonos.controlsPlayback || !model.group.isEmpty }
+    private var groupedRooms: [SonosOutput.Room] { sonos.rooms.filter { sonos.isOn($0) } }
+
+    /// Phones once each, also when the Mac found one twice (Bluetooth and the network).
+    private var phones: [RemotePhone] {
+        var seen = Set<String>()
+        return remote.phones.filter { phone in remote.active == phone || seen.insert(phone.name).inserted }
+            .filter { phone in remote.active != phone }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Text("Connect").font(.mix(16, .bold))
+                Spacer()
+                BarIcon(symbol: "xmark", label: "Close") { withAnimation(Motion.panel) { model.showDevices = false } }
+            }
+            .padding(.leading, 16).padding(.trailing, 12)
+            .padding(.vertical, 10)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    current
+                    VStack(spacing: 0) {
+                        if onSonos || remote.isActive {
+                            DeviceRow(kind: .mac, name: "This computer") { backToMac() }
+                        }
+                        // Every speaker (Mark, 2026-11-29): one in the group green with a green check, another with an
+                        // empty round under the pointer; a click links it to the group, or takes it out again.
+                        ForEach(sonos.rooms) { room in
+                            DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true) {
+                                sonos.setRoom(room, on: !sonos.isOn(room))
+                            }
+                            .help(sonos.isOn(room) ? "Take \(room.name) out of the group" : onSonos ? "Add \(room.name) to the group" : "Play on \(room.name)")
+                        }
+                        ForEach(phones) { phone in
+                            DeviceRow(kind: .phone, name: phone.name, detail: remote.note(for: phone)) { remote.connect(phone) }
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 12)
+                    tips
+                }
+                .padding(.bottom, 90)
+            }
+            .scrollIndicators(.automatic)
+        }
+        .background(PP.libraryPanel)
+        .onAppear { remote.refreshPhones(); sonos.connectShown(true) }
+        .onDisappear { sonos.connectShown(false) }
+    }
+
+    /// Spotify's card: what plays now, its icon and name in green, a grey line under it and an arrow on the right. The
+    /// arrow opens what Spotify keeps elsewhere: the volume, the volume of each room, the rooms in the group, Disconnect.
+    private var current: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Button { withAnimation(Motion.panel) { details.toggle() } } label: {
+                HStack(spacing: 16) {
+                    DeviceIcon(kind: remote.isActive ? .phone : onSonos ? (groupedRooms.count > 1 ? .speakers : .speaker) : .mac)
+                        .frame(width: 24, height: 24)
+                        .foregroundStyle(PP.primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(remote.isActive || onSonos ? model.groupName : "This computer").font(.mix(16)).foregroundStyle(PP.primary).lineLimit(2)
+                        Text(quality).font(.mix(14)).foregroundStyle(PP.subdued)
+                    }
+                    Spacer(minLength: 0)
+                    PlayerIconImage(symbol: "chevron.right", size: 14)
+                        .foregroundStyle(PP.subdued)
+                        .rotationEffect(.degrees(details ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if details {
+                VStack(alignment: .leading, spacing: 14) {
+                    BarVolume().frame(height: 28)
+                    if groupedRooms.count > 1 {
+                        ForEach(groupedRooms) { room in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(room.name).font(.mix(14))
+                                ThinSlider(value: Binding(get: { Library.shared.isSample ? model.volumes[room.id] ?? 0 : sonos.volume(of: room) },
+                                                          set: { Library.shared.isSample ? (model.volumes[room.id] = $0) : sonos.setVolume(of: room, $0) }))
+                                    .frame(height: 16)
+                            }
+                        }
+                    }
+                    if onSonos || remote.isActive {
+                        Button("Disconnect") { backToMac() }
+                            .buttonStyle(PillButtonStyle(kind: .outline, height: 32))
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(20)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PP.adaptive(0xF2F2F2, 0x242424)))
+        .padding(.horizontal, 8)
+    }
+
+    /// Under the name, as Spotify's "Lossless": what plays now sounds like, or where it plays.
+    private var quality: String {
+        let suffix = model.current.source.suffix?.lowercased() ?? ""
+        let lossless = ["flac", "alac", "wav", "aiff", "aif"].contains(suffix)
+        if remote.isActive { return lossless ? "Phone · Lossless" : "Phone" }
+        if onSonos { return lossless ? "Sonos · Lossless" : "Sonos" }
+        return lossless ? "Lossless" : "Mac speakers"
+    }
+
+    /// Grey lines under the list, as Spotify's tips: what the search is doing, and how to add a phone.
+    @ViewBuilder
+    private var tips: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let note = sonos.note {
+                Text(note)
+            } else if sonos.rooms.isEmpty {
+                Text("Looking for speakers\u{2026}")
+            }
+            if remote.phones.isEmpty {
+                Text("Pair a phone with this Mac and turn on \(Text.path("PixelPlayer", "Settings", "Remote player", "Use this phone as remote player")) on it.")
+            }
+        }
+        .font(.mix(14))
+        .foregroundStyle(PP.subdued)
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+    }
+
+    private func backToMac() {
+        remote.disconnect()
+        sonos.backToMac()
+        model.group = []
+        details = false
+    }
+}
+
+/// One device in the list, as Spotify's: an icon of 24 and the name in 16, nothing else unless there is something to
+/// say (a phone's last message); 56 high, lighter under the pointer.
+private struct DeviceRow: View {
+    let kind: DeviceIcon.Kind
+    let name: String
+    var detail: String? = nil
+    /// In the group that plays: the name green and a green check at the end.
+    var chosen = false
+    /// A speaker that can join the group: an empty round at the end under the pointer.
+    var selectable = false
+    let action: () -> Void
+    @LocalState private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 16) {
+            DeviceIcon(kind: kind).frame(width: 24, height: 24)
+                .foregroundStyle(chosen ? AnyShapeStyle(PP.primary) : AnyShapeStyle(.primary))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.mix(16)).lineLimit(1).foregroundStyle(chosen ? AnyShapeStyle(PP.primary) : AnyShapeStyle(.primary))
+                if let detail { Text(detail).font(.mix(14)).foregroundStyle(PP.subdued).lineLimit(2) }
+            }
+            Spacer(minLength: 8)
+            if chosen {
+                PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
+                    .frame(width: 28, height: 28)
+            } else if selectable && hovering {
+                Circle().strokeBorder(PP.subdued, lineWidth: 1.5).frame(width: 16, height: 16)
+                    .frame(width: 28, height: 28)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 56)
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(hovering ? 0.1 : 0)))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: action)
+        .onHover { hovering = $0 && !Debug.active }
+        .animation(nil, value: hovering)
+    }
+}
+
+/// The devices, drawn in Spotify's thin lines: a laptop, a speaker, a phone.
+struct DeviceIcon: View {
+    enum Kind { case mac, speaker, speakers, phone }
+    let kind: Kind
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let line = StrokeStyle(lineWidth: max(1.4, w * 0.075), lineCap: .round, lineJoin: .round)
+            switch kind {
+            case .mac:
+                let screen = Path(roundedRect: CGRect(x: w * 0.16, y: h * 0.2, width: w * 0.68, height: h * 0.46), cornerRadius: w * 0.05)
+                context.stroke(screen, with: .foreground, style: line)
+                var base = Path()
+                base.move(to: CGPoint(x: w * 0.04, y: h * 0.8)); base.addLine(to: CGPoint(x: w * 0.96, y: h * 0.8))
+                context.stroke(base, with: .foreground, style: line)
+            case .speaker:
+                let box = Path(roundedRect: CGRect(x: w * 0.24, y: h * 0.06, width: w * 0.52, height: h * 0.88), cornerRadius: w * 0.08)
+                context.stroke(box, with: .foreground, style: line)
+                context.stroke(Path(ellipseIn: CGRect(x: w * 0.35, y: h * 0.44, width: w * 0.3, height: w * 0.3)), with: .foreground, style: line)
+                context.fill(Path(ellipseIn: CGRect(x: w * 0.45, y: h * 0.18, width: w * 0.1, height: w * 0.1)), with: .foreground)
+            case .speakers:
+                // Two speakers side by side, as Spotify draws a group: a small one with a dot, a large one with a cone.
+                let small = Path(roundedRect: CGRect(x: w * 0.04, y: h * 0.18, width: w * 0.3, height: h * 0.64), cornerRadius: w * 0.06)
+                context.stroke(small, with: .foreground, style: line)
+                context.fill(Path(ellipseIn: CGRect(x: w * 0.15, y: h * 0.44, width: w * 0.08, height: w * 0.08)), with: .foreground)
+                let big = Path(roundedRect: CGRect(x: w * 0.44, y: h * 0.06, width: w * 0.52, height: h * 0.88), cornerRadius: w * 0.08)
+                context.stroke(big, with: .foreground, style: line)
+                context.stroke(Path(ellipseIn: CGRect(x: w * 0.55, y: h * 0.44, width: w * 0.3, height: w * 0.3)), with: .foreground, style: line)
+                context.fill(Path(ellipseIn: CGRect(x: w * 0.65, y: h * 0.18, width: w * 0.1, height: w * 0.1)), with: .foreground)
+            case .phone:
+                let body = Path(roundedRect: CGRect(x: w * 0.28, y: h * 0.06, width: w * 0.44, height: h * 0.88), cornerRadius: w * 0.09)
+                context.stroke(body, with: .foreground, style: line)
+                var bar = Path()
+                bar.move(to: CGPoint(x: w * 0.44, y: h * 0.82)); bar.addLine(to: CGPoint(x: w * 0.56, y: h * 0.82))
+                context.stroke(bar, with: .foreground, style: line)
+            }
+        }
+    }
+}
+
+/// A thin bar of 0 to 100 like the volume in the player: grey track, white fill that turns green with a knob under the
+/// pointer.
+struct ThinSlider: View {
+    @Binding var value: Double
+    @LocalState private var hovering = false
+    @LocalState private var dragging = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(1, geo.size.width)
+            let filled = CGFloat(min(max(value, 0), 100) / 100) * width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.2)).frame(height: 3)
+                Capsule().fill(hovering || dragging ? AnyShapeStyle(PP.primary) : AnyShapeStyle(Color.primary.opacity(0.8)))
+                    .frame(width: filled, height: 3)
+            }
+            .frame(height: 3)
+            .overlay(alignment: .leading) {
+                Circle().fill(.white)
+                    .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                    .frame(width: 12, height: 12)
+                    .offset(x: filled - 6)
+                    .opacity(hovering || dragging ? 1 : 0)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        dragging = true
+                        value = Double(min(max(drag.location.x / width, 0), 1) * 100).rounded()
+                    }
+                    .onEnded { _ in dragging = false }
+            )
+        }
+    }
+}

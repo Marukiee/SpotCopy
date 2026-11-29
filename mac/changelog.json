@@ -1,0 +1,252 @@
+[
+  {
+    "version": "0.2.7",
+    "date": "2026-11-25",
+    "en": {
+      "title": "Spotify green and a back button",
+      "new": [
+        "Spotify green throughout",
+        "Back and forward like a browser",
+        "Mixes open, green button plays",
+        "Artist pages look richer",
+        "Time shows over the progress bar",
+        "Hide sidebar while lyrics show",
+        "Sort by clicking column titles",
+        "Compact view for song lists"
+      ],
+      "fixed": [
+        "Bar no longer jumps on pause",
+        "Untick the leading Sonos room",
+        "Player shows plus or check"
+      ]
+    },
+    "nl": {
+      "title": "Spotify-groen en een terugknop",
+      "new": [
+        "Overal Spotify-groen",
+        "Terug en vooruit zoals een browser",
+        "Mixes openen, groene knop speelt",
+        "Rijkere artiestpagina",
+        "Tijd boven de voortgangsbalk",
+        "Zijbalk weg bij songteksten",
+        "Sorteren via de kolomtitels",
+        "Compacte weergave voor lijsten"
+      ],
+      "fixed": [
+        "Balk springt niet meer bij pauze",
+        "Leidende Sonos-kamer uitvinkbaar",
+        "Speler toont plusje of vinkje"
+      ]
+    }
+  },
+  {
+    "version": "0.2.6",
+    "date": "2026-11-25",
+    "en": {
+      "title": "Quieter and no password prompts",
+      "fixed": [
+        "No more busy processor",
+        "No keychain prompt after updates"
+      ]
+    },
+    "nl": {
+      "title": "Rustiger en geen wachtwoordvraag",
+      "fixed": [
+        "Geen drukke processor meer",
+        "Geen sleutelhangervraag na updates"
+      ]
+    }
+  },
+  {
+    "version": "0.2.5",
+    "date": "2026-11-25",
+    "en": {
+      "title": "Artist pages and a smarter mix",
+      "new": [
+        "Artist pages like Spotify",
+        "Save songs and add to playlists",
+        "Your Mix shared through Navidrome",
+        "Pin items in Your Library"
+      ],
+      "better": [
+        "Smarter Your Mix from your plays",
+        "All albums and artists in Your Library",
+        "Hi-res on Sonos as FLAC",
+        "Lyrics keep time on Sonos"
+      ],
+      "fixed": [
+        "Genres in Browse open",
+        "Settings switches work",
+        "Titles open the right album"
+      ]
+    },
+    "nl": {
+      "title": "Artiestpagina's en een slimmere mix",
+      "new": [
+        "Artiestpagina's zoals Spotify",
+        "Nummers bewaren en in lijsten zetten",
+        "Your Mix gedeeld via Navidrome",
+        "Items vastzetten in Your Library"
+      ],
+      "better": [
+        "Slimmere Your Mix op je luistergedrag",
+        "Alle albums en artiesten in Your Library",
+        "Hi-res op Sonos als FLAC",
+        "Songtekst loopt gelijk op Sonos"
+      ],
+      "fixed": [
+        "Genres in Browse openen",
+        "Schakelaars in Instellingen werken",
+        "Titels openen het juiste album"
+      ]
+    }
+  },
+  {
+    "version": "0.2.2",
+    "date": "2026-11-25",
+    "en": {
+      "title": "Ready where you left off",
+      "new": [
+        "The player opens with the song you played last, where you were"
+      ],
+      "better": [
+        "More room around Your Library in the sidebar",
+        "The speaker button is blue while Connect is open"
+      ],
+      "fixed": [
+        "Individual volume opens again"
+      ]
+    },
+    "nl": {
+      "title": "Klaar waar je was",
+      "new": [
+        "De speler opent met het nummer dat je het laatst speelde, op de plek waar je was"
+      ],
+      "better": [
+        "Meer ruimte rond Your Library in de zijbalk",
+        "De speakerknop is blauw zolang Connect open is"
+      ],
+      "fixed": [
+        "Individual volume klapt weer uit"
+      ]
+    }
+  },
+  {
+    "version": "0.2.1",
+    "date": "2026-11-25",
+    "en": {
+      "title": "A new queue",
+      "new": [
+        "A new queue with Up Next and History: play, remove and drag songs",
+        "Spotify's keyboard shortcuts, in the Controls menu"
+      ],
+      "better": [
+        "Updates show as a small popup",
+        "Lyrics stay in time with the song, and the player moves smoothly to the next song",
+        "Tiles on Home open with a click"
+      ],
+      "fixed": [
+        "Sonos no longer skips songs that are on your server"
+      ]
+    },
+    "nl": {
+      "title": "Een nieuwe wachtrij",
+      "new": [
+        "Een nieuwe wachtrij met Up Next en History: nummers afspelen, weghalen en slepen",
+        "De sneltoetsen van Spotify, in het menu Controls"
+      ],
+      "better": [
+        "Updates verschijnen als kleine popup",
+        "Songteksten lopen gelijk met het nummer, en de speler gaat soepel naar het volgende nummer",
+        "Tegels op Home openen met een klik"
+      ],
+      "fixed": [
+        "Sonos slaat geen nummers meer over die op je server staan"
+      ]
+    }
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-11-25",
+    "en": {
+      "title": "Your own music, properly",
+      "new": [
+        "A welcome at first start for your music folder, Navidrome and Sonos",
+        "Real lyrics that follow the song; click a line to go there",
+        "Sort lists by title, artist or album, and Show all on Home"
+      ],
+      "better": [
+        "Hover like Spotify, without zoom, and a wider sidebar",
+        "Genres and covers from your own FLAC files, so mixes and covers show up",
+        "A darker dark mode"
+      ],
+      "fixed": [
+        "Buttons that did nothing now work, such as Play and Shuffle in menus, the play mark in a song row and clearing the queue",
+        "The spacebar plays and pauses",
+        "Opening the lyrics no longer flickers or colours the sidebar"
+      ]
+    },
+    "nl": {
+      "title": "Je eigen muziek, goed",
+      "new": [
+        "Een welkom bij de eerste start voor je muziekmap, Navidrome en Sonos",
+        "Echte songteksten die meelopen met het nummer; klik op een regel om daarheen te gaan",
+        "Lijsten sorteren op titel, artiest of album, en Show all op Home"
+      ],
+      "better": [
+        "Hover zoals Spotify, zonder zoom, en een bredere zijbalk",
+        "Genres en hoezen uit je eigen FLAC-bestanden, zodat mixen en hoezen verschijnen",
+        "Een donkerdere donkere modus"
+      ],
+      "fixed": [
+        "Knoppen die niets deden werken nu, zoals Play en Shuffle in menu's, het afspeelteken in een rij en de wachtrij leegmaken",
+        "De spatiebalk speelt en pauzeert",
+        "De songtekst openen flikkert niet meer en kleurt de zijbalk niet mee"
+      ]
+    }
+  },
+  {
+    "version": "0.1.1",
+    "date": "2026-11-25",
+    "en": {
+      "title": "Microphone for lyrics",
+      "fixed": [
+        "With keyboard navigation on in macOS, buttons and covers no longer get a square blue ring"
+      ],
+      "better": [
+        "The lyrics button is a microphone"
+      ]
+    },
+    "nl": {
+      "title": "Microfoon voor songtekst",
+      "fixed": [
+        "Met toetsenbordnavigatie aan in macOS krijgen knoppen en hoezen geen blauw vierkant meer"
+      ],
+      "better": [
+        "De knop voor de songtekst is een microfoon"
+      ]
+    }
+  },
+  {
+    "version": "0.1.0",
+    "date": "2026-11-25",
+    "en": {
+      "title": "First version",
+      "new": [
+        "Your Navidrome library and the music on this Mac in one place; a song you have here plays from here",
+        "Likes and listens sync with Navidrome, the same way as PixelPlayer on Android",
+        "Play on Sonos: rooms, groups and volume per room",
+        "Play on your phone with PixelPlayer, from the Mac"
+      ]
+    },
+    "nl": {
+      "title": "Eerste versie",
+      "new": [
+        "Je Navidrome-bibliotheek en de muziek op deze Mac op een plek; een nummer dat hier staat speelt van hier",
+        "Likes en luisterbeurten gaan gelijk met Navidrome, net als PixelPlayer op Android",
+        "Afspelen op Sonos: kamers, groepen en volume per kamer",
+        "Afspelen op je telefoon met PixelPlayer, vanaf de Mac"
+      ]
+    }
+  }
+]

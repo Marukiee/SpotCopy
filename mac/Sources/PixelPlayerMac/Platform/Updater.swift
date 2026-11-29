@@ -1,0 +1,470 @@
+import AppKit
+import CryptoKit
+import Foundation
+import Observation
+import Security
+import SwiftUI
+
+/// Checks GitHub Releases for a newer version and installs it over the running app.
+///
+/// The same approach as the Android apps: read the releases feed every few hours,
+/// look for the asset under its fixed name, and only act when the person asks. The
+/// download is checked twice before anything is replaced: against the SHA-256 in the
+/// release, and against an Ed25519 signature whose public key is compiled into this
+/// app. The new app must also be signed by the same certificate as this one, which is
+/// what keeps Bluetooth and local network permissions across updates, or by Mark's
+/// Developer ID, should releases move to it (see `signedByOurDeveloperID`).
+/// Taken from Tandem's Mac app, so all of Mark's Mac apps update the same way.
+@MainActor
+@Observable
+final class Updater {
+    static let shared = Updater()
+
+    struct Release: Equatable {
+        let version: String
+        let notes: String
+        let zipURL: URL
+        let shaURL: URL?
+        let sigURL: URL?
+        let size: Int64
+        let page: URL
+    }
+
+    enum State: Equatable {
+        case idle
+        case checking
+        case upToDate
+        case available(Release)
+        case downloading(Release, Double)
+        case installing
+        case failed(String)
+    }
+
+    var state: State = .idle
+    /// True when the last failure came from installing (download, checks, unpacking), not from a look at GitHub.
+    /// The banner only speaks up about the first: a check nobody asked for that finds no network says nothing.
+    private(set) var installFailed = false
+    var lastChecked: Date? = UserDefaults.standard.object(forKey: "updateLastChecked") as? Date
+
+    var autoCheck: Bool = UserDefaults.standard.object(forKey: "autoCheckUpdates") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoCheck, forKey: "autoCheckUpdates") }
+    }
+
+    private let owner = "Marukiee"
+    /// One repository for Android and Mac (2026-11-29): the Mac releases are the ones tagged mac-v.
+    private let repo = "SpotCopy"
+    private let assetName = "SpotCopy-macOS.zip"
+    private let tagPrefix = "mac-v"
+
+    /// `PP_UPDATE_TEST_FROM` lets a development build pretend to be an older release,
+    /// so the whole update path can be exercised without touching the installed app.
+    private static let testFrom = ProcessInfo.processInfo.environment["PP_UPDATE_TEST_FROM"]
+    private var mayUpdateThisBuild: Bool { !Self.isDevelopmentBuild || Self.testFrom != nil }
+
+    /// PixelPlayer Dev (bundle id ending in .dev) is built here and never replaces itself with a release.
+    static var isDevelopmentBuild: Bool { Bundle.main.bundleIdentifier?.hasSuffix(".dev") ?? true }
+
+    var currentVersion: String {
+        Self.testFrom ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")
+    }
+
+    /// With `PP_DEBUG_DIR` set, every step is written to `update.log`.
+    private func trace(_ message: String) {
+        guard let dir = ProcessInfo.processInfo.environment["PP_DEBUG_DIR"] else { return }
+        let line = "\(Date().formatted(.iso8601)) \(message)\n"
+        let url = URL(fileURLWithPath: dir).appendingPathComponent("update.log")
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile(); handle.write(Data(line.utf8)); try? handle.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Test hook: check, then install the newest release, logging each step.
+    func runTestUpdate() async {
+        trace("test update from \(currentVersion)")
+        await check(manual: true)
+        trace("check finished: \(state)")
+        await install()
+    }
+
+    /// Every time the app starts or comes to the front, at most once a minute. A music app
+    /// can stay open for weeks, so a check at launch alone would miss releases.
+    func checkIfDue() {
+        // A development build must never replace itself with a release.
+        guard autoCheck, mayUpdateThisBuild else { return }
+        if let last = lastChecked, Date().timeIntervalSince(last) < 60 { return }
+        Task { await check(manual: false) }
+    }
+
+    @ObservationIgnored private var timer: Timer?
+
+    func startPeriodicChecks() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
+            Task { @MainActor in Updater.shared.checkIfDue() }
+        }
+    }
+
+    /// `manual` is true for the button. An automatic check that fails says nothing.
+    func check(manual: Bool = true) async {
+        // The dev build must never replace itself with a release.
+        guard mayUpdateThisBuild else {
+            state = .upToDate
+            return
+        }
+        state = .checking
+        installFailed = false
+        do {
+            var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(owner)/\(repo)/releases?per_page=40")!)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("SpotCopy-Mac/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            request.timeoutInterval = 20
+            let (data, response) = try await URLSession.shared.data(for: request)
+            // 404 means nothing has been published yet, which is not a failure.
+            if (response as? HTTPURLResponse)?.statusCode == 404 {
+                lastChecked = Date()
+                UserDefaults.standard.set(lastChecked, forKey: "updateLastChecked")
+                state = .upToDate
+                return
+            }
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+            else { throw UpdateError.feed }
+            // The newest published Mac release; the Android ones in the same list have other tags.
+            guard let json = list.first(where: { release in
+                      (release["tag_name"] as? String)?.hasPrefix(tagPrefix) == true
+                          && release["draft"] as? Bool != true && release["prerelease"] as? Bool != true
+                  }),
+                  let tag = (json["tag_name"] as? String).map({ String($0.dropFirst(tagPrefix.count - 1)) })
+            else {
+                lastChecked = Date()
+                UserDefaults.standard.set(lastChecked, forKey: "updateLastChecked")
+                state = .upToDate
+                return
+            }
+
+            lastChecked = Date()
+            UserDefaults.standard.set(lastChecked, forKey: "updateLastChecked")
+
+            let version = VersionComparator.normalise(tag)
+            guard VersionComparator.isNewer(version, than: currentVersion) else {
+                state = .upToDate
+                return
+            }
+            let assets = (json["assets"] as? [[String: Any]]) ?? []
+            func asset(_ name: String) -> (URL, Int64)? {
+                guard let entry = assets.first(where: { $0["name"] as? String == name }),
+                      let link = (entry["browser_download_url"] as? String).flatMap(URL.init(string:))
+                else { return nil }
+                return (link, (entry["size"] as? Int64) ?? 0)
+            }
+            guard let (zip, size) = asset(assetName) else { throw UpdateError.noAsset }
+            let found = Release(
+                version: version,
+                notes: Self.summary((json["body"] as? String) ?? ""),
+                zipURL: zip,
+                shaURL: asset(assetName + ".sha256")?.0,
+                sigURL: asset(assetName + ".sig")?.0,
+                size: size,
+                page: (json["html_url"] as? String).flatMap(URL.init(string:)) ?? URL(string: "https://github.com/\(owner)/\(repo)/releases")!
+            )
+            state = .available(found)
+        } catch {
+            // A check nobody asked for stays quiet when it fails.
+            state = manual ? .failed(String(localized: "Could not reach GitHub")) : .idle
+        }
+    }
+
+    func install() async {
+        guard case let .available(release) = state, mayUpdateThisBuild else { return }
+        installFailed = false
+        do {
+            state = .downloading(release, 0)
+            trace("download start")
+            let zip = try await download(release)
+            trace("download done")
+            state = .installing
+            let staged = try await stage(zip: zip, release: release)
+            trace("staged \(staged.path)")
+            try launchInstaller(newApp: staged)
+            trace("installer launched, quitting")
+            // A moment for the card to say it restarts, then quit; the installer waits for this process to end.
+            try? await Task.sleep(for: .seconds(1.2))
+            exit(0)
+        } catch let error as UpdateError {
+            trace("failed: \(error.message)")
+            installFailed = true
+            state = .failed(error.message)
+        } catch {
+            trace("failed: \(error.localizedDescription)")
+            installFailed = true
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    // MARK: Steps
+
+    private func download(_ release: Release) async throws -> URL {
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("SpotCopy-\(release.version).zip")
+        try? FileManager.default.removeItem(at: target)
+        // A download task moves data in big chunks. Walking the response byte by byte, as an
+        // earlier version did, took minutes for a few megabytes.
+        let loader = FileDownloader(expectedSize: release.size) { [weak self] fraction in
+            Task { @MainActor in
+                if case .downloading = self?.state { self?.state = .downloading(release, fraction) }
+            }
+        }
+        try await loader.download(release.zipURL, to: target)
+        return target
+    }
+
+    /// Verifies and unpacks the download. Returns the new app, ready to swap in.
+    private func stage(zip: URL, release: Release) async throws -> URL {
+        let data = try Data(contentsOf: zip, options: .mappedIfSafe)
+
+        if let shaURL = release.shaURL {
+            let expected = try await text(of: shaURL).split(separator: " ").first.map(String.init)?.lowercased()
+            let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            guard expected == actual else { throw UpdateError.checksum }
+        }
+
+        if let key = Bundle.main.object(forInfoDictionaryKey: "PixelPlayerUpdatePublicKey") as? String,
+           let raw = Data(base64Encoded: key), !key.isEmpty {
+            guard let sigURL = release.sigURL else { throw UpdateError.signature }
+            let signature = Data(base64Encoded: try await text(of: sigURL).trimmingCharacters(in: .whitespacesAndNewlines))
+            guard let signature,
+                  let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: raw),
+                  publicKey.isValidSignature(signature, for: data)
+            else { throw UpdateError.signature }
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pixelplayer-update-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path])
+        guard let app = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .first(where: { $0.pathExtension == "app" })
+        else { throw UpdateError.unpack }
+
+        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+        if let mine = Self.leafCertificateHash(of: Bundle.main.bundleURL),
+           Self.leafCertificateHash(of: app) != mine,
+           !Self.signedByOurDeveloperID(app) {
+            throw UpdateError.identity
+        }
+        return app
+    }
+
+    private func text(of url: URL) async throws -> String {
+        let (data, _) = try await URLSession.shared.data(from: url)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    @discardableResult
+    private func run(_ tool: String, _ arguments: [String]) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardError = pipe
+        process.standardOutput = pipe
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw UpdateError.unpack }
+        return process.terminationStatus
+    }
+
+    /// The team of Mark's Developer ID: an app signed by it is his as well. Nobody else gets a Developer ID for this team,
+    /// and the zip itself is checked with the update key before this.
+    static let developerTeam = "X8Y2M32MNQ"
+
+    /// Whether `url` is signed with a Developer ID Application certificate of Mark's team, as Apple issues them.
+    static func signedByOurDeveloperID(_ url: URL) -> Bool {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &staticCode) == errSecSuccess, let staticCode else { return false }
+        // Apple's root, the Developer ID intermediate, a Developer ID Application leaf, and our team in it.
+        let text = "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"\(developerTeam)\""
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
+        return SecStaticCodeCheckValidity(staticCode, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), requirement) == errSecSuccess
+    }
+
+    /// The hash of the certificate an app was signed with. Equal hashes mean the same
+    /// developer identity, which is what macOS keys permissions on.
+    static func leafCertificateHash(of url: URL) -> String? {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let dictionary = info as? [String: Any],
+              let certificates = dictionary[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = certificates.first
+        else { return nil }
+        let der = SecCertificateCopyData(leaf) as Data
+        return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Swaps the app after this process has quit, then opens the new one.
+    private func launchInstaller(newApp: URL) throws {
+        let current = Bundle.main.bundleURL
+        let script = """
+        #!/bin/sh
+        PID="$1"; OLD="$2"; NEW="$3"; OPEN="$4"
+        while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
+        BACKUP="$OLD.previous"
+        rm -rf "$BACKUP"
+        if mv "$OLD" "$BACKUP" && mv "$NEW" "$OLD"; then
+          xattr -dr com.apple.quarantine "$OLD" 2>/dev/null
+          rm -rf "$BACKUP"
+        else
+          mv "$BACKUP" "$OLD" 2>/dev/null
+        fi
+        [ "$OPEN" = noopen ] || open "$OLD"
+        """
+        let scriptURL = FileManager.default.temporaryDirectory.appendingPathComponent("pixelplayer-update.sh")
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // The test hook swaps the app but does not start the new one.
+        let open = Self.testFrom != nil ? "noopen" : "open"
+        process.arguments = [scriptURL.path, String(ProcessInfo.processInfo.processIdentifier), current.path, newApp.path, open]
+        try process.run()
+    }
+}
+
+enum UpdateError: Error {
+    case feed, noAsset, checksum, signature, unpack, identity
+
+    var message: String {
+        switch self {
+        case .feed: String(localized: "Could not read the releases from GitHub")
+        case .noAsset: String(localized: "This release has no Mac download")
+        case .checksum: String(localized: "The download is damaged (checksum does not match)")
+        case .signature: "The download is not signed by \(AppName.shown), so it was not installed"
+        case .unpack: String(localized: "The download could not be unpacked")
+        case .identity: String(localized: "The new version is signed by someone else, so it was not installed")
+        }
+    }
+}
+
+/// Compares versions the way a person reads them, so "1.10.0" beats "1.9.0". A suffix
+/// after the numbers ("-rc1") counts as older than the plain release.
+enum VersionComparator {
+    static func normalise(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("v") || text.hasPrefix("V") { text.removeFirst() }
+        return text
+    }
+
+    static func isNewer(_ candidate: String, than current: String) -> Bool {
+        compare(candidate, current) > 0
+    }
+
+    static func compare(_ left: String, _ right: String) -> Int {
+        let a = numbers(left), b = numbers(right)
+        for index in 0 ..< max(a.count, b.count) {
+            let x = index < a.count ? a[index] : 0
+            let y = index < b.count ? b[index] : 0
+            if x != y { return x < y ? -1 : 1 }
+        }
+        let s1 = suffix(left), s2 = suffix(right)
+        if s1 == s2 { return 0 }
+        if s1.isEmpty { return 1 }
+        if s2.isEmpty { return -1 }
+        return s1 < s2 ? -1 : 1
+    }
+
+    private static func numbers(_ raw: String) -> [Int] {
+        normalise(raw).split(separator: "-", maxSplits: 1).first.map(String.init)?
+            .split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 } ?? []
+    }
+
+    private static func suffix(_ raw: String) -> String {
+        let text = normalise(raw)
+        guard let dash = text.firstIndex(of: "-") else { return "" }
+        return String(text[text.index(after: dash)...]).lowercased()
+    }
+}
+
+
+/// Downloads one file with progress. `URLSession.bytes` is convenient but far too slow for
+/// a multi-megabyte archive, and this reports how far along it is.
+private final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let expectedSize: Int64
+    private let progress: @Sendable (Double) -> Void
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var target: URL?
+    private var moveError: Error?
+    private var lastReport = Date.distantPast
+
+    init(expectedSize: Int64, progress: @escaping @Sendable (Double) -> Void) {
+        self.expectedSize = expectedSize
+        self.progress = progress
+    }
+
+    func download(_ url: URL, to target: URL) async throws {
+        self.target = target
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            self.continuation = continuation
+            session.downloadTask(with: url).resume()
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : expectedSize
+        guard total > 0, Date().timeIntervalSince(lastReport) > 0.1 else { return }
+        lastReport = Date()
+        progress(min(1, Double(totalBytesWritten) / Double(total)))
+    }
+
+    // The temporary file is deleted as soon as this returns, so it is moved here.
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let target else { return }
+        do { try FileManager.default.moveItem(at: location, to: target) } catch { moveError = error }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let result = error ?? moveError
+        if let http = task.response as? HTTPURLResponse, http.statusCode != 200, result == nil {
+            continuation?.resume(throwing: UpdateError.feed)
+        } else if let result {
+            continuation?.resume(throwing: result)
+        } else {
+            continuation?.resume()
+        }
+        continuation = nil
+    }
+}
+
+extension Updater {
+    /// At most two lines of what is new, without the title, for the card.
+    static func highlights(_ notes: String) -> [String] {
+        notes.components(separatedBy: .newlines).filter { $0.hasPrefix("\u{2022} ") }.prefix(2)
+            .map { String($0.dropFirst(2)) }
+    }
+
+    /// What a release says is new, as plain text for the banner: the part above the line (the table of files is below it), without
+    /// the marks of Markdown. Releases from before that had the table first and a Dutch half: those parts are left out too.
+    static func summary(_ body: String) -> String {
+        var out: [String] = []
+        var skipping = false
+        for raw in body.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line == "---" { break }
+            if line.hasPrefix("## ") {
+                skipping = line.hasPrefix("## Which file") || line.hasSuffix("(Nederlands)")
+                if !skipping { out.append(String(line.dropFirst(3)).replacingOccurrences(of: " (English)", with: "")) }
+                continue
+            }
+            if skipping { continue }
+            var text = line.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+            if text.hasPrefix("- ") { text = "\u{2022} " + text.dropFirst(2) }
+            if text.isEmpty, out.last?.isEmpty ?? true { continue }
+            out.append(text)
+        }
+        return out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
