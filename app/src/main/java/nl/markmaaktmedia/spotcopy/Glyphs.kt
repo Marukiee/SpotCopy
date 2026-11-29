@@ -30,7 +30,7 @@ enum class G(val aspect: Float = 1f) {
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
     Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle, Timer, Checkbox, CheckSmall, CloseSmall, Trash, SwipeQueue, DevicePhone(74f / 106f), DeviceSpeaker, DeviceGroup, Bluetooth, Dots, Chevron, LyricsTile(59f / 53f), Stats, Recents, Gear(63f / 62f),
     SetAccount, SetContent(19f / 42f), SetPlayback(61f / 59f), SetDevices(63f / 53f), SetOffline, SetQuality(53f / 58f), SetAbout,
-    SetPrivacy(47f / 56f), DataSaver(53f / 48f), OfflineTile(59f / 57f), PrivateTile(63f / 55f), Pencil, Link(56f / 57f), Queued, Code,
+    SetPrivacy(47f / 56f), DataSaver(53f / 48f), OfflineTile(59f / 57f), PrivateTile(63f / 55f), Pencil, Link(56f / 57f), Queued, Code, ListView,
 }
 
 /**
@@ -312,6 +312,8 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawLine(c, n(0.7f, 0.12f), n(0.7f, 0.88f), lw, StrokeCap.Round)
             stroke(Path().apply { moveTo(0.5f * w, 0.68f * h); lineTo(0.7f * w, 0.88f * h); lineTo(0.9f * w, 0.68f * h) }, c, lw)
         }
+        // Your Library's switch back to the list: three bars as thick as the middle bar of the sort icon (not traced).
+        G.ListView -> for (y in listOf(0.06f, 0.44f, 0.82f)) drawRect(c, n(0f, y), Size(w, 0.12f * h))
         G.Grid -> {
             val lw = line(0.09f)
             for (x in listOf(0.06f, 0.56f)) for (y in listOf(0.06f, 0.56f))

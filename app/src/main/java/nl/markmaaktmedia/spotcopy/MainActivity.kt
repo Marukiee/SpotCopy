@@ -258,7 +258,18 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             queue -> queue = false
             player -> closePlayer()
             stacks[tab].isNotEmpty() -> stacks[tab] = stacks[tab].dropLast(1)
+            tab == 2 && LibSearch.on -> LibSearch.close()
             else -> tab = 0
+        }
+    }
+    // Tapping a tab: another tab opens; the one you are on goes back to its start first, then scrolls to the top.
+    fun onTab(t: Int) {
+        when {
+            // Back to Search with only the search open: a new, empty search with the keyboard up (Spotify).
+            t != tab -> { if (t == 1 && stacks[1].lastOrNull() == Dest.Find) query = ""; tab = t }
+            stacks[tab].isNotEmpty() -> stacks[tab] = emptyList()
+            t == 2 && LibSearch.on -> LibSearch.close()
+            else -> TabTaps.tap(t)
         }
     }
     // Back closes the top layer first: a sheet, Connect, lyrics, the queue, the player, a page, then the tab goes back to Home.
@@ -293,6 +304,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     // What you open moves to the front of Home and Your Library, but only once the page covers them: otherwise the
     // tiles swap places under the finger while the page fades in (Mix 1 turned into Mix 2).
     val open: (Ref) -> Unit = { ref -> closePlayer(); queue = false; lyrics = false; push(Dest.Page(ref)); scope.launch { delay(700); Store.opened(ref) } }
+    // "Playing from search" leads back to the search, with the term it played from.
+    val openOrSearch: (Ref) -> Unit = { ref -> if (ref is Ref.Search) { closePlayer(); queue = false; lyrics = false; query = ref.query; tab = 1; stacks[1] = listOf(Dest.Find) } else open(ref) }
     val withLogin = starts.copy(connect = { push(Dest.Login) })
     val profile = { drawer = true }
     val homeList = rememberLazyListState()
@@ -329,7 +342,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         ) { s ->
             Box(Modifier.fillMaxSize().background(C.bg)) {
                 when (val d = s.dest) {
-                    is Dest.Page -> CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
+                    // A genre tile has a genre page of its own (Spotify); everything else is a list page.
+                    is Dest.Page -> genreTile(d.ref)?.let { GenreScreen(it, onBack = ::back, open = open) } ?: CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
                     Dest.Find -> FindScreen(query, { query = it }, onBack = ::back, open = open)
                     Dest.Settings -> SettingsScreen(onBack = ::back, onAccount = { push(Dest.Account) }, onSection = { push(Dest.SettingsPage(it)) }, onSearch = { push(Dest.SettingsSearch) })
                     is Dest.SettingsPage -> SettingsSection(d.section, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = { push(Dest.Account) }, starts = starts, onSearch = { push(Dest.SettingsSearch) })
@@ -339,17 +353,18 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                     Dest.Stats -> StatsScreen(onBack = ::back, open = open)
                     Dest.Account -> SettingsSection(Section.Account, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = {}, starts = starts)
                     null -> when (s.tab) {
-                        1 -> SearchScreen(searchList, open, onFind = { push(Dest.Find) }, onProfile = profile)
-                        2 -> LibraryScreen(libraryList, open, onSearch = { tab = 1; stacks[1] = listOf(Dest.Find) }, onCreate = { Ask.open = Ask.Kind.NewPlaylist(emptyList()) }, onProfile = profile, start = withLogin)
-                        else -> HomeScreen(homeList, open, onProfile = profile, start = withLogin)
+                        // Tapping the field starts a new search, empty and with the keyboard up (Spotify); back from a result keeps it.
+                        1 -> SearchScreen(searchList, open, onFind = { query = ""; push(Dest.Find) }, onProfile = profile)
+                        2 -> LibraryScreen(libraryList, open, onCreate = { Ask.open = Ask.Kind.NewPlaylist(emptyList()) }, onProfile = profile, start = withLogin)
+                        else -> HomeScreen(homeList, open, onProfile = profile, start = withLogin, onRecents = { push(Dest.Recents) })
                     }
                 }
             }
         }
-        if (wide) Rail(tab, onTab = { if (it == tab) stacks[tab] = emptyList() else tab = it }, onOpenPlayer = ::openPlayer, onDevices = { devices = true }, open = open)
+        if (wide) Rail(tab, onTab = ::onTab, onOpenPlayer = ::openPlayer, onDevices = { devices = true }, open = open)
         else BottomBar(
             tab,
-            onTab = { if (it == tab) stacks[tab] = emptyList() else tab = it },
+            onTab = ::onTab,
             onOpenPlayer = ::openPlayer,
             onPull = ::pull,
             onRelease = ::release,
@@ -361,7 +376,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         if (sheetUp.value > 0f && Now.item != null) Box(Modifier.fillMaxSize().drawWithContent { translate(top = (1f - sheetUp.value) * size.height) { this@drawWithContent.drawContent() } }) {
             PlayerScreen(
                 onClose = ::closePlayer, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { lyrics = true },
-                pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = open,
+                pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = openOrSearch,
             )
         }
         // Today's mixes to Navidrome when that's on: once the library has been read, and again each time it's read.
