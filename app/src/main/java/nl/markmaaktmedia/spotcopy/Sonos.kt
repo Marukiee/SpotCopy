@@ -482,10 +482,14 @@ object Sonos {
     private object Files {
         private var port = 0
         private var ctx: Context? = null
+        // A secret first part of every address, so only a speaker that was handed an address can fetch a song or cover;
+        // anyone else on the network gets nothing. Kept, like the port, so the addresses stay the same between runs.
+        private var key = ""
 
         fun start(context: Context) {
             if (port != 0) return
             ctx = context
+            key = Store.filesKey()
             val server = ServerSocket()
             server.reuseAddress = true
             // A fixed port when it is free, so the address stays the same between runs; any port otherwise.
@@ -499,7 +503,7 @@ object Sonos {
             }
         }
 
-        fun url(path: String): String? = address()?.let { "http://$it:$port/$path" }
+        fun url(path: String): String? = address()?.let { "http://$it:$port/$key/$path" }
 
         private fun address(): String? {
             val cm = ctx?.getSystemService(ConnectivityManager::class.java) ?: return null
@@ -518,7 +522,9 @@ object Sonos {
                 if (line.isEmpty()) break
                 if (line.startsWith("Range:", true)) range = line.substringAfter(":").trim()
             }
-            val path = first.split(" ").getOrNull(1) ?: return
+            val asked = first.split(" ").getOrNull(1) ?: return
+            // Without the secret part the path matches nothing below, so the answer is 404.
+            val path = if (key.isNotEmpty() && asked.startsWith("/$key/")) asked.substring(key.length + 1) else ""
             val head = first.startsWith("HEAD")
             val id = path.substringAfterLast("/").toLongOrNull()
             val uri = when {

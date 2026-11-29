@@ -199,6 +199,12 @@ object Store {
             o.getJSONArray("group").let { g -> List(g.length()) { g.getString(it) } }, o.optString("model")) } }
     }.getOrDefault(emptyList())
 
+    /** The secret part of the addresses the phone's little file server hands to speakers: made once, then kept. */
+    fun filesKey(): String = text("files.key").ifEmpty {
+        val bytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        bytes.joinToString("") { "%02x".format(it) }.also { setText("files.key", it) }
+    }
+
     fun number(key: String, default: Long) = prefs.getLong(key, default)
     fun setNumber(key: String, value: Long) = prefs.edit().putLong(key, value).apply()
     fun text(key: String) = prefs.getString(key, "") ?: ""
