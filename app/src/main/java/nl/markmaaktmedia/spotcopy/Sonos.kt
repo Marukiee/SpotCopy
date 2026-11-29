@@ -284,8 +284,15 @@ object Sonos {
         heard = false
         scope.launch {
             runCatching {
-                val url = streamUrl(item) ?: run { fail("This song isn't on your server, so ${s.name} can't play it"); return@runCatching }
-                call(s.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to url, "CurrentURIMetaData" to didl(item, url))
+                val stream = streamFor(item) ?: run { fail("This song isn't on your server, so ${s.name} can't play it"); return@runCatching }
+                // Just out of a group, a speaker can turn the song down for a moment: tried again a few times, briefly.
+                var tries = 0
+                while (true) {
+                    val ok = runCatching { call(s.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to stream.url, "CurrentURIMetaData" to didl(item, stream.url, stream.mime)) }
+                    if (ok.isSuccess) break
+                    if (++tries >= 4 || active?.uuid != s.uuid) throw ok.exceptionOrNull() ?: Exception()
+                    delay(350)
+                }
                 if (fromMs > 2000) call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(fromMs))
                 if (play) call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
                 playing = play
@@ -390,13 +397,38 @@ object Sonos {
         settle()
     }
 
-    private fun streamUrl(item: Item): String? = when {
-        item.key.startsWith("nd:") -> item.track.uri
-        item.key.startsWith("local:") -> Files.url("song/" + item.key.removePrefix("local:"))
-        else -> null
+    /** A song as the speaker fetches it, and its type for the speaker. */
+    private class Stream(val url: String, val mime: String)
+
+    /**
+     * Where the speaker fetches a song, as PixelPlayer does: the copy on Navidrome when there is one (a speaker fetches from
+     * the server more steadily than from a phone that may sleep), the file as it is unless the speaker can't play that
+     * (above 48 kHz, Opus, DSD: then an MP3 at 320 kbps); a song only on this phone from the phone's own little server.
+     */
+    private suspend fun streamFor(item: Item): Stream? {
+        val server = if (Prefs.offline) null else Lib.onServer(item)
+        if (server != null) {
+            val info = Navidrome.fileInfo(server)
+            val suffix = info?.format?.lowercase().orEmpty()
+            val convert = suffix in NOT_FOR_SPEAKERS || (info?.hz ?: 0) > 48_000
+            Navidrome.sonosUrl(server.key.removePrefix("nd:"), convert)?.let { return Stream(it, if (convert) "audio/mpeg" else mimeOf(suffix)) }
+        }
+        if (!item.key.startsWith("local:")) return null
+        val ext = item.track.path.substringAfterLast('.', "").lowercase()
+        return Files.url("song/" + item.key.removePrefix("local:"))?.let { Stream(it, mimeOf(ext)) }
     }
 
-    private fun didl(item: Item, url: String): String {
+    private val NOT_FOR_SPEAKERS = setOf("opus", "dsf", "dff", "dsd", "ape", "wv", "mpc", "tak")
+    private fun mimeOf(suffix: String) = when (suffix) {
+        "flac" -> "audio/flac"
+        "m4a", "mp4", "aac", "alac" -> "audio/mp4"
+        "ogg", "oga" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        "aif", "aiff" -> "audio/aiff"
+        else -> "audio/mpeg"
+    }
+
+    private fun didl(item: Item, url: String, mime: String = "audio/mpeg"): String {
         val art = when (val c = item.album.cover) {
             is String -> c
             is android.net.Uri -> if (item.album.id.startsWith("local:")) Files.url("art/" + item.album.id.removePrefix("local:")) else c.toString()
@@ -408,7 +440,7 @@ object Sonos {
             "<item id=\"${e(item.key)}\" parentID=\"spotcopy\" restricted=\"true\"><dc:title>${e(item.track.title)}</dc:title>" +
             "<dc:creator>${e(item.track.artistLine())}</dc:creator><upnp:album>${e(item.album.title)}</upnp:album>" +
             (art?.let { "<upnp:albumArtURI>${e(it)}</upnp:albumArtURI>" } ?: "") +
-            "<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:audio/mpeg:*\">${e(url)}</res></item></DIDL-Lite>"
+            "<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:$mime:*\">${e(url)}</res></item></DIDL-Lite>"
     }
 
     private const val AVT = "/MediaRenderer/AVTransport/Control|urn:schemas-upnp-org:service:AVTransport:1"

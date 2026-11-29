@@ -389,6 +389,13 @@ object Navidrome {
     fun stream(id: String) = (if (quality > 0) url(server!!, user, token, salt, "stream", "id" to id, "maxBitRate" to "$quality", "format" to "mp3")
         else url(server!!, user, token, salt, "stream", "id" to id)).toString()
     fun cover(id: String) = url(server!!, user, token, salt, "getCoverArt", "id" to id, "size" to "600").toString()
+    /**
+     * A song as a Sonos speaker fetches it: the file as it is (so it stays lossless), or, for what a speaker can't play
+     * (above 48 kHz, Opus, DSD and the like), an MP3 at 320 kbps, as PixelPlayer does. Reads only.
+     */
+    fun sonosUrl(id: String, mp3: Boolean): String? = server?.let {
+        (if (mp3) url(it, user, token, salt, "stream", "id" to id, "maxBitRate" to "320", "format" to "mp3") else url(it, user, token, salt, "stream", "id" to id, "format" to "raw")).toString()
+    }
     /** The song's own file as it is on the server (Subsonic "download": never transcoded), for a copy on this phone. Reads only. */
     fun downloadUrl(id: String): String? = server?.let { url(it, user, token, salt, "download", "id" to id).toString() }
 
