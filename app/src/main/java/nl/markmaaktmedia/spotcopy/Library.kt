@@ -19,7 +19,9 @@ object Lib {
     var scanning by mutableStateOf(false)
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
-    private val localAlbumKeys: Set<String> by derivedStateOf { local.map { norm(it.title) + "|" + norm(it.artist) }.toSet() }
+    private fun keyOf(a: Album) = norm(a.title) + "|" + norm(a.artist)
+    // Only the phone's albums that are shown count: with the phone's music hidden, the server's copies show instead.
+    private val localAlbumKeys: Set<String> by derivedStateOf { (if (Prefs.local) local else emptyList()).map(::keyOf).toSet() }
     /** Songs on the phone by title and artist, to find the phone's copy of a server song. */
     private val localByName: Map<String, Item> by derivedStateOf { local.flatMap(::items).associateBy { norm(it.track.title) + "|" + norm(it.track.artist) } }
 
@@ -44,6 +46,12 @@ object Lib {
     private val likedKeys: Set<String> by derivedStateOf { liked.map { it.key }.toSet() }
     fun isLiked(i: Item) = here(i).key in likedKeys || (Navidrome.likes && onServer(i)?.key?.let { it in Navidrome.starred } ?: false)
     private val byId: Map<String, Album> by derivedStateOf { albums.associateBy { it.id } }
+    /** The library's albums by name and artist, the phone's first, to find the copy of an album that is shown. */
+    private val byName: Map<String, Album> by derivedStateOf { albums.reversed().associateBy(::keyOf) }
+    private val serverById: Map<String, Album> by derivedStateOf { Navidrome.albums.associateBy { it.id } }
+    private val localById: Map<String, Album> by derivedStateOf { local.associateBy { it.id } }
+    /** Every album seen on the phone this run, by id, so a page stays open when its album leaves the phone (a download removed). */
+    private val seen = HashMap<String, String>()
 
     val user get() = Store.name.ifBlank { "you" }
     /** Who the lists the app makes for you (mixes, genres, radios) are by: you. */
@@ -54,13 +62,30 @@ object Lib {
     suspend fun scan(context: Context) {
         scanning = true
         local = withContext(Dispatchers.IO) { runCatching { LocalSource.load(context) }.getOrDefault(emptyList()) }
+        local.forEach { seen[it.id] = keyOf(it) }
         scanned = true
         scanning = false
     }
 
     fun items(album: Album) = album.tracks.map { Item(it, album) }
     fun item(key: String) = byKey[key]
-    fun album(id: String) = byId[id]
+
+    /**
+     * An album by id, as the library shows it. A server album that is also on the phone is left out of the library, so
+     * its id finds the phone's copy (Home's Navidrome row and filter use server ids); an album that left the phone (a
+     * download removed) finds the server's copy again. A server album also opens when server music is hidden.
+     */
+    fun album(id: String): Album? = shown(id) ?: serverById[id]
+
+    /** The album as the library shows it, or null when the library doesn't show it (so it stays out of the feeds). */
+    private fun shown(id: String): Album? {
+        byId[id]?.let { return it }
+        val key = (localById[id] ?: serverById[id])?.let(::keyOf) ?: seen[id]
+        return key?.let { byName[it] }
+    }
+
+    /** The same ref, with an album under the id the library shows it by, so one album is never two tiles. */
+    fun canon(ref: Ref): Ref = if (ref is Ref.AlbumOf) album(ref.id)?.let { Ref.AlbumOf(it.id) } ?: ref else ref
     val all get() = byKey.values.toList()
 
     /** Artists, the ones you play most first. */
@@ -117,19 +142,20 @@ object Lib {
     /** Whether a ref still points at something, without building its page. */
     fun exists(ref: Ref): Boolean = when (ref) {
         Ref.Liked -> true
-        is Ref.AlbumOf -> album(ref.id) != null
+        is Ref.AlbumOf -> shown(ref.id) != null
         is Ref.Playlist -> playlistExists(ref.id)
         is Ref.Mix -> mixes.any { it.n == ref.n }
         is Ref.Artist -> albumsBy(ref.name).isNotEmpty()
         is Ref.Tile -> (startTiles + genres).any { it.title == ref.title }
         is Ref.Radio -> if (ref.song) item(ref.seed) != null else albumsBy(ref.seed).isNotEmpty()
+        is Ref.LikedBy -> likedBy(ref.artist).isNotEmpty()
     }
 
     private fun playlistExists(id: String) = Store.playlists.any { it.id == id } || Navidrome.playlists.any { "nd:" + it.id == id }
 
     /** What you opened or played last, as pages; filled up with new albums while there is little history. */
     val jumpBackIn: List<Collection> by derivedStateOf {
-        val opened = Store.recents.filter { it !is Ref.Liked && exists(it) }.take(8).map(::open).filter { it.items.isNotEmpty() }
+        val opened = Store.recents.filter { it !is Ref.Liked && it !is Ref.LikedBy && exists(it) }.map(::canon).distinct().take(8).map(::open).filter { it.items.isNotEmpty() }
         val fill = newest.take(16).map { open(Ref.AlbumOf(it.id)) }.filter { c -> opened.none { it.ref == c.ref } }
         (opened + fill).take(8)
     }
@@ -137,7 +163,7 @@ object Lib {
     /** The eight tiles at the top of Home: Liked Songs, then what you had open last. */
     val shortcuts: List<Ref> by derivedStateOf {
         (listOf<Ref>(Ref.Liked) + Store.recents + mixes.take(1).map { Ref.Mix(it.n) } + newest.take(16).map { Ref.AlbumOf(it.id) })
-            .distinct().filter(::exists).take(8)
+            .filter { it !is Ref.LikedBy && exists(it) }.map(::canon).distinct().take(8)
     }
 
     /** Your Library: Liked Songs and your playlists pinned on top, then everything else, the last opened first. */
@@ -147,7 +173,7 @@ object Lib {
             Navidrome.playlists.filterNot(MixSync::isMix).map { ShelfPick(Ref.Playlist("nd:" + it.id), kind = Kind.Playlist, title = it.name, owner = it.owner, added = it.changed) }
         val pinned = listOf(ShelfPick(Ref.Liked, pinned = true, kind = Kind.Playlist, title = "Liked Songs", owner = you, added = Long.MAX_VALUE)) + lists
         val rest = (Store.recents + newest.map { Ref.AlbumOf(it.id) } + artists.map { Ref.Artist(it) })
-            .distinct().filter { r -> pinned.none { it.ref == r } && exists(r) }
+            .filter { it !is Ref.LikedBy && exists(it) }.map(::canon).distinct().filter { r -> pinned.none { it.ref == r } }
             .map { r ->
                 when (r) {
                     is Ref.AlbumOf -> album(r.id).let { a -> ShelfPick(r, kind = Kind.Album, local = a?.local == true, title = a?.title.orEmpty(), owner = a?.artist.orEmpty(), added = a?.added ?: 0) }
@@ -182,6 +208,7 @@ object Lib {
         is Ref.Tile -> if ((startTiles + genres).any { it.title == ref.title }) open(ref) else null
         Ref.Liked -> open(ref)
         is Ref.Radio -> if (if (ref.song) item(ref.seed) != null else albumsBy(ref.seed).isNotEmpty()) open(ref) else null
+        is Ref.LikedBy -> if (likedBy(ref.artist).isNotEmpty()) open(ref) else null
     }
 
     fun open(ref: Ref): Collection = when (ref) {
@@ -197,7 +224,7 @@ object Lib {
         is Ref.AlbumOf -> {
             val a = album(ref.id)
             if (a == null) gone(ref) else
-                Collection(ref, Kind.Album, a.title, "Album • ${a.artist}", a.artist, Art.One(a.cover), a.tint, items(a), album = a)
+                Collection(Ref.AlbumOf(a.id), Kind.Album, a.title, "Album • ${a.artist}", a.artist, Art.One(a.cover), a.tint, items(a), album = a)
         }
         is Ref.Playlist -> {
             val nd = Navidrome.playlists.firstOrNull { "nd:" + it.id == ref.id }
@@ -224,6 +251,7 @@ object Lib {
             Collection(ref, Kind.Artist, ref.name, "Artist", ref.name, Art.Round(list.firstOrNull()?.cover), list.firstOrNull()?.tint ?: 0xFF535353, list.flatMap(::items))
         }
         is Ref.Radio -> radio(ref)
+        is Ref.LikedBy -> Collection(ref, Kind.Playlist, "Liked Songs", "Playlist • ${ref.artist}", Store.name.ifBlank { "You" }, Art.Liked, 0xFF5038E0, likedBy(ref.artist))
         is Ref.Tile -> {
             val t = (startTiles + genres).firstOrNull { it.title == ref.title }
             when {
@@ -259,6 +287,9 @@ object Lib {
     }
 
     fun songs(n: Int) = if (n == 1) "1 song" else "$n songs"
+
+    /** Your liked songs by one artist: on their albums, or with them among the song's artists. */
+    fun likedBy(artist: String): List<Item> = liked.filter { it.album.artist == artist || it.track.artist.split(";").any { a -> a.trim() == artist } }
 
     private fun gone(ref: Ref) = Collection(ref, Kind.Playlist, "Not available", "", "", Art.Blank, 0xFF535353, emptyList())
 }
