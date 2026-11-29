@@ -1,5 +1,9 @@
 package nl.markmaaktmedia.spotcopy
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -95,7 +99,7 @@ fun shade(back: Color, light: Float): Color {
  * while the lyrics are looked up it shows Spotify's grey bars.
  */
 @Composable
-fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
+fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
     val item = Now.item ?: return
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -110,13 +114,17 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
     androidx.activity.compose.BackHandler(enabled = picking && !sharing) { picking = false; chosen.clear() }
     // While growing out of the card: the card's colour turns into the page's, and what's on it shows from a third of the way.
-    val ground = if (reveal < 1f && LyricsOpen.color != Color.Unspecified) androidx.compose.ui.graphics.lerp(LyricsOpen.color, back, reveal) else back
-    val shown = ((reveal - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    // [reveal] is read only where things are drawn or placed, so the growing page is never built again frame by frame
+    // (that made opening and closing jump: Mark saw a glitch and text that didn't glide).
+    val cardColor = LyricsOpen.color
+    val shownOf = { ((reveal() - 0.35f) / 0.65f).coerceIn(0f, 1f) }
     // The card's lines travel to their place on the page while it grows (same sizes, so they only move); the page's own
     // list takes over at the very end, where both lie on top of each other. No moment without text.
     val flyFrom = LyricsOpen.from
     val flyWords = (state as? Lyrics.State.Found)?.words?.takeIf { it.synced }
-    val flying = reveal < 1f && flyFrom != null && flyWords != null && !picking
+    val canFly = flyFrom != null && flyWords != null && !picking
+    val growing by remember { androidx.compose.runtime.derivedStateOf { reveal() < 1f } }
+    val flying = growing && canFly
     // The page's own list is the text that travels: laid out with the card's line width (so lines break the same), it
     // starts where the card's lines are and slides to its place with the growing panel. Only a GPU translation.
     val density = LocalDensity.current
@@ -126,9 +134,15 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
     val flyAt = flyWords?.lines?.indexOfLast { it.ms <= Now.millis + 300 } ?: -1
     val flyLine = (flyAt - 1).coerceAtLeast(0)
     val measured = tops[flyLine]
-    val listAlpha = if (flyFrom != null && flyWords != null && !picking) (if (flying && measured == null) 0f else 1f) else shown
-    Box(Modifier.fillMaxSize().background(ground).tap()) {
-        Box(Modifier.padding(top = top).fillMaxWidth().height(67.8.dp).graphicsLayer { alpha = shown }) {
+    // Nothing to fly (no synced lyrics, or none at all): the page is ready to grow at once.
+    LaunchedEffect(canFly) { if (!canFly) LyricsOpen.ready = true }
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            val r = reveal()
+            drawRect(if (r < 1f && cardColor != Color.Unspecified) androidx.compose.ui.graphics.lerp(cardColor, back, r) else back)
+        }.tap(),
+    ) {
+        Box(Modifier.padding(top = top).fillMaxWidth().height(67.8.dp).graphicsLayer { alpha = shownOf() }) {
             Box(
                 Modifier.padding(start = 15.2.dp, top = 16.4.dp).size(42.dp).label("Close").press(0.9f) { if (picking) { picking = false; chosen.clear() } else onClose() },
                 contentAlignment = Alignment.Center,
@@ -149,13 +163,21 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
             ) { Icon(G.MoreVert, 17.9.dp) }
         }
         Box(
-            Modifier.padding(top = top + 67.8.dp, bottom = 149.dp + lift).fillMaxSize().clipToBounds().graphicsLayer {
-                alpha = listAlpha
-                if (flying && flyFrom != null && measured != null) {
-                    val left = 1f - reveal
+            // While it grows or shrinks the growing panel already clips; clipping the list too cut off the card's lower lines.
+            Modifier.padding(top = top + 67.8.dp, bottom = 149.dp + lift).fillMaxSize().then(if (growing) Modifier else Modifier.clipToBounds()).graphicsLayer {
+                val r = reveal()
+                alpha = if (canFly) (if (r < 1f && measured == null) 0f else 1f) else shownOf()
+                if (r < 1f && canFly && flyFrom != null && measured != null) {
+                    val left = 1f - r
                     translationX = (flyFrom.left + 20.4.dp.toPx() - 16.4.dp.toPx()) * left
                     translationY = (flyFrom.top + 58.dp.toPx() - ((top + 67.8.dp).toPx() + measured)) * left
                 }
+            }.drawWithContent {
+                // The card shows nothing above its first line, so while the page grows (or shrinks) the lines above it come
+                // in (or go) from the top, instead of one sitting over the card's "Lyrics".
+                val r = reveal()
+                if (r < 1f && canFly && measured != null) clipRect(top = (measured - 6.dp.toPx()) * (1f - r)) { this@drawWithContent.drawContent() }
+                else drawContent()
             },
         ) {
             when (state) {
@@ -165,7 +187,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
                     Spacer(Modifier.height(8.dp))
                     Txt(if (Store.flag("lrclib", true)) "They aren't in the file, on your server or on LRCLIB." else "Allow looking online in Settings to find more.", 14f, color = dim, lines = 3, align = TextAlign.Center)
                 }
-                is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back) else LyricList(state.words, dim, textEnd, tops)
+                is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back) else LyricList(state.words, dim, textEnd, tops) { LyricsOpen.ready = true }
             }
         }
         if (picking) {
@@ -179,7 +201,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
             }
         } else {
         // The position line 131 dp above the bottom edge, the times under it, the play button and share at the bottom.
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = lift).fillMaxWidth().graphicsLayer { alpha = shown }) {
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = lift).fillMaxWidth().graphicsLayer { alpha = shownOf() }) {
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(24.dp)
                     .pointerInput(Unit) { detectTapGestures { Now.seek((it.x / size.width).coerceIn(0f, 1f)) } },
@@ -206,14 +228,17 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
         }
         // The card's own top ("Lyrics", share, full screen) rides on the growing panel's top-left corner and fades out in
         // the first part (and back in when it closes), instead of vanishing at once.
-        if (flying && flyFrom != null) {
-            val fade = (1f - reveal / 0.4f).coerceIn(0f, 1f)
-            if (fade > 0f) with(density) {
-                val left = flyFrom.left * (1f - reveal)
-                val rise = flyFrom.top * (1f - reveal)
-                val wide = flyFrom.width + (screenW.toPx() - flyFrom.width) * reveal
+        val headerOut by remember { androidx.compose.runtime.derivedStateOf { reveal() >= 0.4f } }
+        if (flying && flyFrom != null && !headerOut) {
+            with(density) {
                 Row(
-                    Modifier.offset { androidx.compose.ui.unit.IntOffset(left.toInt(), rise.toInt()) }.width(wide.toDp()).padding(16.dp).graphicsLayer { alpha = fade },
+                    Modifier.offset { val r = reveal(); androidx.compose.ui.unit.IntOffset((flyFrom.left * (1f - r)).toInt(), (flyFrom.top * (1f - r)).toInt()) }
+                        .layout { measurable, constraints ->
+                            val wide = (flyFrom.width + (screenW.toPx() - flyFrom.width) * reveal()).toInt().coerceAtLeast(0)
+                            val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        }
+                        .padding(16.dp).graphicsLayer { alpha = (1f - reveal() / 0.4f).coerceIn(0f, 1f) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Txt("Lyrics", 16f, Modifier.weight(1f), weight = Bold)
@@ -255,7 +280,7 @@ private fun LyricPick(words: Words, chosen: androidx.compose.runtime.snapshots.S
 
 /** The lines, with the one being sung white, bigger and held in the middle; tap a line to go there. */
 @Composable
-private fun LyricList(words: Words, dim: Color, textEnd: androidx.compose.ui.unit.Dp = 24.dp, tops: androidx.compose.runtime.snapshots.SnapshotStateMap<Int, Float>? = null) {
+private fun LyricList(words: Words, dim: Color, textEnd: androidx.compose.ui.unit.Dp = 24.dp, tops: androidx.compose.runtime.snapshots.SnapshotStateMap<Int, Float>? = null, onSettled: () -> Unit = {}) {
     val list = rememberLazyListState()
     // Where each line sits in the list (not moved by the panel's slide), for the lyric card's lines to start from.
     val box = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -263,12 +288,22 @@ private fun LyricList(words: Words, dim: Color, textEnd: androidx.compose.ui.uni
     val at = if (words.synced) words.lines.indexOfLast { it.ms <= Now.millis + 300 } else -1
     // Spotify keeps the line being sung with its top 325 dp below the top bar (the middle of the list), and glides there.
     val hold = with(density) { (324.6.dp - 22.9.dp).toPx() }
+    var settled by remember { mutableStateOf(false) }
     LaunchedEffect(at) {
-        if (at < 0) return@LaunchedEffect
-        val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
-        if (info != null && Prefs.reduce) list.scrollBy(info.offset - hold)
-        else if (info != null) list.animateScrollBy(info.offset - hold, tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        else list.scrollToItem(at, -hold.toInt())
+        if (at >= 0) {
+            val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
+            // The first time straight to the line (the page is still hidden then), later gliding along with the song.
+            if (info != null && (Prefs.reduce || !settled)) list.scrollBy(info.offset - hold)
+            else if (info != null) list.animateScrollBy(info.offset - hold, tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            else list.scrollToItem(at, -hold.toInt())
+        }
+        if (!settled) {
+            // One frame more, so every line has its place: then the page may grow out of the card.
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            settled = true
+            onSettled()
+        }
     }
     LazyColumn(Modifier.onGloballyPositioned { box[0] = it }, state = list, contentPadding = PaddingValues(start = 16.4.dp, end = textEnd, top = 22.9.dp, bottom = 400.dp)) {
         itemsIndexed(words.lines) { i, line ->
@@ -303,6 +338,8 @@ private fun LyricBars() {
 object LyricsOpen {
     var from by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var color by mutableStateOf(Color.Unspecified)
+    /** The page has been built and stands at the line being sung, so it can grow out of the card. */
+    var ready by mutableStateOf(false)
 }
 
 /** A few lines around the one being sung, in a card under the player's controls; tap it for all of them. */
@@ -316,7 +353,8 @@ fun LyricsCard(item: Item, color: Color, open: () -> Unit) {
     var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val onOpen = { LyricsOpen.from = bounds; LyricsOpen.color = color; open() }
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 16.dp).onGloballyPositioned { bounds = it.boundsInRoot() }
+        // Kept up to date while the page is open too, so it shrinks back to where the card is now (the player may have moved).
+        Modifier.fillMaxWidth().padding(bottom = 16.dp).onGloballyPositioned { bounds = it.boundsInRoot(); if (LyricsOpen.from != null) LyricsOpen.from = bounds }
             .clip(RoundedCornerShape(12.dp)).background(color).press(0.98f, onOpen).padding(16.dp),
     ) {
         // As Spotify's card: share and full screen on two dark rounds of 32 dp, 48 dp apart. Share opens the share panel
