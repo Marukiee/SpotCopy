@@ -12,6 +12,7 @@ struct ChordName: View {
     @LocalState private var over = false
     @LocalState private var overCard = false
     @LocalState private var shown = false
+    @LocalState private var counted = false
 
     var body: some View {
         Text(name)
@@ -24,6 +25,9 @@ struct ChordName: View {
                 over = inside
                 settle()
             }
+            // Counted while open, so the lyrics hold still under the card; uncounted however it goes away.
+            .onChange(of: shown) { _, open in count(open) }
+            .onDisappear { count(false); shown = false }
             .popover(isPresented: $shown, arrowEdge: .bottom) {
                 ChordCard(name: name)
                     .onHover { inside in overCard = inside; settle() }
@@ -34,6 +38,12 @@ struct ChordName: View {
             .onChange(of: ChordsModel.shared.debugCard) { _, card in
                 if debugOpen { shown = card == name }
             }
+    }
+
+    private func count(_ open: Bool) {
+        guard open != counted else { return }
+        counted = open
+        ChordsModel.shared.openCards = max(0, ChordsModel.shared.openCards + (open ? 1 : -1))
     }
 
     /// Opens a moment after the pointer arrives, closes a moment after it has left both the name and the card, so the

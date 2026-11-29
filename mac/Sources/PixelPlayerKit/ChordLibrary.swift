@@ -16,16 +16,31 @@ public struct ChordLibrary: Sendable {
         self.folder = folder
     }
 
-    /// Every sheet in the folder (not in subfolders), read once.
-    public func load() -> [Entry] {
+    /// Every sheet in the folder (not in subfolders). A file read before and not changed since comes from [cache]
+    /// instead of being read again. Syncthing's conflict copies are left out: they would compete with the real sheet.
+    public func load(cache: [String: (Date, Entry)] = [:]) -> (entries: [Entry], cache: [String: (Date, Entry)]) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.filter { Self.extensions.contains(($0 as NSString).pathExtension.lowercased()) && !$0.hasPrefix(".") }.sorted().compactMap { name in
+        var entries: [Entry] = []
+        var kept: [String: (Date, Entry)] = [:]
+        for name in names.sorted() where Self.extensions.contains((name as NSString).pathExtension.lowercased()) && !name.hasPrefix(".") && !name.contains(".sync-conflict-") {
             let file = folder.appendingPathComponent(name)
-            guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) else { return nil }
+            let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if let known = cache[name], known.0 == changed {
+                entries.append(known.1)
+                kept[name] = known
+                continue
+            }
+            guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) else { continue }
             let sheet = ChordPro.parse(text)
-            return sheet.isEmpty ? nil : Entry(file: file, sheet: sheet)
+            guard !sheet.isEmpty else { continue }
+            let entry = Entry(file: file, sheet: sheet)
+            entries.append(entry)
+            kept[name] = (changed, entry)
         }
+        return (entries, kept)
     }
+
+    public func load() -> [Entry] { load(cache: [:]).entries }
 
     /// Saves a sheet for a song: its title, artist, album and length go in the file, so it is found again after the file
     /// is renamed. An earlier file of the same song is replaced.
@@ -37,7 +52,9 @@ public struct ChordLibrary: Sendable {
         sheet.album = song.album.isEmpty ? nil : song.album
         sheet.duration = song.durationMs > 0 ? song.durationMs / 1000 : nil
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = earlier ?? folder.appendingPathComponent(Self.fileName(title: song.title, artist: song.artist))
+        let file = earlier ?? folder.appendingPathComponent(Self.fileName(title: song.title, artist: song.artist) { [folder] name in
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path)
+        })
         try Data(ChordPro.format(sheet).utf8).write(to: file, options: .atomic)
         return file
     }
@@ -74,9 +91,44 @@ public enum ChordMatch {
 
     /// The song of the library a sheet goes with (for an import), the same rules the other way round.
     public static func song(title: String, artist: String, in songs: [TrackKey]) -> TrackKey? {
-        let ranked = songs.compactMap { song in rank(title: title, artist: artist, song: song).map { (song, $0) } }
-        guard let best = ranked.map(\.1).min() else { return nil }
-        return ranked.first { $0.1 == best }?.0
+        SongIndex(songs).song(title: title, artist: artist)
+    }
+
+    /// The library's songs with their titles and artists folded once, so an import of hundreds of files doesn't fold
+    /// a thousand songs again for every file.
+    public struct SongIndex: Sendable {
+        struct Prepared: Sendable {
+            let song: TrackKey
+            let foldArtist: String, looseArtist: String, artistWords: [String], titleWords: [String]
+        }
+        let items: [Prepared]
+        let byFold: [String: [Int]]
+        let byLoose: [String: [Int]]
+
+        public init(_ songs: [TrackKey]) {
+            items = songs.map { song in
+                Prepared(song: song, foldArtist: TextMatch.fold(song.artist), looseArtist: TextMatch.loose(song.artist),
+                         artistWords: ChordTimeline.words(song.artist), titleWords: ChordTimeline.words(TextMatch.loose(song.title)))
+            }
+            byFold = Dictionary(grouping: songs.indices, by: { TextMatch.fold(songs[$0].title) })
+            byLoose = Dictionary(grouping: songs.indices, by: { TextMatch.loose(songs[$0].title) })
+        }
+
+        /// The same title first, then without brackets and feat., then a letter or so different; the artist must match.
+        public func song(title: String, artist: String) -> TrackKey? {
+            guard !title.isEmpty else { return nil }
+            let fold = TextMatch.fold(artist), loose = TextMatch.loose(artist), words = ChordTimeline.words(artist)
+            func artistOK(_ p: Prepared) -> Bool {
+                artist.isEmpty || TextMatch.contains(fold, p.foldArtist) || TextMatch.contains(loose, p.looseArtist)
+                    || ChordTimeline.likeness(words, p.artistWords) >= 0.8
+            }
+            if let hit = byFold[TextMatch.fold(title)]?.first(where: { artistOK(items[$0]) }) { return items[hit].song }
+            let looseTitle = TextMatch.loose(title)
+            if !looseTitle.isEmpty, let hit = byLoose[looseTitle]?.first(where: { artistOK(items[$0]) }) { return items[hit].song }
+            let titleWords = ChordTimeline.words(looseTitle)
+            guard !titleWords.isEmpty else { return nil }
+            return items.first { artistOK($0) && ChordTimeline.likeness(titleWords, $0.titleWords) >= 0.85 }?.song
+        }
     }
 
     /// 0 the same title, 1 the same without brackets and feat., 2 a letter or so different; nil not this song. The
@@ -104,6 +156,8 @@ public enum ChordImport {
         public var title: String
         public var artist: String
         public var sheet: ChordSheet
+        /// A list of saved tabs with links but without the chords themselves (what some export scripts give).
+        public var onlyLink = false
     }
 
     public static let extensions: Set<String> = ChordLibrary.extensions.union(["txt", "json", "text"])
@@ -116,7 +170,12 @@ public enum ChordImport {
             if let data = text.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) {
                 let items = (json as? [Any]) ?? [json]
                 return items.compactMap { item in
-                    guard let object = item as? [String: Any], let content = string(object, contentKeys) else { return nil }
+                    guard let object = item as? [String: Any] else { return nil }
+                    guard let content = string(object, contentKeys) else {
+                        // A saved tab with a title and a link but no chords: listed, so the import can say what is missing.
+                        guard let title = string(object, titleKeys) else { return nil }
+                        return Found(file: name, title: clean(title), artist: string(object, artistKeys) ?? "", sheet: ChordSheet(lines: []), onlyLink: true)
+                    }
                     var sheet = ChordText.sheet(from: content)
                     if let capo = number(object, ["capo"]), sheet.capo == 0 { sheet.capo = capo }
                     if sheet.key == nil, let key = string(object, ["tonality_name", "tonality", "key"]), Chord.isChord(key) { sheet.key = key }
@@ -172,5 +231,66 @@ public enum ChordImport {
             text = text.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
         }
         return text.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+extension ChordImport {
+    /// What happened to one sheet of an import.
+    public struct Outcome: Equatable, Sendable {
+        public var file: String
+        /// "Title • Artist" of the song it went with.
+        public var song: String?
+        public var problem: String?
+        /// Kept under its own name because no song was found: linkable by hand.
+        public var saved: URL?
+    }
+
+    /// Reads chord files (or every file in folders), saves each with the song of the library it goes with, and says
+    /// what happened. Runs anywhere (not on the main thread): reads the folder once and keeps what it saved in memory.
+    public static func run(_ urls: [URL], into library: ChordLibrary, songs: [TrackKey]) -> [Outcome] {
+        var files: [URL] = []
+        for url in urls {
+            var isFolder: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue {
+                files += ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).sorted().map { url.appendingPathComponent($0) }
+            } else {
+                files.append(url)
+            }
+        }
+        let index = ChordMatch.SongIndex(songs)
+        var entries = library.load()
+        var out: [Outcome] = []
+        for file in files where extensions.contains(file.pathExtension.lowercased()) && !file.lastPathComponent.hasPrefix(".") {
+            let name = file.lastPathComponent
+            guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) else {
+                out.append(Outcome(file: name, problem: "Couldn\u{2019}t be read")); continue
+            }
+            let sheets = read(name: name, text: text)
+            if sheets.isEmpty { out.append(Outcome(file: name, problem: "No chord sheet in this file")) }
+            for found in sheets {
+                let label = sheets.count > 1 ? "\(name): \(found.title)" : name
+                if found.onlyLink {
+                    out.append(Outcome(file: label, problem: "Only a link to the tab, not the chords: paste them with Add chords"))
+                } else if found.sheet.isEmpty {
+                    out.append(Outcome(file: label, problem: found.sheet.lines.contains { $0.kind == .tab } ? "Only tablature, no chords" : "No chords in this file"))
+                } else if let song = index.song(title: found.title, artist: found.artist) {
+                    let earlier = ChordMatch.sheet(for: song, in: entries)
+                    if let file = try? library.save(found.sheet, for: song, replacing: earlier?.file) {
+                        var saved = found.sheet
+                        saved.title = song.title; saved.artist = song.artist
+                        saved.album = song.album.isEmpty ? nil : song.album; saved.duration = song.durationMs > 0 ? song.durationMs / 1000 : nil
+                        entries.removeAll { $0.file == file }
+                        entries.append(ChordLibrary.Entry(file: file, sheet: saved))
+                    }
+                    out.append(Outcome(file: label, song: "\(song.title) \u{2022} \(song.artist)"))
+                } else {
+                    // Kept under its own name: it links by itself once the song is in the library, or by hand now.
+                    let saved = try? library.save(found.sheet, for: TrackKey(id: "", title: found.title, artist: found.artist, album: "", durationMs: 0))
+                    let who = found.artist.isEmpty ? "" : " by \(found.artist)"
+                    out.append(Outcome(file: label, problem: "No song called \u{201C}\(found.title)\u{201D}\(who) in your library", saved: saved))
+                }
+            }
+        }
+        return out
     }
 }

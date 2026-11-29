@@ -18,14 +18,19 @@ final class ChordsModel {
     /// Per song (by artist and title), remembered on this Mac.
     private var capos: [String: Int]
     private var transposes: [String: Int]
-    /// Which way of playing each chord was picked last (an index into ChordShapes.voicings), remembered on this Mac.
-    private var variants: [String: Int]
+    /// Which way of playing each chord was picked last, as its shape ("x32010"), remembered on this Mac. The shape
+    /// rather than its place in the list, so a change in how the list is worked out never moves a choice.
+    private var variants: [String: String]
     /// The song whose chords are being pasted or edited, while that sheet is open.
     var adding: Song?
     /// What Add chords opens with: the song's chords when it has them, or a made-up page in a scripted run.
     var pasteText = ""
     /// The chord whose card a scripted run opens.
     var debugCard: String?
+    /// An import is running.
+    var importBusy = false
+    /// How many chord cards are open: while one is, the lyrics hold still under it.
+    var openCards = 0
     /// What the last import found, while its list shows.
     var imported: [ChordImportSheet.Item]?
 
@@ -35,7 +40,7 @@ final class ChordsModel {
         allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
         capos = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.capo") as? [String: Int] ?? [:])
         transposes = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.transpose") as? [String: Int] ?? [:])
-        variants = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.variants") as? [String: Int] ?? [:])
+        variants = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.shapes") as? [String: String] ?? [:])
         if let path = Self.env["PP_CHORDS_FOLDER"] { chosenFolder = URL(fileURLWithPath: path) }
         else if !Debug.active, let path = defaults.string(forKey: "chords.folder") { chosenFolder = URL(fileURLWithPath: path) }
         reload()
@@ -51,16 +56,32 @@ final class ChordsModel {
     var library: ChordLibrary { ChordLibrary(folder: folder) }
 
     func choose(folder: URL?) {
+        cache = [:]
         chosenFolder = folder
         if !Debug.active { UserDefaults.standard.set(folder?.path, forKey: "chords.folder") }
         reload()
     }
 
-    /// Reads the folder again: new files from the phone (through Syncthing) show up.
+    /// What was read of each file, by name with its modification date, so reading the folder again only reads what changed.
+    private var cache: [String: (Date, ChordLibrary.Entry)] = [:]
+    private var reading = 0
+
+    /// Reads the folder again, off the main thread: new files from the phone (through Syncthing) show up.
     func reload() {
-        entries = library.load()
-        found.removeAll()
-        timelines.removeAll()
+        let library = self.library, known = cache
+        reading += 1
+        let turn = reading
+        Task.detached(priority: .userInitiated) {
+            let read = library.load(cache: known)
+            await MainActor.run {
+                // Only the newest reading counts (the folder may have been changed in between).
+                guard turn == self.reading else { return }
+                self.cache = read.cache
+                self.entries = read.entries
+                self.found.removeAll()
+                self.timelines.removeAll()
+            }
+        }
     }
 
     private var found: [String: ChordLibrary.Entry?] = [:]
@@ -110,10 +131,15 @@ final class ChordsModel {
         if !Debug.active { UserDefaults.standard.set(transposes, forKey: "chords.transpose") }
     }
 
-    func variant(for chord: String) -> Int { variants[chord] ?? 0 }
+    func variant(for chord: String) -> Int {
+        guard let shape = variants[chord] else { return 0 }
+        return ChordShapes.voicings(for: chord).firstIndex { $0.text == shape } ?? 0
+    }
     func setVariant(_ value: Int, for chord: String) {
-        variants[chord] = max(0, value)
-        if !Debug.active { UserDefaults.standard.set(variants, forKey: "chords.variants") }
+        let shapes = ChordShapes.voicings(for: chord)
+        guard shapes.indices.contains(value) else { return }
+        variants[chord] = shapes[value].text
+        if !Debug.active { UserDefaults.standard.set(variants, forKey: "chords.shapes") }
     }
 
     /// The chords to play for a song, with its capo and transposition.
@@ -135,46 +161,20 @@ final class ChordsModel {
         return made
     }
 
-    /// Reads chord files (or every chord file in folders), saves each with the song it goes with, and lists what happened.
+    /// Imports chord files (or folders of them) off the main thread: each is saved with the song it goes with, and the
+    /// list of what happened shows when it is done.
     func importFiles(_ urls: [URL]) {
-        var files: [URL] = []
-        for url in urls {
-            var isFolder: ObjCBool = false
-            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue {
-                let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
-                files += names.sorted().map { url.appendingPathComponent($0) }
-            } else {
-                files.append(url)
-            }
-        }
+        let library = self.library
         let songs = Library.shared.songs.map(\.chordKey)
-        var items: [ChordImportSheet.Item] = []
-        for file in files where ChordImport.extensions.contains(file.pathExtension.lowercased()) && !file.lastPathComponent.hasPrefix(".") {
-            guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) else {
-                items.append(.init(file: file.lastPathComponent, song: nil, problem: "Couldn't be read"))
-                continue
-            }
-            let sheets = ChordImport.read(name: file.lastPathComponent, text: text)
-            if sheets.isEmpty { items.append(.init(file: file.lastPathComponent, song: nil, problem: "No chord sheet in this file")) }
-            for found in sheets {
-                let label = sheets.count > 1 ? "\(file.lastPathComponent): \(found.title)" : file.lastPathComponent
-                if found.sheet.isEmpty {
-                    items.append(.init(file: label, song: nil, problem: found.sheet.lines.contains { $0.kind == .tab } ? "Only tablature, no chords" : "No chords in this file"))
-                } else if let song = ChordMatch.song(title: found.title, artist: found.artist, in: songs) {
-                    _ = try? library.save(found.sheet, for: song, replacing: ChordMatch.sheet(for: song, in: entries)?.file)
-                    entries = library.load()
-                    items.append(.init(file: label, song: "\(song.title) \u{2022} \(song.artist)", problem: nil))
-                } else {
-                    // Kept under its own name: it links by itself once the song is in the library, or by hand now.
-                    let key = TrackKey(id: "", title: found.title, artist: found.artist, album: "", durationMs: 0)
-                    let saved = try? library.save(found.sheet, for: key)
-                    let who = found.artist.isEmpty ? "" : " by \(found.artist)"
-                    items.append(.init(file: label, song: nil, problem: "No song called \u{201C}\(found.title)\u{201D}\(who) in your library", choose: true, saved: saved))
-                }
+        importBusy = true
+        Task.detached(priority: .userInitiated) {
+            let outcomes = ChordImport.run(urls, into: library, songs: songs)
+            await MainActor.run {
+                self.importBusy = false
+                self.reload()
+                self.imported = outcomes.map { ChordImportSheet.Item(file: $0.file, song: $0.song, problem: $0.problem, choose: $0.saved != nil, saved: $0.saved) }
             }
         }
-        reload()
-        imported = items
     }
 
     /// Links a sheet that found no song to the one picked by hand: the file then carries that song's title and artist.
@@ -258,15 +258,23 @@ struct ChordLines: View {
                 DispatchQueue.main.async { withAnimation(Motion.fade) { placed = true } }
             }
             .onChange(of: current) { _, row in
-                guard follow else { return }
+                // While a chord card is open the lines hold still, so the card stays by its chord.
+                guard follow, ChordsModel.shared.openCards == 0 else { return }
                 withAnimation(Motion.panel) {
                     if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.32)) } else { proxy.scrollTo(-1, anchor: .top) }
+                }
+            }
+            // And catch up when it closes.
+            .onChange(of: ChordsModel.shared.openCards) { _, open in
+                guard follow, open == 0 else { return }
+                withAnimation(Motion.panel) {
+                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.32)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
             // Without times the sheet moves along with the song: the row as far down the sheet as the song is far along
             // stays a third from the top.
             .onChange(of: follow || timeline.rows.isEmpty ? -1 : min(timeline.rows.count - 1, Int(progress * Double(timeline.rows.count)))) { _, row in
-                guard row >= 0 else { return }
+                guard row >= 0, ChordsModel.shared.openCards == 0 else { return }
                 withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.32)) }
             }
         }
