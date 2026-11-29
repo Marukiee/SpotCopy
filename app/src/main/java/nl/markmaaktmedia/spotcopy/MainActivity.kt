@@ -119,7 +119,6 @@ class MainActivity : ComponentActivity() {
         // For screenshots in a debug build: "spin" puts Connect's spinner on a room (by its name) for 20 s, telling the speaker nothing.
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
-            intent.getStringExtra("groupstyle")?.let { ConnectLook.groups = it }
         }
         val s = intent.getStringExtra("screen") ?: return
         if (!s.startsWith("onboarding")) return

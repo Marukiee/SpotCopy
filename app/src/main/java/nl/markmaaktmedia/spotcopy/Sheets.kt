@@ -172,13 +172,11 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                     else item(key = "group:" + lead.uuid) {
                         val playingHere = active?.uuid == lead.uuid
                         val key = "group:" + lead.uuid
-                        val card = ConnectLook.groups == "card"
-                        val back = if (card) Card else Color(0xFF1F1F1F)
                         val header: @Composable () -> Unit = {
                             DeviceRow(
                                 G.DeviceGroup, "${lead.name} + ${block.size - 1}", on = playingHere,
                                 more = { onClose(); Ask.open = Ask.Kind.Room(lead.uuid, group = true) },
-                                busy = key in Sonos.waiting, trouble = Sonos.trouble[key], back = back,
+                                busy = key in Sonos.waiting, trouble = Sonos.trouble[key],
                             ) {
                                 when {
                                     active == null -> { Sonos.expect(key, true); Sonos.playGroup(lead) }
@@ -187,29 +185,21 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                 }
                             }
                         }
-                        if (card) {
-                            // A: the group and its rooms together on one lighter card.
-                            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card)) {
-                                header()
-                                block.forEach { roomRow(it, 0.dp, Card) }
-                            }
-                        } else {
-                            // B: the rooms set in under the group, joined to it by a line, as a tree.
-                            val line = Color(0xFF535353)
-                            Column {
+                        // The rooms set in under the group, joined to it by a line as a tree, so you see at once what plays together (Mark chose this over a card).
+                        val line = Color(0xFF535353)
+                        Column {
+                            Box(Modifier.drawBehind {
+                                val x = 32.dp.toPx()
+                                drawLine(line, androidx.compose.ui.geometry.Offset(x, 44.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 1.5.dp.toPx())
+                            }) { header() }
+                            block.forEachIndexed { i, room ->
+                                val last = i == block.lastIndex
                                 Box(Modifier.drawBehind {
                                     val x = 32.dp.toPx()
-                                    drawLine(line, androidx.compose.ui.geometry.Offset(x, 44.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 1.5.dp.toPx())
-                                }) { header() }
-                                block.forEachIndexed { i, room ->
-                                    val last = i == block.lastIndex
-                                    Box(Modifier.drawBehind {
-                                        val x = 32.dp.toPx()
-                                        val mid = 28.dp.toPx()
-                                        drawLine(line, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, if (last) mid else size.height), 1.5.dp.toPx())
-                                        drawLine(line, androidx.compose.ui.geometry.Offset(x, mid), androidx.compose.ui.geometry.Offset(46.dp.toPx(), mid), 1.5.dp.toPx())
-                                    }) { roomRow(room, 28.dp, Color(0xFF1F1F1F)) }
-                                }
+                                    val mid = 28.dp.toPx()
+                                    drawLine(line, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, if (last) mid else size.height), 1.5.dp.toPx())
+                                    drawLine(line, androidx.compose.ui.geometry.Offset(x, mid), androidx.compose.ui.geometry.Offset(46.dp.toPx(), mid), 1.5.dp.toPx())
+                                }) { roomRow(room, 28.dp, Color(0xFF1F1F1F)) }
                             }
                         }
                     }
@@ -450,9 +440,6 @@ private fun DeviceRow(
         else Spacer(Modifier.width(48.dp))
     }
 }
-
-/** How Connect shows a Sonos group with its rooms, while Mark chooses: "card" (A) or "tree" (B). */
-object ConnectLook { var groups by mutableStateOf("card") }
 
 /** Connect's spinner: a grey ring with a green arc going round, once every 0.9 s. */
 @Composable
