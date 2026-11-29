@@ -122,6 +122,14 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
             // "sonoshost": only that speaker's household (the pretend speakers on the computer), so tests never reach real ones.
             intent.getStringExtra("sonoshost")?.let { Sonos.onlyHost = it; Sonos.discover() }
+            // "update": preview (a pretend 9.9.9 that runs through every step without downloading), fail or clear;
+            // "updatelook": a, b or c, the three looks Mark chooses from.
+            intent.getStringExtra("updatelook")?.let { UpdateLook.v = it }
+            when (intent.getStringExtra("update")) {
+                "preview" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showPreview()
+                "fail" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showFailurePreview("No connection with GitHub")
+                "clear" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().reset()
+            }
         }
         val s = intent.getStringExtra("screen") ?: return
         if (!s.startsWith("onboarding")) return
@@ -137,6 +145,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // New versions: at most every six hours on opening; back from "install unknown apps" the download goes on, and an
+        // install that waited for the app to come forward asks now.
+        nl.markmaaktmedia.markupdate.MarkUpdate.get().run { resume(); resumeConfirmation(); checkIfDueAsync() }
         val now = granted()
         if (now && !access) rescan()
         access = now
@@ -425,6 +436,13 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         OnboardingScreen(starts)
         // What a list page opens over everything: Add to this playlist, Edit playlist, Sort and removing a download.
         PageLayers()
+        // A new version as a sheet (look b): over a dark scrim, Not now when it is tapped or dragged away.
+        val update = rememberUpdate()
+        val updateSheet = UpdateLook.v == "b" && update.visible
+        AnimatedVisibility(updateSheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { if (update.phase == UpdatePhase.Rest) update.later() })
+        }
+        Slide(updateSheet, onDismiss = { update.later() }) { UpdateSheetContent(update) }
         // Above every sheet, as Spotify's messages always are.
         Toaster(Modifier.align(Alignment.BottomCenter).zIndex(1f))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }

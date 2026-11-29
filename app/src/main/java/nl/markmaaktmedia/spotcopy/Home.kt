@@ -114,7 +114,9 @@ private val GAP = 16.dp
 @Composable
 private fun Feed(list: LazyListState, open: (Ref) -> Unit, onRecents: () -> Unit) {
     ScrollsToTop(0, list)
+    val update = rememberUpdate()
     LazyColumn(state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 190.dp)) {
+        if (UpdateLook.v == "a") item(key = "update") { UpdateHomeCard(update) }
         item { ShortcutGrid(Lib.shortcuts, open) }
         item {
             // Spotify's row of what you played last: small cards, and "Show all" for the whole list.

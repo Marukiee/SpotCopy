@@ -3,6 +3,8 @@ package nl.markmaaktmedia.spotcopy
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import nl.markmaaktmedia.markupdate.MarkUpdate
+import nl.markmaaktmedia.markupdate.MarkUpdateConfig
 
 class App : Application(), ImageLoaderFactory {
     private val images by lazy { ImageLoader.Builder(this).crossfade(180).respectCacheHeaders(false).build() }
@@ -20,6 +22,14 @@ class App : Application(), ImageLoaderFactory {
         Sonos.init(this)
         Remote.init(this)
         BuildInfo.version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+        // New versions come from the GitHub releases (tag v*, asset SpotCopy.apk); the Mac's own are tagged mac-v and never "latest".
+        MarkUpdate.init(
+            this,
+            MarkUpdateConfig(
+                owner = "Marukiee", repo = "SpotCopy", apkAsset = "SpotCopy.apk",
+                currentVersion = BuildInfo.version, appName = "SpotCopy", notificationIcon = R.drawable.ic_stat,
+            ),
+        )
     }
 
     override fun newImageLoader() = images

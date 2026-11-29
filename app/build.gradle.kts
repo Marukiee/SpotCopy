@@ -39,4 +39,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat-resources:1.7.1")
     implementation("androidx.lifecycle:lifecycle-service:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
+    implementation(project(":markupdate:core"))
 }
