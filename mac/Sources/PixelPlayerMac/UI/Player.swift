@@ -1081,7 +1081,8 @@ struct LyricsMore: View {
 
     var body: some View {
         MenuButton(owner: "lyrics:" + song.id, entries: { song.id.isEmpty ? [] : SongMenu.entries(for: song, lyrics: true) }) {
-            PlayerIconImage(symbol: "ellipsis", size: 15, weight: .semibold)
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.primary)
                 .frame(width: 40, height: 40).contentShape(Circle())
         }
