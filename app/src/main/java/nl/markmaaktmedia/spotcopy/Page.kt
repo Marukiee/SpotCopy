@@ -330,7 +330,7 @@ private fun CollectionHead(c: Collection, playingHere: Boolean, shuffle: () -> U
             if (c.items.isNotEmpty()) {
                 DownloadButton(c)
                 Box(
-                    Modifier.size(48.4.dp).label("Share").press(0.9f) { share(context, if (c.kind == Kind.Album) "${c.title} by ${c.owner}" else c.title) },
+                    Modifier.size(48.4.dp).label("Share").press(0.9f) { Ask.open = Ask.Kind.Share(ref = c.ref) },
                     contentAlignment = Alignment.Center,
                 ) { Icon(G.Share, 20.2.dp, C.sub) }
             }

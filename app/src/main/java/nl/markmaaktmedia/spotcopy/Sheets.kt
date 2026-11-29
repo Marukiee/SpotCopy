@@ -461,7 +461,8 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 MenuRow(G.AddQueue, "Add to queue") { Now.addToQueue(list.items); done(); Toast.show("Added to queue") }
             }
             (list.ref as? Ref.Playlist)?.takeIf { Lists.canChange(it.id) }?.let { r ->
-                MenuRow(G.Note, "Rename") { done(); Ask.open = Ask.Kind.Rename(r.id) }
+                // Spotify's "Edit playlist": the name and the songs, on its own page.
+                MenuRow(G.Pencil, "Edit playlist") { done(); Layer.page = Layer.Page.Edit(r.id) }
                 MenuRow(G.Close, "Delete playlist") { done(); Ask.open = Ask.Kind.Delete(r.id) }
             }
             MenuRow(G.Share, "Share") { done(); Ask.open = Ask.Kind.Share(ref = list.ref) }
