@@ -23,12 +23,13 @@ ICONSCRIPT="scripts/make-icon.swift"
 if [ "$MODE" = release ]; then
   plutil -replace CFBundleName -string "$NAME" "$PLIST"
   plutil -replace CFBundleDisplayName -string "$NAME" "$PLIST"
-else
-  plutil -replace CFBundleName -string "$NAME Dev" "$PLIST"
-  plutil -replace CFBundleDisplayName -string "$NAME Dev" "$PLIST"
   plutil -replace CFBundleIdentifier -string nl.markmaaktmedia.PixelPlayer "$PLIST"
   plutil -replace CFBundleShortVersionString -string "${VERSION:?set VERSION}" "$PLIST"
   plutil -replace CFBundleVersion -string "${BUILD:-1}" "$PLIST"
+else
+  # A test build keeps its own identity (Resources/Info.plist), so it never touches the real app's settings.
+  plutil -replace CFBundleName -string "$NAME Dev" "$PLIST"
+  plutil -replace CFBundleDisplayName -string "$NAME Dev" "$PLIST"
 fi
 # The title font (Figtree, SIL Open Font License), with its licence.
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
