@@ -32,16 +32,22 @@ object ChordFolder {
     /** "Akkoorden" for a picked folder, "In the app" for the app's own. */
     fun label(): String = tree?.let { DocumentsContract.getTreeDocumentId(it).substringAfterLast(':').substringAfterLast('/').ifEmpty { "Picked folder" } } ?: "In the app"
 
+    /** A file in the folder: its name, ref and when it last changed. */
+    data class Item(val name: String, val ref: String, val changed: Long)
+
     /** The files in the folder (not in subfolders): name and ref. */
-    fun list(context: Context, folder: Uri? = tree): List<Pair<String, String>> {
-        if (folder == null) return own(context).listFiles().orEmpty().filter { it.isFile }.map { it.name to it.absolutePath }
+    fun list(context: Context, folder: Uri? = tree): List<Pair<String, String>> = files(context, folder).map { it.name to it.ref }
+
+    fun files(context: Context, folder: Uri? = tree): List<Item> {
+        if (folder == null) return own(context).listFiles().orEmpty().filter { it.isFile }.map { Item(it.name, it.absolutePath, it.lastModified()) }
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
-        val out = mutableListOf<Pair<String, String>>()
+        val out = mutableListOf<Item>()
         runCatching {
-            context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { c ->
+            val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            context.contentResolver.query(children, columns, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) continue
-                    out += c.getString(1) to DocumentsContract.buildDocumentUriUsingTree(folder, c.getString(0)).toString()
+                    out += Item(c.getString(1), DocumentsContract.buildDocumentUriUsingTree(folder, c.getString(0)).toString(), if (c.isNull(3)) 0L else c.getLong(3))
                 }
             }
         }

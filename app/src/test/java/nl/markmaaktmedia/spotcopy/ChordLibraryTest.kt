@@ -60,6 +60,24 @@ class ChordLibraryTest {
         assertEquals(listOf("Am", "F"), list[1].sheet.chords)
     }
 
+    @Test fun savedTabsListWithoutChords() {
+        val links = ChordImport.read("tabs.json", "[{\"artist\": \"Kestrel Bay\", \"song\": \"Night Signal\", \"url\": \"https://example.com/tab/1\"}]")
+        assertEquals(1, links.size)
+        assertTrue(links.first().onlyLink)
+        assertEquals("Night Signal", links.first().title)
+    }
+
+    @Test fun bigImportIsQuick() {
+        val songs = (0 until 1000).map { SongKey("Made Up Song $it", "Band ${it % 40}", "Album ${it % 90}", 200_000L + it) } + song
+        val index = ChordMatch.SongIndex(songs) { it }
+        val started = System.nanoTime()
+        val found = (0 until 300).map { n -> index.song("Made Up Song ${n * 3}", "Band ${(n * 3) % 40}") }
+        val seconds = (System.nanoTime() - started) / 1e9
+        assertTrue(found.withIndex().all { (n, s) -> s?.title == "Made Up Song ${n * 3}" })
+        assertTrue("took $seconds s", seconds < 3)
+        assertEquals("Blue Hour", index.song("Blue Hour (Live)", "Odile Brandt")?.title)
+    }
+
     @Test fun chordOneColumnOffGoesWithTheWord() {
         val sheet = UltimateGuitar.sheet("G                     D\nThe streetlights hum a quiet tune")
         assertEquals(listOf(ChordPart("G", "The streetlights hum a "), ChordPart("D", "quiet tune")), sheet.lines.first().parts)

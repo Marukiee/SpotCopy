@@ -80,7 +80,8 @@ object Chords {
 
     private val capos = mutableStateMapOf<String, Int>()
     private val shifts = mutableStateMapOf<String, Int>()
-    private val variants = mutableStateMapOf<String, Int>()
+    /** The way of playing each chord picked last, as its shape ("x32010"), so a change in how the list is worked out never moves it. */
+    private val variants = mutableStateMapOf<String, String>()
 
     /** The song whose chords are being pasted or edited, while Add chords is open. */
     var adding by mutableStateOf<Item?>(null)
@@ -97,19 +98,35 @@ object Chords {
 
     fun init(context: Context) {
         this.context = context.applicationContext
-        readMap("chordCapo", capos); readMap("chordShift", shifts); readMap("chordVariants", variants)
+        readMap("chordCapo", capos); readMap("chordShift", shifts)
+        runCatching { val o = org.json.JSONObject(Store.text("chordShapes").ifEmpty { "{}" }); o.keys().forEach { variants[it] = o.getString(it) } }
         reload()
     }
 
-    /** Reads the folder again: files that came from the Mac (through Syncthing) show up. */
+    /** What was read of each file, by ref with when it last changed, so reading the folder again only reads what changed. */
+    private var cache = HashMap<String, Pair<Long, ChordEntry?>>()
+
+    /**
+     * Reads the folder again: files that came from the Mac (through Syncthing) show up. Only new and changed files are
+     * read; Syncthing's conflict copies are left out, as they would compete with the real sheet.
+     */
     fun reload() {
         val ctx = context ?: return
+        val known = cache
         scope.launch {
-            val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                ChordFolder.list(ctx).filter { (name, _) -> name.substringAfterLast('.', "").lowercase() in ChordMatch.extensions && !name.startsWith(".") }
-                    .mapNotNull { (name, ref) -> ChordFolder.read(ctx, ref)?.let { ChordEntry(name, ref, ChordPro.parse(it)) }?.takeIf { !it.sheet.isEmpty } }
-                    .sortedBy { it.name }
+            val (read, kept) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val kept = HashMap<String, Pair<Long, ChordEntry?>>()
+                val files = ChordFolder.files(ctx).filter { f ->
+                    f.name.substringAfterLast('.', "").lowercase() in ChordMatch.extensions && !f.name.startsWith(".") && !f.name.contains(".sync-conflict-")
+                }
+                for (f in files) {
+                    val before = known[f.ref]
+                    kept[f.ref] = if (before != null && before.first == f.changed && f.changed != 0L) before
+                    else f.changed to ChordFolder.read(ctx, f.ref)?.let { ChordEntry(f.name, f.ref, ChordPro.parse(it)) }?.takeIf { !it.sheet.isEmpty }
+                }
+                kept.values.mapNotNull { it.second }.sortedBy { it.name } to kept
             }
+            cache = kept
             found.clear()
             entries = read
         }
@@ -158,9 +175,17 @@ object Chords {
     fun shift(item: Item) = shifts[songKey(item)] ?: 0
     fun setCapo(item: Item, v: Int) { capos[songKey(item)] = v.coerceIn(0, 11); writeMap("chordCapo", capos) }
     fun setShift(item: Item, v: Int) { shifts[songKey(item)] = v.coerceIn(-11, 11); writeMap("chordShift", shifts) }
-    /** Which way of playing a chord was picked last (an index into ChordShapes.voicings), remembered on this phone. */
-    fun variant(chord: String) = variants[chord] ?: 0
-    fun setVariant(chord: String, v: Int) { variants[chord] = maxOf(0, v); writeMap("chordVariants", variants) }
+    /** Which way of playing a chord was picked last (its place in ChordShapes.voicings), remembered on this phone. */
+    fun variant(chord: String): Int {
+        val shape = variants[chord] ?: return 0
+        return ChordShapes.voicings(chord).indexOfFirst { it.text == shape }.coerceAtLeast(0)
+    }
+    fun setVariant(chord: String, v: Int) {
+        val shapes = ChordShapes.voicings(chord)
+        if (v !in shapes.indices) return
+        variants[chord] = shapes[v].text
+        if (!sample) Store.setText("chordShapes", org.json.JSONObject(variants.toMap()).toString())
+    }
 
     private fun readMap(key: String, into: MutableMap<String, Int>) = runCatching {
         val o = org.json.JSONObject(Store.text(key).ifEmpty { "{}" })
@@ -179,7 +204,7 @@ object Chords {
         val ctx = context ?: return
         scope.launch {
             val rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val songs = Lib.all
+                val songs = ChordMatch.SongIndex(Lib.all) { key(it) }
                 var current = entries
                 val out = mutableListOf<ImportRow>()
                 for ((name, text) in files.filter { (n, _) -> n.substringAfterLast('.', "").lowercase() in ChordImport.extensions && !n.startsWith(".") }) {
@@ -188,8 +213,9 @@ object Chords {
                     if (sheets.isEmpty()) out += ImportRow(name, problem = "No chord sheet in this file")
                     for (f in sheets) {
                         val label = if (sheets.size > 1) "$name: ${f.title}" else name
+                        if (f.onlyLink) { out += ImportRow(label, problem = "Only a link to the tab, not the chords: paste them with Add chords"); continue }
                         if (f.sheet.isEmpty) { out += ImportRow(label, problem = if (f.sheet.lines.any { it.kind == ChordKind.Tab }) "Only tablature, no chords" else "No chords in this file"); continue }
-                        val song = ChordMatch.song(f.title, f.artist, songs) { key(it) }
+                        val song = songs.song(f.title, f.artist)
                         if (song != null) {
                             val earlier = ChordMatch.sheet(key(song), current)?.ref
                             val ref = ChordFolder.write(ctx, earlier, ChordMatch.fileName(song.track.title, song.track.artist), ChordPro.format(ChordMatch.forSong(f.sheet, key(song))))

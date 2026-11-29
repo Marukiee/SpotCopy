@@ -53,10 +53,30 @@ object ChordMatch {
     }
 
     /** The song of the library a sheet goes with (for an import). */
-    fun <T> song(title: String, artist: String, songs: List<T>, key: (T) -> SongKey): T? {
-        val ranked = songs.mapNotNull { s -> rank(title, artist, key(s))?.let { s to it } }
-        val best = ranked.minOfOrNull { it.second } ?: return null
-        return ranked.first { it.second == best }.first
+    fun <T> song(title: String, artist: String, songs: List<T>, key: (T) -> SongKey): T? = SongIndex(songs, key).song(title, artist)
+
+    /**
+     * The library's songs with their titles and artists folded once, so an import of hundreds of files doesn't fold a
+     * thousand songs again for every file.
+     */
+    class SongIndex<T>(songs: List<T>, key: (T) -> SongKey) {
+        private class Prepared<T>(val song: T, val foldArtist: String, val looseArtist: String, val artistWords: List<String>, val titleWords: List<String>)
+        private val items = songs.map { s -> val k = key(s); Prepared(s, Names.fold(k.artist), Names.loose(k.artist), foldWords(k.artist), foldWords(Names.loose(k.title))) }
+        private val byFold = songs.indices.groupBy { Names.fold(key(songs[it]).title) }
+        private val byLoose = songs.indices.groupBy { Names.loose(key(songs[it]).title) }
+
+        /** The same title first, then without brackets and feat., then a letter or so different; the artist must match. */
+        fun song(title: String, artist: String): T? {
+            if (title.isEmpty()) return null
+            val fold = Names.fold(artist); val loose = Names.loose(artist); val words = foldWords(artist)
+            fun ok(p: Prepared<T>) = artist.isEmpty() || Names.contains(fold, p.foldArtist) || Names.contains(loose, p.looseArtist) || ChordTimeline.likeness(words, p.artistWords) >= 0.8
+            byFold[Names.fold(title)]?.firstOrNull { ok(items[it]) }?.let { return items[it].song }
+            val looseTitle = Names.loose(title)
+            if (looseTitle.isNotEmpty()) byLoose[looseTitle]?.firstOrNull { ok(items[it]) }?.let { return items[it].song }
+            val titleWords = foldWords(looseTitle)
+            if (titleWords.isEmpty()) return null
+            return items.firstOrNull { ok(it) && ChordTimeline.likeness(titleWords, it.titleWords) >= 0.85 }?.song
+        }
     }
 
     /** 0 the same title, 1 the same without brackets and feat., 2 a letter or so different; null not this song. */
@@ -99,7 +119,8 @@ object ChordMatch {
  * export scripts write it. A file can hold one sheet or several (a JSON list).
  */
 object ChordImport {
-    data class Found(val file: String, val title: String, val artist: String, val sheet: ChordSheet)
+    /** [onlyLink]: a saved tab with a title and a link but not the chords themselves (what some export scripts give). */
+    data class Found(val file: String, val title: String, val artist: String, val sheet: ChordSheet, val onlyLink: Boolean = false)
 
     val extensions = ChordMatch.extensions + setOf("txt", "json", "text")
     private val titleKeys = listOf("song_name", "songName", "title", "song", "name")
@@ -116,7 +137,9 @@ object ChordImport {
             // org.json reads leniently ("[Verse]" is a list with one word), so only objects with chords in them count.
             val found = items.orEmpty().mapNotNull { item ->
                 val o = item as? org.json.JSONObject ?: return@mapNotNull null
-                val content = string(o, contentKeys) ?: return@mapNotNull null
+                val content = string(o, contentKeys) ?: return@mapNotNull string(o, titleKeys)?.let { t ->
+                    Found(name, clean(t), string(o, artistKeys).orEmpty(), ChordSheet(lines = emptyList()), onlyLink = true)
+                }
                 var sheet = ChordText.sheet(content)
                 number(o, "capo")?.let { if (sheet.capo == 0) sheet = sheet.copy(capo = it) }
                 if (sheet.key == null) string(o, listOf("tonality_name", "tonality", "key"))?.takeIf { Chord.isChord(it) }?.let { sheet = sheet.copy(key = it) }
