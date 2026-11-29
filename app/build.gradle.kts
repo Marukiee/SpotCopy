@@ -10,10 +10,17 @@ android {
         applicationId = "nl.markmaaktmedia.spotcopy"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 7
+        versionName = "0.5.2"
+    }
+    buildTypes {
+        // Releases are signed with the key every build on Mark's phone had so far (this Mac's debug key, also v0.3.0 and
+        // v0.4.0), so an update goes over the installed app without removing it and its data.
+        release { signingConfig = signingConfigs.getByName("debug") }
     }
     buildFeatures { compose = true }
+    // What's new reads the changelog in the repo root (the update sheet reads it there on the release's tag), one copy to write.
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/changelog").get().asFile)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -39,8 +46,16 @@ dependencies {
     implementation("androidx.appcompat:appcompat-resources:1.7.1")
     implementation("androidx.lifecycle:lifecycle-service:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
+    implementation(project(":markupdate:core"))
     // Unit tests of the plain Kotlin parts (chord sheets), run on the computer with ./gradlew testDebugUnitTest.
     testImplementation("junit:junit:4.13.2")
     // Android's own org.json is only a stub in unit tests; this is the real one, for reading JSON exports there.
     testImplementation("org.json:json:20250517")
 }
+
+// Copies the changelog next to the other assets before anything is packaged.
+val syncChangelog by tasks.registering(Copy::class) {
+    from(rootProject.file("changelog.json"))
+    into(layout.buildDirectory.dir("generated/changelog"))
+}
+tasks.named("preBuild") { dependsOn(syncChangelog) }

@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        fastestScreen()
         access = granted()
         if (access && !Lib.scanned) rescan()
         Navidrome.restore(lifecycleScope)
@@ -104,9 +105,23 @@ class MainActivity : ComponentActivity() {
         openOnboarding(intent)
         contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, changes)
         // A screen to open straight away, for tests and screenshots: home, search, find, library, settings, login,
-        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create, onboarding:<page>.
+        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create, onboarding:<page>,
+        // settings:<section> (a page by its name, such as updates).
         val start = intent.getStringExtra("screen") ?: "home"
         setContent { App(start, Starts(!access, ::allow) { }, request) { request = null } }
+    }
+
+    /**
+     * Spotify draws at 120 Hz on the Oppo (its queue measured 8.3 ms a frame); without asking, ColorOS gives an app 90 Hz.
+     * So ask for the fastest mode up to 120 Hz at the screen's current size, as Spotify gets.
+     */
+    private fun fastestScreen() {
+        val screen = (if (android.os.Build.VERSION.SDK_INT >= 30) display else null) ?: @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val now = screen.mode
+        screen.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight && it.refreshRate <= 121f }
+            .maxByOrNull { it.refreshRate }
+            ?.let { best -> window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -154,6 +169,12 @@ class MainActivity : ComponentActivity() {
                 kotlinx.coroutines.delay(2500)
                 Now.item?.let { Chords.pasteText = Chords.PASTED; Chords.adding = it }
             }
+            // "update": preview (a pretend 9.9.9 that runs through every step without downloading), fail or clear.
+            when (intent.getStringExtra("update")) {
+                "preview" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showPreview()
+                "fail" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showFailurePreview("No connection with GitHub")
+                "clear" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().reset()
+            }
         }
         val s = intent.getStringExtra("screen") ?: return
         if (!s.startsWith("onboarding")) return
@@ -169,6 +190,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // New versions: at most every six hours on opening; back from "install unknown apps" the download goes on, and an
+        // install that waited for the app to come forward asks now.
+        nl.markmaaktmedia.markupdate.MarkUpdate.get().run { resume(); resumeConfirmation(); checkIfDueAsync() }
         val now = granted()
         if (now && !access) rescan()
         access = now
@@ -231,7 +255,7 @@ private fun startDest(start: String): Dest? {
         "mix" -> Dest.Page(Ref.Mix(arg.toIntOrNull() ?: 1))
         "liked" -> Dest.Page(Ref.Liked)
         "find" -> Dest.Find
-        "settings" -> Dest.Settings
+        "settings" -> Section.entries.firstOrNull { it.name.equals(arg, ignoreCase = true) }?.let { Dest.SettingsPage(it) } ?: Dest.Settings
         "login" -> Dest.Login
         "recents" -> Dest.Recents
         "stats" -> Dest.Stats
@@ -460,6 +484,13 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         OnboardingScreen(starts)
         // What a list page opens over everything: Add to this playlist, Edit playlist, Sort and removing a download.
         PageLayers()
+        // A new version as a sheet: over a dark scrim, Not now when it is tapped or dragged away.
+        val update = rememberUpdate()
+        val updateSheet = update.visible
+        AnimatedVisibility(updateSheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { if (update.phase == UpdatePhase.Rest) update.later() })
+        }
+        Slide(updateSheet, onDismiss = { update.later() }) { UpdateSheetContent(update) }
         // Above every sheet, as Spotify's messages always are.
         Toaster(Modifier.align(Alignment.BottomCenter).zIndex(1f))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }

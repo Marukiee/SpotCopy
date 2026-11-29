@@ -102,8 +102,9 @@ object Now {
         queued = media.indices.filter { media[it].mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true }.toSet()
         autoplay(c)
         measureAhead()
-        tick()
+        // A new song goes to the speaker first, so the position read next is already the new song's start.
         if (Sonos.active != null) Sonos.follow(item)
+        tick()
         Remote.follow()
         item?.album?.cover?.let(Tints::warm)
         item?.takeIf { it.album.id != "?" }?.let { Lyrics.of(it) }
