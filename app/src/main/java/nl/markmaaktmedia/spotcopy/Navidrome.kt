@@ -133,13 +133,14 @@ object Navidrome {
         if (Prefs.offline) return
         loading = true
         problem = null
-        val result = withContext(Dispatchers.IO) {
+        // Leaving the screen that asked stops the read; loading still ends, or every later read would wait for it forever.
+        val result = try { withContext(Dispatchers.IO) {
             runCatching {
                 val info = HashMap<String, JSONObject>()
                 var offset = 0
                 while (true) {
-                    val page = get(base, user, token, salt, "getAlbumList2", "type" to "newest", "size" to "500", "offset" to "$offset")
-                        ?.optJSONObject("albumList2")?.optJSONArray("album") ?: break
+                    val page = page(base, "getAlbumList2", "type" to "newest", "size" to "500", "offset" to "$offset")
+                        .optJSONObject("albumList2")?.optJSONArray("album") ?: break
                     for (i in 0 until page.length()) page.getJSONObject(i).let { info[it.getString("id")] = it }
                     if (page.length() < 500) break
                     offset += 500
@@ -147,8 +148,8 @@ object Navidrome {
                 val songs = mutableListOf<JSONObject>()
                 offset = 0
                 while (true) {
-                    val page = get(base, user, token, salt, "search3", "query" to "", "songCount" to "500", "songOffset" to "$offset", "albumCount" to "0", "artistCount" to "0")
-                        ?.optJSONObject("searchResult3")?.optJSONArray("song") ?: break
+                    val page = page(base, "search3", "query" to "", "songCount" to "500", "songOffset" to "$offset", "albumCount" to "0", "artistCount" to "0")
+                        .optJSONObject("searchResult3")?.optJSONArray("song") ?: break
                     for (i in 0 until page.length()) songs += page.getJSONObject(i)
                     if (page.length() < 500) break
                     offset += 500
@@ -190,8 +191,7 @@ object Navidrome {
                     )
                 }
             }
-        }
-        loading = false
+        } } finally { loading = false }
         result.onSuccess {
             albums = it; starred = starredFound; playlists = playlistsFound; applied = quality
             lastRead = System.currentTimeMillis(); Store.setNumber("nd.read", lastRead)
@@ -464,6 +464,16 @@ object Navidrome {
             .addQueryParameter("v", "1.16.1").addQueryParameter("c", "SpotCopy").addQueryParameter("f", "json")
         params.forEach { (k, v) -> b.addQueryParameter(k, v) }
         return b.build()
+    }
+
+    /**
+     * One page of the library. An answer that isn't Subsonic (a portal or proxy page) or that the server refused (a
+     * new password) fails the read, so the library from last time stays instead of becoming empty.
+     */
+    private fun page(base: String, endpoint: String, vararg params: Pair<String, String>): JSONObject {
+        val answer = get(base, user, token, salt, endpoint, *params) ?: error("not a Subsonic answer")
+        check(answer.optString("status") == "ok") { "the server said no" }
+        return answer
     }
 
     /** One call; the "subsonic-response" object, or null when the answer is not Subsonic at all. */
