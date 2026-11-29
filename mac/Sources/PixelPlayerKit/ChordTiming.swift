@@ -70,35 +70,47 @@ public struct ChordTimeline: Equatable, Sendable {
             if pair.bCount == 2 { sharesPrevious.insert(pair.b + 1) }
         }
 
+        // A sung line without a place in order may still be in the sheet elsewhere: a chorus written once, or a part
+        // the sheet puts in another order. Those sheet lines are shown where they are sung, not also in their own place.
+        var elsewhere: [Int: Int] = [:]
+        for j in b.indices where lineFor[j] == nil && !sharesPrevious.contains(j) {
+            if let s = best(b[j], in: a), s.score >= threshold { elsewhere[j] = sheetIndex[s.index] }
+        }
+        let shownElsewhere = Set(elsewhere.values).subtracting(lineFor.values)
+        // Too little fits (a sheet of another song or version): the sheet as it is, untimed, rather than mixed with the lyrics.
+        let fits = lineFor.count + sharesPrevious.count + elsewhere.count
+        guard fits >= 2, Double(fits) >= Double(sung.count) * 0.25 else {
+            return ChordTimeline(rows: sheet.lines.map { Row(line: $0) }, synced: false, matched: fits, sung: sung.count)
+        }
+
         var rows: [Row] = []
         var next = 0
-        var matched = 0
+        func catchUp(to end: Int) {
+            for k in next..<max(next, end) where !shownElsewhere.contains(k) { rows.append(Row(line: sheet.lines[k])) }
+        }
         for (j, entry) in sung.enumerated() {
             let time = entry.element.time!
-            if sharesPrevious.contains(j) { matched += 1; continue }
+            if sharesPrevious.contains(j) { continue }
             if let s = lineFor[j], s >= next {
-                for k in next..<s { rows.append(Row(line: sheet.lines[k])) }
+                catchUp(to: s)
                 rows.append(Row(line: sheet.lines[s], time: time))
                 next = s + 1
-                matched += 1
-            } else if let s = best(b[j], in: a), s.score >= threshold {
-                // Sung again (a chorus written once): the same line of the sheet once more, under its part's name
-                // when it is the part's first line.
-                let source = sheetIndex[s.index]
+            } else if let source = elsewhere[j] {
+                // Under its part's name when it is the part's first line.
                 if let head = sheet.lines[..<source].lastIndex(where: { $0.kind != .blank }), sheet.lines[head].kind == .section,
                    rows.last?.line != sheet.lines[head] {
                     if let last = rows.last, last.line.kind != .blank { rows.append(Row(line: .blank)) }
                     rows.append(Row(line: sheet.lines[head]))
                 }
                 rows.append(Row(line: sheet.lines[source], time: time))
-                matched += 1
             } else {
+                // Only in the lyrics (an ad-lib, a part the sheet leaves out): the words at their time, without chords.
                 rows.append(Row(line: .words([ChordSheet.Part(text: entry.element.text)]), time: time))
             }
         }
-        for k in next..<sheet.lines.count { rows.append(Row(line: sheet.lines[k])) }
+        catchUp(to: sheet.lines.count)
         estimate(&rows, end: duration)
-        return ChordTimeline(rows: rows, synced: true, matched: matched, sung: sung.count)
+        return ChordTimeline(rows: rows, synced: true, matched: fits, sung: sung.count)
     }
 
     /// Lines of chords and words that got no time get one between their timed neighbours, spread evenly.
@@ -129,14 +141,39 @@ public struct ChordTimeline: Equatable, Sendable {
         TextMatch.fold(text).split(separator: " ").map(String.init)
     }
 
-    /// How alike two lines are: the words they share, counted both ways, of all their words.
+    /// How alike two lines are: the words they share, counted both ways, of all their words. A word spelt a little
+    /// differently (tonite and tonight, colour and color) counts as shared.
     static func likeness(_ a: [String], _ b: [String]) -> Double {
         guard !a.isEmpty, !b.isEmpty else { return 0 }
         var counts: [String: Int] = [:]
         for word in a { counts[word, default: 0] += 1 }
         var shared = 0
-        for word in b where (counts[word] ?? 0) > 0 { shared += 1; counts[word]! -= 1 }
+        var left: [String] = []
+        for word in b {
+            if let count = counts[word], count > 0 { shared += 1; counts[word] = count - 1 } else { left.append(word) }
+        }
+        var rest = counts.flatMap { Array(repeating: $0.key, count: $0.value) }
+        for word in left where word.count >= 4 {
+            if let k = rest.firstIndex(where: { near($0, word) }) { shared += 1; rest.remove(at: k) }
+        }
         return 2 * Double(shared) / Double(a.count + b.count)
+    }
+
+    /// One letter different, added or left out (two for long words).
+    static func near(_ a: String, _ b: String) -> Bool {
+        let limit = min(a.count, b.count) >= 8 ? 2 : 1
+        guard abs(a.count - b.count) <= limit, min(a.count, b.count) >= 4 else { return false }
+        let x = Array(a), y = Array(b)
+        var previous = Array(0...y.count)
+        for i in 1...x.count {
+            var current = [i] + Array(repeating: 0, count: y.count)
+            for j in 1...y.count {
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1))
+            }
+            if current.min()! > limit { return false }
+            previous = current
+        }
+        return previous[y.count] <= limit
     }
 
     static func best(_ line: [String], in sheet: [[String]]) -> (index: Int, score: Double)? {
@@ -165,13 +202,15 @@ public struct ChordTimeline: Equatable, Sendable {
                 if best[i][j + 1] > score { score = best[i][j + 1]; step = 2 }
                 let one = likeness(a[i], b[j])
                 if one >= threshold, one * 2 + best[i + 1][j + 1] > score { score = one * 2 + best[i + 1][j + 1]; step = 3 }
+                // One line for two only when the pair fits better than either line alone: an ad-lib before a line must
+                // not be taken into it.
                 if j + 1 < m {
                     let two = likeness(a[i], b[j] + b[j + 1])
-                    if two >= threshold, two > one, two * 3 + best[i + 1][j + 2] > score { score = two * 3 + best[i + 1][j + 2]; step = 4 }
+                    if two >= threshold, two > one, two > likeness(a[i], b[j + 1]), two * 3 + best[i + 1][j + 2] > score { score = two * 3 + best[i + 1][j + 2]; step = 4 }
                 }
                 if i + 1 < n {
                     let two = likeness(a[i] + a[i + 1], b[j])
-                    if two >= threshold, two > one, two * 3 + best[i + 2][j + 1] > score { score = two * 3 + best[i + 2][j + 1]; step = 5 }
+                    if two >= threshold, two > one, two > likeness(a[i + 1], b[j]), two * 3 + best[i + 2][j + 1] > score { score = two * 3 + best[i + 2][j + 1]; step = 5 }
                 }
                 best[i][j] = score
                 move[i][j] = step
