@@ -652,7 +652,12 @@ final class Library {
     /// Builds the one library: local files first, each knowing its server twin, and the server songs that have no local copy.
     private func rebuild() {
         let tints: [UInt32] = [0x23408F, 0x5B2A86, 0x14594F, 0x8C3A1E, 0x2B5C8F, 0x0F7C80, 0x4A2C7A]
-        func tint(_ id: String) -> UInt32 { tints[abs(id.hashValue) % tints.count] }
+        // The same colour for an album at every launch: Swift's hashValue changes per launch, so it is counted here (FNV-1a).
+        func tint(_ id: String) -> UInt32 {
+            var hash: UInt64 = 0xcbf29ce484222325
+            for byte in id.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+            return tints[Int(hash % UInt64(tints.count))]
+        }
         func makeAlbum(_ album: SubsonicAlbum) -> Album {
             Album(id: album.id, title: album.name, artist: album.artist ?? "Unknown artist", year: album.year ?? 0, genre: album.genre ?? "",
                   coverArtID: album.coverArt ?? album.id, tint: tint(album.id))
