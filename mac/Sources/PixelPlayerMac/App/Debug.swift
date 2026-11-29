@@ -388,6 +388,9 @@ enum Debug {
             try? await Task.sleep(for: .seconds(Double(value) ?? 1))
         case "shot":
             await shot(value) { mainWindow() }
+        case "rawshot":
+            // `rawshot:<name>`: the window as it is, without bringing it forward first (that would close an open popover).
+            if let window = mainWindow() { await capture(window.windowNumber, to: file("\(value).png")) }
         case "sheetshot":
             // `sheetshot:<name>`: the window with its open sheet laid over it at its place (two captures of the app's own
             // windows, put together).

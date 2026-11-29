@@ -18,6 +18,8 @@ final class ChordsModel {
     /// Per song (by artist and title), remembered on this Mac.
     private var capos: [String: Int]
     private var transposes: [String: Int]
+    /// Which way of playing each chord was picked last (an index into ChordShapes.voicings), remembered on this Mac.
+    private var variants: [String: Int]
     /// The song whose chords are being pasted or edited, while that sheet is open.
     var adding: Song?
     /// What Add chords opens with: the song's chords when it has them, or a made-up page in a scripted run.
@@ -31,6 +33,7 @@ final class ChordsModel {
         allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
         capos = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.capo") as? [String: Int] ?? [:])
         transposes = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.transpose") as? [String: Int] ?? [:])
+        variants = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.variants") as? [String: Int] ?? [:])
         if let path = Self.env["PP_CHORDS_FOLDER"] { chosenFolder = URL(fileURLWithPath: path) }
         else if !Debug.active, let path = defaults.string(forKey: "chords.folder") { chosenFolder = URL(fileURLWithPath: path) }
         reload()
@@ -103,6 +106,12 @@ final class ChordsModel {
     func setTranspose(_ value: Int, for song: Song) {
         transposes[Self.songKey(song)] = min(max(value, -11), 11)
         if !Debug.active { UserDefaults.standard.set(transposes, forKey: "chords.transpose") }
+    }
+
+    func variant(for chord: String) -> Int { variants[chord] ?? 0 }
+    func setVariant(_ value: Int, for chord: String) {
+        variants[chord] = max(0, value)
+        if !Debug.active { UserDefaults.standard.set(variants, forKey: "chords.variants") }
     }
 
     /// The chords to play for a song, with its capo and transposition.
@@ -311,7 +320,7 @@ private struct ChordRow: View {
             FlowLayout(spacing: chordSize * 0.9, lineSpacing: 4) {
                 ForEach(Array(line.parts.enumerated()), id: \.offset) { _, part in
                     if let chord = part.chord {
-                        Text(chord).font(.mix(chordSize, .bold)).foregroundStyle(chordStyle)
+                        ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
                     }
                     let rest = part.text.trimmingCharacters(in: .whitespaces)
                     if !rest.isEmpty {
@@ -327,11 +336,12 @@ private struct ChordRow: View {
                         ForEach(Array(word.enumerated()), id: \.offset) { _, piece in
                             VStack(alignment: .leading, spacing: 0) {
                                 if hasChords {
-                                    Text(piece.chord ?? " ")
-                                        .font(.mix(chordSize, .bold))
-                                        .foregroundStyle(chordStyle)
-                                        .padding(.trailing, piece.chord == nil ? 0 : chordSize * 0.4)
-                                        .fixedSize()
+                                    if let chord = piece.chord {
+                                        ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
+                                            .padding(.trailing, chordSize * 0.4)
+                                    } else {
+                                        Text(" ").font(.mix(chordSize, .bold)).fixedSize()
+                                    }
                                 }
                                 Text(piece.text)
                                     .font(.mix(size, .bold))
@@ -518,8 +528,7 @@ struct ChordStrip: View {
     var body: some View {
         HStack(spacing: 8) {
             ForEach(chords, id: \.self) { chord in
-                Text(chord)
-                    .font(.mix(13, .bold))
+                ChordName(name: chord, font: .mix(13, .bold), style: AnyShapeStyle(.primary))
                     .padding(.horizontal, 12).frame(height: 28)
                     .background(Capsule().fill(Color.primary.opacity(0.1)))
             }
