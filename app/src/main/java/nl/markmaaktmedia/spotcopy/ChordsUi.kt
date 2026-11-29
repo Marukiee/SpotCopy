@@ -407,20 +407,22 @@ fun ChordChips(item: Item, modifier: Modifier = Modifier) {
         if (Chords.on) {
             val shift = Chords.shift(item)
             val capo = Chords.capo(item, sheet)
-            Stepper(if (shift == 0) "Transpose" else "Transpose ${if (shift > 0) "+" else ""}$shift", { Chords.setShift(item, shift - 1) }) { Chords.setShift(item, shift + 1) }
-            Stepper(if (capo == 0) "No capo" else "Capo $capo", { Chords.setCapo(item, capo - 1) }) { Chords.setCapo(item, capo + 1) }
+            Stepper("Transpose", if (shift == 0) null else "${if (shift > 0) "+" else ""}$shift", { Chords.setShift(item, shift - 1) }) { Chords.setShift(item, shift + 1) }
+            Stepper(if (capo == 0) "No capo" else "Capo", if (capo == 0) null else "$capo", { Chords.setCapo(item, capo - 1) }) { Chords.setCapo(item, capo + 1) }
         }
     }
 }
 
 /** A label between a minus and a plus, as one pill. */
 @Composable
-private fun Stepper(label: String, minus: () -> Unit, plus: () -> Unit) {
+private fun Stepper(label: String, value: String?, minus: () -> Unit, plus: () -> Unit) {
     Row(Modifier.height(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.29f)), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp, 32.dp).label("Lower").press(0.9f, minus), contentAlignment = Alignment.Center) {
             Box(Modifier.size(10.dp, 1.8.dp).background(Color.White))
         }
+        // The number set apart from the word, with room between them (Mark, 2026-11-30).
         Txt(label, 13f, weight = Bold)
+        if (value != null) Txt(value, 13f, Modifier.padding(start = 7.dp), weight = Bold)
         Box(Modifier.size(36.dp, 32.dp).label("Higher").press(0.9f, plus), contentAlignment = Alignment.Center) {
             Box(Modifier.size(10.dp, 1.8.dp).background(Color.White))
             Box(Modifier.size(1.8.dp, 10.dp).background(Color.White))
