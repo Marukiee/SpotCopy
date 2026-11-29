@@ -186,3 +186,39 @@ object ChordImport {
         return text.trim()
     }
 }
+
+/**
+ * Old versions of the chord files: every time a file is saved over, removed or restored, its text from before goes into
+ * `.versies/<file name without .cho>/<date and time>.cho` in the chords folder. The folder starts with a dot, so readers of
+ * the chords folder pass it by, and Syncthing takes it along. At most [LIMIT] per song. The same rules as the Mac.
+ */
+object ChordVersions {
+    const val FOLDER = ".versies"
+    const val LIMIT = 100
+    private fun format() = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US)
+
+    /** "2026-11-30 14.05.12.cho": local time, sortable, without signs file systems refuse. */
+    fun name(ms: Long): String = format().format(java.util.Date(ms)) + ".cho"
+
+    fun date(name: String): Long? = runCatching { format().parse(name.removeSuffix(".cho").take(19))?.time }.getOrNull()
+
+    /** The second version within one second is "... 2.cho": its number, 1 without. */
+    fun number(name: String): Int = name.removeSuffix(".cho").drop(19).trim().toIntOrNull() ?: 1
+
+    /** Version file names, newest first; anything else left out. */
+    fun newestFirst(names: List<String>): List<String> =
+        names.filter { it.endsWith(".cho") && !it.startsWith(".") && date(it) != null }
+            .sortedWith(compareByDescending<String> { date(it) }.thenByDescending { number(it) })
+
+    /** A free name for a new version made at [ms]. */
+    fun newName(ms: Long, taken: Set<String>): String {
+        val base = name(ms)
+        if (base !in taken) return base
+        var n = 2
+        while ("${base.removeSuffix(".cho")} $n.cho" in taken) n++
+        return "${base.removeSuffix(".cho")} $n.cho"
+    }
+
+    /** The versions folder of a chord file: its name without the extension. */
+    fun stem(fileName: String) = fileName.substringBeforeLast('.')
+}

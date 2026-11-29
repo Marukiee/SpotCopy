@@ -106,4 +106,18 @@ class ChordLibraryTest {
             }
         }
     }
+
+    @Test fun versionNames() {
+        val ms = 1_764_500_000_000L
+        val name = ChordVersions.name(ms)
+        assertTrue(name.endsWith(".cho"))
+        assertEquals(ms, ChordVersions.date(name))
+        val second = ChordVersions.newName(ms, setOf(name))
+        assertEquals(name.removeSuffix(".cho") + " 2.cho", second)
+        val later = ChordVersions.name(ms + 60_000)
+        assertEquals(listOf(later, second, name), ChordVersions.newestFirst(listOf(name, "notes.txt", ".hidden.cho", later, second)))
+        assertEquals("Odile Brandt Trio, Blue Hour", ChordVersions.stem("Odile Brandt Trio, Blue Hour.cho"))
+        assertEquals(".versies", ChordVersions.FOLDER)
+        assertEquals(100, ChordVersions.LIMIT)
+    }
 }

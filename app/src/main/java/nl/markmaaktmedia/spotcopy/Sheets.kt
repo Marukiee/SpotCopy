@@ -576,7 +576,12 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             // Chords from Ultimate Guitar or ChordPro, kept in the chords folder and shown over the lyrics.
             val hasChords = Chords.entry(item) != null
             MenuRow(if (hasChords) G.Pencil else G.Plus, if (hasChords) "Edit chords" else "Add chords") { done(); Chords.edit(item) }
-            if (hasChords) MenuRow(G.Trash, "Remove chords") { done(); Chords.remove(item); Toast.show("Chords removed") }
+            if (hasChords) MenuRow(G.Trash, "Remove chords") { done(); Chords.remove(item); Toast.show("Chords removed. They're in Chord history") }
+            // Older versions of the chords, also of removed ones (read from the folder off the main thread).
+            val history by androidx.compose.runtime.produceState(false, item.key) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Chords.versions(item).isNotEmpty() }
+            }
+            if (history) MenuRow(G.Clock, "Chord history") { done(); Chords.history = item }
             // As in Spotify's player menu: the line of lyrics under the cover, on or off.
             if (menu.player && (Lyrics.of(item) as? Lyrics.State.Found)?.words?.synced == true) {
                 val on = LyricLine.on

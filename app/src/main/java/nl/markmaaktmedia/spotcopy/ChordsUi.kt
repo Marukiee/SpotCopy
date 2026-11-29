@@ -146,15 +146,65 @@ object Chords {
         return entry(item)?.sheet
     }
 
-    /** Saves pasted or edited chords for a song, over its earlier file if it had one. */
+    /** The file's text when Add chords opened, to notice a change from another device before saving over it. */
+    private var openedText: String? = null
+
+    /**
+     * Saves pasted or edited chords for a song, over its earlier file if it had one; what was there is kept as a version.
+     * When the file changed on another device since Add chords opened, that text is kept as a version too (saving keeps
+     * whatever is on disk), and a short message says so.
+     */
     fun save(item: Item, sheet: ChordSheet) {
         val ctx = context ?: return
         val earlier = entry(item)?.ref
+        val opened = openedText
+        openedText = null
+        scope.launch {
+            val changed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val onDisk = earlier?.let { ChordFolder.read(ctx, it) }
+                ChordFolder.write(ctx, earlier, ChordMatch.fileName(item.track.title, item.track.artist), ChordPro.format(ChordMatch.forSong(sheet, key(item))))
+                onDisk != null && opened != null && onDisk != opened
+            }
+            if (changed) Toast.show("Changed on another device: both kept")
+            reload()
+        }
+    }
+
+    /** The song whose old versions show, while Chord history is open. */
+    var history by mutableStateOf<Item?>(null)
+
+    /**
+     * The name of a song's versions folder: its own file's name; for a song whose file is gone, the name it gets when saved,
+     * or else the versions folder whose newest version is this song's (a removed file that had another name).
+     */
+    private fun stem(item: Item): String? {
+        entry(item)?.let { return ChordVersions.stem(it.name) }
+        val ctx = context ?: return null
+        val usual = ChordVersions.stem(ChordMatch.fileName(item.track.title, item.track.artist))
+        if (ChordFolder.versions(ctx, usual).isNotEmpty()) return usual
+        return ChordFolder.versionStems(ctx).firstOrNull { stem ->
+            val newest = ChordFolder.versions(ctx, stem).firstOrNull()?.let { ChordFolder.read(ctx, it.ref) }?.let(ChordPro::parse)
+            newest != null && ChordMatch.rank(newest.title.orEmpty(), newest.artist.orEmpty(), key(item)) != null
+        }
+    }
+
+    /** The song's old versions, newest first (read from the folder, so call it off the main thread). */
+    fun versions(item: Item): List<ChordFolder.Item> = context?.let { ctx -> stem(item)?.let { ChordFolder.versions(ctx, it) } }.orEmpty()
+
+    fun read(ref: String): String? = context?.let { ChordFolder.read(it, ref) }
+
+    /** Puts an old version back; what is there now becomes a version first. */
+    fun restore(item: Item, version: ChordFolder.Item) {
+        val ctx = context ?: return
+        val ref = entry(item)?.ref
         scope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                ChordFolder.write(ctx, earlier, ChordMatch.fileName(item.track.title, item.track.artist), ChordPro.format(ChordMatch.forSong(sheet, key(item))))
+                // A removed file comes back under the name it had (its versions folder's name).
+                val name = entry(item)?.name ?: (stem(item) ?: ChordVersions.stem(ChordMatch.fileName(item.track.title, item.track.artist))) + ".cho"
+                ChordFolder.read(ctx, version.ref)?.let { ChordFolder.write(ctx, ref, name, it) }
             }
             reload()
+            Toast.show("Chords restored")
         }
     }
 
@@ -167,6 +217,8 @@ object Chords {
     /** Opens Add chords: empty for a song without chords, with its chords for one that has them. */
     fun edit(item: Item) {
         pasteText = sheet(item)?.let(ChordPro::format) ?: ""
+        openedText = null
+        entry(item)?.ref?.let { ref -> context?.let { ctx -> scope.launch { openedText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.read(ctx, ref) } } } }
         adding = item
     }
 
@@ -635,3 +687,74 @@ fun ChordImportPage(rows: List<Chords.ImportRow>, onClose: () -> Unit) {
         }
     }
 }
+
+/**
+ * The song's chords as they were: every saved, imported, removed or restored version, newest first. A tap shows that
+ * version's chords with Restore (what is there now becomes a version first, so nothing is lost).
+ */
+@Composable
+fun ChordHistoryPage(item: Item, onClose: () -> Unit) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val versions by androidx.compose.runtime.produceState<List<ChordFolder.Item>?>(null, item.key) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Chords.versions(item) }
+    }
+    var picked by remember { mutableStateOf<ChordFolder.Item?>(null) }
+    val text by androidx.compose.runtime.produceState<String?>(null, picked) {
+        value = picked?.let { p -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Chords.read(p.ref) } }
+    }
+    androidx.activity.compose.BackHandler { if (picked != null) picked = null else onClose() }
+    Column(Modifier.fillMaxSize().background(C.bg).tap().padding(top = top, bottom = nav)) {
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            Box(Modifier.padding(start = 4.dp).size(48.dp).align(Alignment.CenterStart).label("Close").press(0.9f) { if (picked != null) picked = null else onClose() }, contentAlignment = Alignment.Center) {
+                Icon(if (picked != null) G.Back else G.Close, 16.dp)
+            }
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Txt("Chord history", 16f, weight = Bold)
+                Txt(picked?.let { versionDay(it.name) + ", " + versionTime(it.name) } ?: item.track.title, 12f, color = C.sub)
+            }
+            val p = picked
+            if (p != null) Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).height(32.dp).clip(CircleShape).background(Color.White)
+                    .press(0.96f) { Chords.restore(item, p); onClose() }.padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) { Txt("Restore", 13f, color = Color.Black, weight = Bold) }
+        }
+        val p = picked
+        if (p == null) {
+            val list = versions
+            Txt(
+                when { list == null -> ""; list.size == 1 -> "1 older version"; else -> "${list.size} older versions" },
+                13f, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp), color = C.sub, weight = Bold,
+            )
+            LazyColumn {
+                itemsIndexed(list.orEmpty()) { _, v ->
+                    Column(Modifier.fillMaxWidth().height(64.dp).press(0.98f) { picked = v }.padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
+                        Txt(versionDay(v.name), 16f)
+                        Txt(versionTime(v.name), 13f, color = C.sub)
+                    }
+                }
+            }
+            Txt("Every save keeps the version before it, also on your other devices.", 12f, Modifier.padding(16.dp), color = C.dim, lines = 2)
+        } else {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().weight(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                    text?.let { t -> ChordTimeline.untimed(ChordPro.parse(t)).rows.forEach { row -> ChordRowView(row.line, true, false, C.sub, Modifier.padding(horizontal = 12.dp), tappable = false) } }
+                }
+            }
+        }
+    }
+}
+
+/** "Today", "Yesterday" or "30 Nov 2026" for a version's name. */
+private fun versionDay(name: String): String {
+    val ms = ChordVersions.date(name) ?: return name
+    val day = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+    val now = java.util.Calendar.getInstance()
+    fun same(a: java.util.Calendar, b: java.util.Calendar) = a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+    if (same(day, now)) return "Today"
+    if (same(day, (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) })) return "Yesterday"
+    return java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.ENGLISH).format(java.util.Date(ms))
+}
+
+private fun versionTime(name: String): String = ChordVersions.date(name)?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ENGLISH).format(java.util.Date(it)) }.orEmpty()

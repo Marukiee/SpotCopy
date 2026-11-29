@@ -130,6 +130,8 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("chordimportdir")?.let { dir ->
                 Chords.import(java.io.File(dir).listFiles().orEmpty().sortedBy { it.name }.map { f -> f.name to { runCatching { f.readText() }.getOrNull() } })
             }
+            // "chordhistory": opens Chord history for the song that plays.
+            if (intent.getStringExtra("chordhistory") != null) Now.item?.let { Chords.history = it }
             // "chordcard": opens that chord's card, as a tap on it does.
             intent.getStringExtra("chordcard")?.let { Chords.card = it }
             intent.getStringExtra("chordsat")?.toLongOrNull()?.let { Chords.at = it }
@@ -443,6 +445,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         if (lyricsShown && Now.item != null) Grow({ grow.value }, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = { grow.value }) }
         Chords.adding?.let { AddChordsPage(it) { Chords.adding = null } }
         Chords.imported?.let { ChordImportPage(it) { Chords.imported = null } }
+        Chords.history?.let { ChordHistoryPage(it) { Chords.history = null } }
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             // Lighter as a sheet is dragged down, as Spotify's.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
