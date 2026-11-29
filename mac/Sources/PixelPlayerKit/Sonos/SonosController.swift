@@ -544,8 +544,7 @@ public actor SonosController {
 
     // MARK: Volume (spec 5.13), outside the command lock
 
-    /// Sets the group volume as on the phone (see `groupVolumeTargets`): a louder room still moves a bit faster, but not
-    /// twice as fast. The rooms' volumes are taken at the start of a drag or run of key presses (held 1.5 s), so down and
+    /// Sets the group volume as on the phone (see `groupVolumeTargets`): every room reaches 0 and 100 at the same time. The rooms' volumes are taken at the start of a drag or run of key presses (held 1.5 s), so down and
     /// back up ends where it started; a room set by hand starts the next one afresh.
     public func setGroupVolume(_ volume: Int) {
         guard let s = active, let state = session else { return }
@@ -1111,28 +1110,27 @@ public actor SonosController {
         return nil
     }
 
-    /// Spreads a group volume over the rooms, the same as SpotCopy on the phone (Mark, 2026-11-29: "niet perse even snel,
-    /// maar nu werd de snelheid van de 50 procent teveel uitvergroot"). A middle way between keeping every room's share and
-    /// moving them all as fast: each room keeps its distance from the mean of `base`, scaled by (group / mean)^0.6, plus
-    /// one shift for all, found so the mean lands on `groupVolume`. A room stops at 0 or 100 and the others go on. At 0
-    /// every room is 0; rooms that were all silent move together. With 50 and 25 they start about 1.5 to 1 instead of 2 to 1.
+    /// Spreads a group volume over the rooms, the same as SpotCopy on the phone. Mark (2026-11-29): "als de een op 50 staat
+    /// en de ander op 25 dat ze dan tegelijk bij de 0 en de 100 komen". Below the mean of `base` every room goes to 0 in
+    /// proportion (room = start * group / mean), above it to 100 in proportion (room = start + (100 - start) * (group -
+    /// mean) / (100 - mean)): all rooms reach 0 and 100 together, and the slider stays the mean. Rooms that were all
+    /// silent move together.
     public static func groupVolumeTargets(_ base: [String: Int], groupVolume: Int) -> [String: Int] {
         let target = Double(min(max(groupVolume, 0), 100))
-        guard target > 0 else { return base.mapValues { _ in 0 } }
         let start = Double(base.values.reduce(0, +)) / Double(max(base.count, 1))
         guard start > 0 else { return base.mapValues { _ in Int(target.rounded()) } }
-        let scale = pow(target / start, 0.6)
-        func spread(_ shift: Double) -> [String: Double] {
-            base.mapValues { min(max(target + shift + (Double($0) - start) * scale, 0), 100) }
+        return base.mapValues { room in
+            let begin = Double(room)
+            let value: Double
+            if target <= start {
+                value = begin * target / start
+            } else if start >= 100 {
+                value = 100
+            } else {
+                value = begin + (100 - begin) * (target - start) / (100 - start)
+            }
+            return Int(min(max(value, 0), 100).rounded())
         }
-        func mean(_ values: [String: Double]) -> Double { values.values.reduce(0, +) / Double(values.count) }
-        var low = -100.0
-        var high = 100.0
-        for _ in 0..<40 {
-            let mid = (low + high) / 2
-            if mean(spread(mid)) < target { low = mid } else { high = mid }
-        }
-        return spread(high).mapValues { Int($0.rounded()) }
     }
 
     /// Index of `id` in `ids` closest to `around`, or -1.

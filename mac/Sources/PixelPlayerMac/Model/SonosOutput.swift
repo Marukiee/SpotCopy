@@ -175,8 +175,11 @@ final class SonosOutput {
 
     private var playingSomewhere: Bool { sample ? !model.group.isEmpty : session != nil }
 
-    /// A room: with nothing on the speakers it plays there alone; otherwise it joins the group that plays, or leaves it.
+    /// A room: a room under a group always plays there alone, out of the group first, also when that group plays (the rest
+    /// stops, the music goes on from the same moment); the group's row is for the whole group (Mark, 2026-11-29). A room on
+    /// its own joins the group that plays, or leaves it, and with nothing on the speakers plays there.
     func tap(_ room: Room) {
+        if isGrouped(room) { playHere(room); return }
         if playingSomewhere { setRoom(room, on: !isOn(room)); return }
         if sample {
             markPending(room.id, on: true)
