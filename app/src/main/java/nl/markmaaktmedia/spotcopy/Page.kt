@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -159,6 +160,9 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
     fun barShown(): Float { val t = y(title); return if (t.isNaN()) 0f else ((barPx + fadePx - t) / fadePx).coerceIn(0f, 1f) }
     val titleUnder by remember(c.ref, barPx) { derivedStateOf { val t = y(title); !t.isNaN() && t < barPx } }
     val solid by remember(c.ref, barPx) { derivedStateOf { barShown() > 0.5f } }
+    // Once the play button reaches the bar it takes the top right corner; the dots give way (Spotify's bar has none there).
+    val playOnBar by remember(c.ref, barPx) { derivedStateOf { val p = y(playAt); !p.isNaN() && p < barPx + with(density) { 48.dp.toPx() } } }
+    val dotsIn by animateFloatAsState(if (playOnBar && c.items.isNotEmpty()) 0f else 1f, tween(160), label = "dots")
     // The bar's title: fades in and rises 6 dp in 220 ms when the big title has gone under the bar, and back out.
     val titleIn = remember(c.ref) { Animatable(0f) }
     LaunchedEffect(titleUnder, titleIn) { titleIn.animateTo(if (titleUnder) 1f else 0f, tween(if (titleUnder) 220 else 160, easing = FastOutSlowInEasing)) }
@@ -226,7 +230,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
         }
         // Back and more on dark rounds, 40 dp, centred 25.9 dp under the status bar, as on Spotify. Liked Songs has no dots.
         RoundButton(G.Back, 19.4.dp, "Back", Modifier.padding(top = top + 5.9.dp, start = 15.8.dp)) { back() }
-        if (!plain) RoundButton(G.MoreVert, 17.5.dp, "More", Modifier.align(Alignment.TopEnd).padding(top = top + 5.9.dp, end = 16.2.dp)) { Menus.open = Menu(list = c) }
+        if (!plain && dotsIn > 0f) RoundButton(G.MoreVert, 17.5.dp, "More", Modifier.align(Alignment.TopEnd).padding(top = top + 5.9.dp, end = 16.2.dp).graphicsLayer { alpha = dotsIn }) { Menus.open = Menu(list = c) }
     }
 }
 
