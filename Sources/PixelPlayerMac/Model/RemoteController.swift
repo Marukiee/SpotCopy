@@ -302,7 +302,7 @@ final class RemoteController {
         let fits = Playback.shared.history.count <= RemoteProtocol.windowBefore && model.userQueue.count + model.upNext.count <= RemoteProtocol.windowAhead
         anchor = (Int(model.position * 1000), .now)
         link.send(RemoteMessage.queue(qid: qid, items: songs.map(Self.track), index: index, positionMs: Int(model.position * 1000),
-                                      play: model.isPlaying, repeatMode: model.repeatAll && fits ? 2 : 0))
+                                      play: model.isPlaying, repeatMode: model.repeatMode == .one ? 1 : model.repeatMode == .all && fits ? 2 : 0))
     }
 
     /// Sends a new queue a moment later, so a burst of changes becomes one message.

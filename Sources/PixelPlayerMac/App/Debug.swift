@@ -150,7 +150,7 @@ enum Debug {
         case "volume":
             model.volume = Double(value) ?? 50
         case "repeat":
-            model.repeatAll = value == "1"
+            model.repeatMode = value == "1" ? .all : value == "one" ? .one : .off
         case "addqueue", "playnext":
             if let song = Library.shared.songs.first(where: { $0.title == value }) {
                 if parts[0] == "playnext" { model.userQueue.insert(song, at: 0) } else { model.userQueue.append(song) }
@@ -240,6 +240,10 @@ enum Debug {
             let responder = window?.firstResponder
             let line = "key=\(window?.isKeyWindow ?? false) responder=\(responder.map { String(describing: type(of: $0)) } ?? "nil") fieldEditor=\((responder as? NSTextView)?.isFieldEditor ?? false) caret=\((responder as? NSTextView)?.insertionPointColor.usingColorSpace(.sRGB).map { String(format: "%.2f %.2f %.2f", $0.redComponent, $0.greenComponent, $0.blueComponent) } ?? "-")"
             try? line.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "scroll":
+            // `scroll:<y>` scrolls the list page to that height (for the bar that comes in at the top).
+            model.debugScroll = CGFloat(Double(value) ?? 0)
+            try? await Task.sleep(for: .seconds(0.5))
         case "searchpanel":
             // `searchpanel:1` opens the panel under the search field as a click in it does (a scripted run's window is
             // not the active one, so the field never gets the typing cursor itself), `searchpanel:0` closes it.

@@ -79,10 +79,12 @@ struct PlayerSideButtons: View {
         HStack(spacing: 4) {
             if SleepTimer.shared.isOn { SleepTimerBadge() }
             BarIcon(symbol: lyricsSymbol, label: "Lyrics", active: model.fullPlayer) { model.setFullPlayer(!model.fullPlayer) }
-            BarIcon(symbol: RemoteController.shared.isActive ? "iphone" : "hifispeaker", label: "Connect · \(model.groupName)", active: model.showDevices || !model.group.isEmpty || RemoteController.shared.isActive || SonosOutput.shared.controlsPlayback) { model.showDevices.toggle() }
-                .popover(isPresented: $model.showDevices, arrowEdge: .top) { DevicesPopover() }
+            // Spotify's order: the queue, then Connect.
             BarIcon(symbol: "list.bullet", label: "Up Next", active: model.showQueue) {
                 withAnimation(Motion.panel) { model.showQueue.toggle() }
+            }
+            BarIcon(symbol: RemoteController.shared.isActive ? "iphone" : "hifispeaker", label: "Connect · \(model.groupName)", active: model.showDevices || !model.group.isEmpty || RemoteController.shared.isActive || SonosOutput.shared.controlsPlayback) {
+                withAnimation(Motion.panel) { model.showDevices.toggle() }
             }
             if volume { BarVolume().padding(.horizontal, 4) }
             BarIcon(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen") { model.setFullScreen(true) }
@@ -123,8 +125,8 @@ struct BarVolume: View {
             Button {
                 if volume > 0 { beforeMute = volume; model.groupVolume = 0 } else { model.groupVolume = max(beforeMute, 10) }
             } label: {
-                Image(systemName: volume == 0 ? "speaker.slash.fill" : volume < 34 ? "speaker.wave.1.fill" : volume < 67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill")
-                    .font(.system(size: 13, weight: .medium))
+                VolumeIcon(volume: volume)
+                    .frame(width: 16, height: 16)
                     .foregroundStyle(PP.icon)
                     .frame(width: 22, height: 28, alignment: .leading)
                     .contentShape(Rectangle())
@@ -514,8 +516,8 @@ struct QueueInspector: View {
                     dropEnd("next:end", list: \.upNext)
                 }
                 if model.userQueue.isEmpty && model.upNext.isEmpty {
-                    QueueEmpty(symbol: "text.line.last.and.arrowtriangle.forward", title: "Nothing up next",
-                               text: "Songs you add with Add to Queue or Play Next show up here.")
+                    QueueEmpty(symbol: "queue", title: "Add to your queue",
+                               text: "Tap \u{2018}Add to queue\u{2019} from a track\u{2019}s menu to see it here", findButton: true)
                 }
             }
             .padding(.horizontal, 12)
@@ -567,7 +569,7 @@ struct QueueInspector: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if played.isEmpty {
-                    QueueEmpty(symbol: "clock.arrow.circlepath", title: "Nothing played yet", text: "Songs you played show up here.")
+                    QueueEmpty(symbol: "queue", title: "Nothing played yet", text: "Songs you played show up here.")
                 } else {
                     QueueHeading(text: "Played before")
                     ForEach(Array(played.enumerated()), id: \.offset) { _, song in
@@ -775,18 +777,41 @@ struct QueueEmpty: View {
     let symbol: String
     let title: String
     let text: String
+    /// Spotify's white button under it: Find something to play goes to Search.
+    var findButton = false
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 26, weight: .medium)).foregroundStyle(.tertiary)
-            Text(title).font(.mix(16, .bold))
-            Text(text).font(.mix(14)).foregroundStyle(PP.subdued).multilineTextAlignment(.center)
+            SpotifyIcon(name: symbol).fill(style: FillStyle(eoFill: true)).frame(width: 32, height: 32).foregroundStyle(PP.subdued)
+                .padding(.bottom, 8)
+            Text(title).font(.mix(24, .bold)).multilineTextAlignment(.center)
+            Text(text).font(.mix(16)).foregroundStyle(PP.subdued).multilineTextAlignment(.center)
+            if findButton {
+                Button("Find something to play") { PlayerModel.shared.go(.search) }
+                    .buttonStyle(FindButtonStyle())
+                    .padding(.top, 16)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40).padding(.horizontal, 16)
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         .moveDisabled(true)
+    }
+}
+
+/// Spotify's white pill: 48 high, 16 bold black, a little larger under the pointer.
+struct FindButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.mix(16, .bold))
+            .foregroundStyle(Color.black)
+            .padding(.horizontal, 32)
+            .frame(height: 48)
+            .background(Capsule().fill(Color.white))
+            .contentShape(Capsule())
+            .hoverLift()
+            .scaleEffect(configuration.isPressed ? pressedScale : 1)
     }
 }
 
@@ -818,7 +843,7 @@ enum SongMenu {
             .item("Song Info", icon: .svg("info")) { model.infoSong = song },
         ]
         if let remove {
-            entries += [.divider, .item("Remove from queue", icon: .svg("trash"), action: remove)]
+            entries += [.divider, .item("Remove from queue", icon: .svg("trash"), shortcut: "⌥Q", action: remove)]
         }
         return entries
     }
@@ -951,124 +976,6 @@ struct SongInfoSheet: View {
 }
 
 // MARK: Devices
-
-/// Where the music plays, as a popover from the player: the Android design (one card with the group
-/// volume, Individueel volume that opens) told with the Mac's own form rows.
-struct DevicesPopover: View {
-    @Environment(PlayerModel.self) private var model
-    private var remote: RemoteController { .shared }
-    private var sonos: SonosOutput { .shared }
-
-    private var onSonos: Bool { sonos.controlsPlayback || !model.group.isEmpty }
-    private var groupedRooms: [SonosOutput.Room] { sonos.rooms.filter { sonos.isOn($0) } }
-
-    var body: some View {
-        @Bindable var model = model
-        Form {
-            Section("Playing on") {
-                LabeledContent {
-                    Button("Disconnect") { remote.disconnect(); sonos.backToMac(); model.group = [] }.controlSize(.small)
-                        .disabled(!onSonos && !remote.isActive)
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(model.groupName)
-                            Text(remote.isActive ? "Phone" : onSonos ? "Sonos" : "Mac speakers")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: remote.isActive ? "iphone" : groupedRooms.count > 1 ? "hifispeaker.2.fill" : "hifispeaker.fill")
-                            .foregroundStyle(.tint)
-                    }
-                }
-                Slider(value: Binding(get: { model.groupVolume }, set: { model.groupVolume = $0 }), in: 0...100) {
-                    Text("Volume")
-                } minimumValueLabel: {
-                    Image(systemName: "speaker.fill")
-                } maximumValueLabel: {
-                    Image(systemName: "speaker.wave.3.fill")
-                }
-                if groupedRooms.count > 1 {
-                    // A row of its own instead of a disclosure group, which did not open on a click in this popover.
-                    Button { withAnimation(Motion.panel) { model.individualVolume.toggle() } } label: {
-                        HStack {
-                            Text("Individual volume")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .rotationEffect(.degrees(model.individualVolume ? 90 : 0))
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    if model.individualVolume {
-                        ForEach(groupedRooms) { room in
-                            Slider(value: Binding(get: { Library.shared.isSample ? model.volumes[room.id] ?? 0 : sonos.volume(of: room) },
-                                                  set: { Library.shared.isSample ? (model.volumes[room.id] = $0) : sonos.setVolume(of: room, $0) }),
-                                   in: 0...100) {
-                                Text(room.name)
-                            }
-                            .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                    }
-                }
-            }
-            Section("This Mac") {
-                Toggle(isOn: Binding(get: { !onSonos && !remote.isActive },
-                                     set: { if $0 { remote.disconnect(); sonos.backToMac(); model.group = [] } })) {
-                    Label("Mac speakers", systemImage: "laptopcomputer")
-                }
-            }
-            Section {
-                ForEach(sonos.rooms) { room in
-                    Toggle(isOn: Binding(get: { sonos.isOn(room) }, set: { sonos.setRoom(room, on: $0) })) {
-                        Label(room.name, systemImage: "hifispeaker")
-                    }
-                    .disabled(sonos.isLocked(room))
-                    .help(sonos.isLocked(room) ? "This room leads the group. Remove the other rooms first." : "")
-                }
-            } header: {
-                Text("Sonos")
-            } footer: {
-                if let note = sonos.note {
-                    Text(note).foregroundStyle(.secondary)
-                } else if sonos.rooms.isEmpty {
-                    Text("Looking for speakers…").foregroundStyle(.secondary)
-                }
-            }
-            Section {
-                ForEach(remote.phones) { phone in
-                    Toggle(isOn: Binding(get: { remote.active == phone },
-                                         set: { on in on ? remote.connect(phone) : remote.disconnect() })) {
-                        Label {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(phone.name)
-                                if let note = remote.note(for: phone) {
-                                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: "iphone")
-                        }
-                    }
-                }
-            } header: {
-                Text("Phones")
-            } footer: {
-                if remote.phones.isEmpty {
-                    Text("Pair a phone with this Mac and turn on \(Text.path("PixelPlayer", "Settings", "Remote player", "Use this phone as remote player")) on it.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .toggleStyle(.checkbox)
-        .frame(width: 280, height: 600)
-        .onAppear { remote.refreshPhones(); sonos.connectShown(true) }
-        .onDisappear { sonos.connectShown(false) }
-    }
-}
 
 /// Up Next and History: two tabs with a soft round under the pointer and a blue pill that slides to the chosen one,
 /// instead of the system's segmented control, which only lit up on a click and flashed grey before it turned blue.

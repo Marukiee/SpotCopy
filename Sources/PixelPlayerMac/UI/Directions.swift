@@ -27,13 +27,16 @@ struct RootView: View {
                     detail
                         .background(PP.page)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    // The queue slides in from the right. Spotify opens it in one frame, but Mark likes the slide (2026-11-26).
-                    if model.showQueue {
-                        QueueInspector()
-                            .frame(width: 320)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .padding(.leading, 8)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    // The queue or Connect slides in from the right, in the same place, as in Spotify. Spotify opens it in
+                    // one frame, but Mark likes the slide (2026-11-26).
+                    if model.showDevices || model.showQueue {
+                        Group {
+                            if model.showDevices { ConnectPanel() } else { QueueInspector() }
+                        }
+                        .frame(width: 320)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.leading, 8)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
                 .padding(.horizontal, 8)
@@ -67,6 +70,7 @@ struct RootView: View {
             model.startClock()
             Debug.windowAppeared()
             ClickAwayFocus.install()
+            NavigationKeys.install()
         }
         .onChange(of: model.settingsRequest) { openSettings() }
         .onChange(of: model.fullScreen) { if model.fullScreen { searchFocused = false } }
@@ -616,10 +620,10 @@ enum LibraryView: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .compact: "line.3.horizontal"
-        case .list: "list.bullet"
-        case .grid: "square.grid.3x3"
-        case .largeGrid: "square.grid.2x2"
+        case .compact: "view.compact"
+        case .list: "view.list"
+        case .grid: "view.grid"
+        case .largeGrid: "view.largegrid"
         }
     }
 }
@@ -692,7 +696,8 @@ struct LibraryPanel: View {
                     FilterChip(title: nil, chosen: false) { withAnimation(Motion.panel) { model.filter = .all } }
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 }
-                ForEach([LibraryFilter.playlists, .albums, .artists]) { kind in
+                // Spotify's order: Playlists, Artists, Albums.
+                ForEach([LibraryFilter.playlists, .artists, .albums]) { kind in
                     if model.filter == .all || model.filter == kind {
                         FilterChip(title: kind.title, chosen: model.filter == kind) {
                             withAnimation(Motion.panel) { model.filter = model.filter == kind ? .all : kind }
@@ -753,7 +758,16 @@ struct LibraryList: View {
 extension LibraryItem {
     /// Your Library in an order from Spotify's menu, pinned items first.
     @MainActor static func sorted(_ items: [LibraryItem], by sort: LibrarySort) -> [LibraryItem] {
-        guard sort != .recents else { return items }
+        if sort == .recents {
+            // What played last first (pinned on top), as Spotify's Recents; the rest as the library had it.
+            let played = PlayerModel.shared.recentLists
+            let rank = Dictionary(played.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+            let library = Library.shared
+            let pinned = items.filter { library.isPinned($0.route) }
+            let rest = items.filter { !library.isPinned($0.route) }
+            let recent = rest.filter { rank[$0.route.key] != nil }.sorted { rank[$0.route.key]! < rank[$1.route.key]! }
+            return pinned + recent + rest.filter { rank[$0.route.key] == nil }
+        }
         let library = Library.shared
         let pinned = items.filter { library.isPinned($0.route) }
         let rest = items.filter { !library.isPinned($0.route) }
@@ -806,7 +820,7 @@ struct LibraryOptionsMenu: View {
         MenuButton(entries: { entries }) {
             HStack(spacing: 6) {
                 Text(order.title).font(.mix(14))
-                Image(systemName: (LibraryView(rawValue: view) ?? .list).symbol).font(.system(size: 15, weight: .medium))
+                PlayerIconImage(symbol: (LibraryView(rawValue: view) ?? .list).symbol, size: 15)
             }
             .foregroundStyle(hovering ? PP.iconHover : PP.icon)
             .contentShape(Rectangle())
@@ -824,7 +838,7 @@ struct LibraryOptionsMenu: View {
         }
         entries += [.divider, .header("View as")]
         for option in LibraryView.allCases {
-            entries.append(.item(option.title, icon: .custom(AnyView(Image(systemName: option.symbol).font(.system(size: 12, weight: .medium)))),
+            entries.append(.item(option.title, icon: .custom(AnyView(PlayerIconImage(symbol: option.symbol, size: 13))),
                                  checked: option.rawValue == view) { view = option.rawValue })
         }
         return entries
@@ -977,7 +991,8 @@ struct CreateButton: View {
             PlayerIconImage(symbol: "plus", size: 16)
                 .foregroundStyle(hovering ? PP.iconHover : PP.icon)
                 .frame(width: 35, height: 35)
-                .background(Circle().fill(Color.primary.opacity(hovering ? 0.16 : 0.1)))
+                // Spotify's Create button: a plain #1F1F1F round, #2A2A2A under the pointer.
+                .background(Circle().fill(hovering ? PP.fieldHover : PP.field))
                 .contentShape(Circle())
         }
         .fixedSize()
@@ -1013,8 +1028,7 @@ struct WidenButton: View {
         Button {
             withAnimation(Motion.panel) { wide.toggle() }
         } label: {
-            Image(systemName: wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 15, weight: .semibold))
+            PlayerIconImage(symbol: wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", size: 16)
                 .foregroundStyle(hovering ? PP.iconHover : PP.icon)
                 .frame(width: 35, height: 35)
                 .background(Circle().fill(Color.primary.opacity(hovering ? 0.08 : 0)))
@@ -1049,7 +1063,7 @@ private struct HistoryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            PlayerIconImage(symbol: symbol, size: 16)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
                 .frame(width: 32, height: 32)
@@ -1073,9 +1087,10 @@ struct LibraryRow: View {
     @Environment(PlayerModel.self) private var model
     private var hovering: Bool { SidebarHoverState.shared.route == item.route }
 
+    /// The list the music comes from, as Spotify marks it (Liked Songs, a playlist, an album or an artist), not the album
+    /// of the song that plays.
     private var playing: Bool {
-        if case .album(let id) = item.route { return id == model.current.album.id }
-        return false
+        model.isPlaying(from: item.title) { Library.shared.songs(for: item.route) }
     }
 
     private var selected: Bool { model.searchText.isEmpty && model.route == item.route }
@@ -1190,13 +1205,30 @@ enum LibraryItemMenu {
         let model = PlayerModel.shared
         let songs = { Library.shared.songs(for: item.route) }
         let pinned = Library.shared.isPinned(item.route)
+        let kind: String = switch item.route {
+        case .album: "album"
+        case .artist: "artist"
+        default: "playlist"
+        }
+        let onServer = Library.shared.client != nil
         var entries: [MenuEntry] = [
-            .item("Play", icon: .svg("play")) { model.play(songs()) },
-            .item("Shuffle", icon: .svg("shuffle")) { model.play(songs(), shuffled: true) },
+            .item("Play", icon: .svg("play")) { model.play(songs(), from: item.title) },
+            .item("Shuffle", icon: .svg("shuffle")) { model.play(songs(), shuffled: true, from: item.title) },
             .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.userQueue.append(contentsOf: songs()) },
+            // As Spotify's: all of it into a playlist, and Share.
+            .submenu("Add to playlist", icon: .svg("add"), shortcut: "P", disabled: !onServer,
+                     help: onServer ? nil : "Playlists are made on your Navidrome server.") {
+                Library.shared.playlists.filter { list in
+                    if case .playlist(let id) = item.route { return id != list.id }
+                    return true
+                }.map { list in
+                    MenuEntry.item(list.title) { Task { await Library.shared.add(songs(), toPlaylist: list.id) } }
+                }
+            },
+            .item("Share", icon: .svg("share"), shortcut: "S") { Share.text(item.title) },
             .divider,
-            // Green while pinned, as Spotify's.
-            .item(pinned ? "Unpin" : "Pin to Your Library", icon: .svg("pin"), green: pinned) {
+            // Green while pinned, as Spotify's, with its words: Pin album, Unpin playlist.
+            .item(pinned ? "Unpin \(kind)" : "Pin \(kind)", icon: .svg("pin"), green: pinned) {
                 withAnimation(Motion.panel) { Library.shared.togglePin(item.route) }
             },
         ]

@@ -137,11 +137,16 @@ final class Playback {
 
     /// The next song: one the listener queued first, then the rest of the list.
     func next(automatic: Bool = false) {
+        // Repeat one: the song that ended starts again; a press on next still goes on.
+        if automatic, model.repeatMode == .one, !model.current.id.isEmpty {
+            start(model.current)
+            return
+        }
         if !model.userQueue.isEmpty {
             start(model.userQueue.removeFirst())
         } else if !model.upNext.isEmpty {
             start(model.upNext.removeFirst())
-        } else if automatic, model.repeatAll, let first = history.first {
+        } else if automatic, model.repeatMode == .all, let first = history.first {
             start(first)
         } else if automatic {
             report("stopped", positionMs: model.current.seconds * 1000)

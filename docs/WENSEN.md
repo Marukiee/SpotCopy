@@ -81,6 +81,17 @@ Alles wat Mark vroeg, met wat klaar is en wat nog moet. Bijgewerkt bij elke rond
 - Zoekpaneel onder het zoekveld zoals Spotify (gemeten): leeg toont het Recent searches, typen geeft vier suggesties (getypte deel vet) en daaronder nummers, artiesten, albums en playlists; pijltjes, Enter en Esc werken. Enter opent de resultatenpagina.
 - Niets gevonden: "No results found for ..." met een tip, in plaats van een lege pagina; alleen nummers gevonden: het beste nummer als Top result.
 - Resultatenpagina zoals Spotify nu (gemeten op open.spotify.com): filterknoppen, beste resultaat als brede kaart, daaronder alles in rijen van 80 met een label Song, Artist of Album; nummers van een artiest komen mee.
+- Na een audit naast open.spotify.com (21 punten): kop van album en playlist op Spotify's maat (de oude 0,75 eruit), titel in stappen 96/72/48/32; kleverige balk met play en titel plus vaste kolomkop bij scrollen, ook op de artiestpagina.
+- Herhalen in drie standen (uit, lijst, nummer met een 1), standaard uit en onthouden.
+- Een klik kiest een nummer (wit 30%), pijltjes verplaatsen, Enter speelt, Esc laat los.
+- Your Library: markeert de lijst waaruit je speelt, Recents volgt wat je speelt, rechtsklik met Add to playlist en Share en "Pin album", chips Playlists, Artists, Albums, plusknop #1F1F1F.
+- Sneltoetsen zoals Spotify: ⌥⇧H Home, ⌥⇧S Liked Songs, ⌥⇧L Your Library in- en uitklappen, ⌥⇧D Connect, ⌥⇧J hoes en songtekst, ⌥← en ⌘⌥← terug, ⌘F zoeken in de lijst, ⌘N nieuwe playlist.
+- Albumpagina: jaar onder de lijst en "More by artiest" met See discography. Artiestpagina: speelaantallen in Popular, See more, Discography met chips op een rij; geen "Artist" boven de naam.
+- Date added: na vier weken de datum; klik op de datum wisselt tussen datum en hoe lang geleden.
+- Spotify's groene balkjes bij wat speelt, nummerrijen 10% hover met hoek 4, artiest en album wit onder de muis, vinkje op Liked Songs alleen bij hover, kolomkop 36 met dunne lijn.
+- Eigen iconen in plaats van systeemiconen (terug en vooruit, uitklappen, weergave, volume, klok); Home-tegels, kaarten en groene knop op maat; Browse all; lege wachtrij met Find something to play; wachtrij voor Connect in de speler.
+- Connect als paneel rechts zoals Spotify, op de plek van de wachtrij, met groepsvolume, volume per kamer en telefoons.
+- Lokale naam en icoon (SpotCopy met het Android-icoon) uit branding.local, buiten git.
 
 ## In 0.2.7 (uitgebracht)
 

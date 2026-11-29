@@ -66,6 +66,10 @@ enum LibraryFilter: String, CaseIterable, Identifiable {
     }
 }
 
+enum RepeatMode: String {
+    case off, all, one
+}
+
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general, sources, playback, appearance, developer
     var id: String { rawValue }
@@ -173,18 +177,27 @@ final class PlayerModel {
     /// What comes next in the list's own order, kept while shuffle is on to go back to.
     private var unshuffled: [Song]?
     private var applyingShuffle = false
-    var repeatAll = true {
-        didSet { RemoteController.shared.modesChanged() }
+    /// Spotify's three kinds of repeat: off, the list, the song. Off at first, then remembered.
+    var repeatMode: RepeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "player.repeat") ?? "") ?? .off {
+        didSet {
+            UserDefaults.standard.set(repeatMode.rawValue, forKey: "player.repeat")
+            RemoteController.shared.modesChanged()
+        }
+    }
+    /// One click on repeat: off, the list, the song, off.
+    func cycleRepeat() {
+        repeatMode = switch repeatMode { case .off: .all; case .all: .one; case .one: .off }
     }
     var volume: Double = 60 {
         didSet { Playback.shared.setVolume(volume) }
     }
-    var showQueue = false
+    /// The queue or Connect on the right: one at a time, in the same place.
+    var showQueue = false { didSet { if showQueue { showDevices = false } } }
     /// Your Library folded away with the button that slides in at its title, as in Spotify. Remembered.
     var libraryCollapsed = UserDefaults.standard.bool(forKey: "library.collapsed") {
         didSet { UserDefaults.standard.set(libraryCollapsed, forKey: "library.collapsed") }
     }
-    var showDevices = false
+    var showDevices = false { didSet { if showDevices { showQueue = false } } }
     var fullPlayer = false
     /// The search the results page shows: set by Enter or a suggestion, as in Spotify, not by every key.
     var searchText = "" { didSet { searchDraft = searchText } }
@@ -196,6 +209,10 @@ final class PlayerModel {
     var settingsRequest = 0
     /// Bumped by ⌘L: the search field takes focus.
     var searchRequest = 0
+    /// Bumped by ⌘F: the search in the list on the page opens.
+    var findRequest = 0
+    /// A script's `scroll:<y>`: the list page scrolls to that height.
+    var debugScroll: CGFloat = -1
 
     /// Devices: where the music plays, and the group around it. Only the sample music has made-up rooms in it.
     var group: Set<String> = Library.shared.isSample ? ["living", "kitchen"] : []
@@ -262,7 +279,10 @@ final class PlayerModel {
     var playingFrom = ""
 
     func play(_ song: Song, in context: [Song] = []) {
-        if !context.isEmpty { playingFrom = Self.source(of: context) }
+        if !context.isEmpty {
+            playingFrom = Self.source(of: context)
+            if let route = Self.sourceRoute(of: context) { notePlayed(route) }
+        }
         if Library.shared.isSample {
             current = song
             position = 0
@@ -361,6 +381,31 @@ final class PlayerModel {
         if freshNext.map(\.source.serverID) != upNext.map(\.source.serverID) { upNext = freshNext }
     }
 
+    /// The lists played last, newest first (route keys), for Recents in Your Library. Remembered.
+    var recentLists: [String] = UserDefaults.standard.stringArray(forKey: "library.recentLists") ?? [] {
+        didSet { UserDefaults.standard.set(recentLists, forKey: "library.recentLists") }
+    }
+
+    func notePlayed(_ route: Route) {
+        var keys = recentLists.filter { $0 != route.key }
+        keys.insert(route.key, at: 0)
+        recentLists = Array(keys.prefix(60))
+    }
+
+    /// The list of Your Library a set of songs is, as a page: an album, an artist, Liked Songs, a playlist.
+    static func sourceRoute(of context: [Song]) -> Route? {
+        let ids = Set(context.map(\.id))
+        let library = Library.shared
+        if let album = context.first?.album, context.allSatisfy({ $0.album.id == album.id }),
+           Set(library.songs(for: .album(album.id)).map(\.id)) == ids { return .album(album.id) }
+        if let artist = context.first?.artist, context.allSatisfy({ $0.artist == artist }),
+           Set(library.songs(for: .artist(artist)).map(\.id)) == ids { return .artist(artist) }
+        if Set(library.liked.map(\.id)) == ids { return .liked }
+        if ids.count == library.songs.count { return .songs }
+        for list in library.playlists where Set(list.songs.map(\.id)) == ids { return .playlist(list.id) }
+        return nil
+    }
+
     /// Which list of the library a set of songs is, in any order (sorted or shuffled).
     static func source(of context: [Song]) -> String {
         let ids = Set(context.map(\.id))
@@ -442,6 +487,7 @@ final class PlayerModel {
     func go(_ route: Route) {
         searchText = ""
         fullPlayer = false
+        selectedSong = nil
         self.route = route
     }
 

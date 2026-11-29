@@ -109,6 +109,22 @@ final class Library {
         }
     }
 
+    /// Several songs into a playlist at once (an album or a list from the right click in Your Library); songs that are
+    /// only on this Mac or already in it are left out.
+    func add(_ songs: [Song], toPlaylist playlistID: String) async {
+        guard let client, let index = serverPlaylists.firstIndex(where: { $0.id == playlistID }) else { return }
+        let inside = Set((serverPlaylists[index].entry ?? []).map(\.id))
+        let ids = songs.compactMap(\.source.serverID).filter { !inside.contains($0) }
+        guard !ids.isEmpty else { return }
+        do {
+            try await client.updatePlaylist(id: playlistID, adding: ids)
+            if let fresh = try? await client.playlist(id: playlistID) { serverPlaylists[index] = fresh }
+            rebuild()
+        } catch {
+            status = .failed(error.localizedDescription)
+        }
+    }
+
     /// A new, empty playlist on Navidrome, from the plus beside Your Library.
     func createPlaylist(named name: String) async {
         guard let client else { return }

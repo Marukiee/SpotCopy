@@ -17,9 +17,8 @@ struct NowPlayingMark: View {
     @Environment(PlayerModel.self) private var model
 
     var body: some View {
-        Image(systemName: "speaker.wave.2.fill")
-            .foregroundStyle(.tint)
-            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: model.isPlaying)
+        // Spotify's green bars instead of a speaker, still while it pauses.
+        PlayingBars(playing: model.isPlaying).frame(width: 14, height: 14)
     }
 }
 
@@ -210,12 +209,16 @@ struct TransportButtons: View {
             .buttonStyle(PressStyle())
             .help(model.isPlaying ? "Pause" : "Play")
             TransportIcon(glyph: .forward, label: "Next", size: size) { Playback.shared.next() }
-            if modes { TransportIcon(glyph: .loop, label: "Repeat", size: size, on: model.repeatAll) { model.repeatAll.toggle() } }
+            if modes {
+                TransportIcon(glyph: model.repeatMode == .one ? .loopOne : .loop,
+                              label: model.repeatMode == .off ? "Enable repeat" : model.repeatMode == .all ? "Enable repeat one" : "Disable repeat",
+                              size: size, on: model.repeatMode != .off) { model.cycleRepeat() }
+            }
         }
     }
 }
 
-enum TransportGlyph { case back, forward, loop, shuffle }
+enum TransportGlyph { case back, forward, loop, loopOne, shuffle }
 
 /// The drawn icons as template images, for menus, which only take pictures.
 @MainActor
@@ -258,11 +261,105 @@ struct PlayerIconImage: View {
             AddCircle().frame(width: size * 1.05, height: size * 1.05)
         } else if symbol == "pause.fill" {
             PauseGlyph().frame(width: size * 0.62, height: size * 0.8)
+        } else if symbol == "chevron.left" || symbol == "chevron.right" {
+            // Spotify's back arrow (traced), turned round for forward.
+            SpotifyIcon(name: "back").fill(style: FillStyle(eoFill: true))
+                .frame(width: size * 0.9, height: size * 0.9)
+                .scaleEffect(x: symbol == "chevron.right" ? -1 : 1)
+        } else if symbol == "arrow.up.left.and.arrow.down.right" {
+            SpotifyIcon(name: "expand").fill(style: FillStyle(eoFill: true)).frame(width: size * 0.85, height: size * 0.85)
+        } else if symbol == "arrow.down.right.and.arrow.up.left" {
+            InwardArrows().stroke(style: StrokeStyle(lineWidth: size * 0.11, lineCap: .round, lineJoin: .round))
+                .frame(width: size * 0.85, height: size * 0.85)
+        } else if symbol.hasPrefix("view.") {
+            ViewModeIcon(kind: symbol).frame(width: size, height: size)
         } else if let icon = AndroidIcon.byName[symbol] {
             SpotifyIcon(name: icon.file).fill(style: FillStyle(eoFill: true))
                 .frame(width: size * icon.height * icon.aspect, height: size * icon.height)
         } else {
             Image(systemName: symbol).font(.system(size: size, weight: weight))
+        }
+    }
+}
+
+/// Two arrows pointing in, for folding Your Library back (Spotify draws them in thin lines).
+struct InwardArrows: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let w = rect.width, h = rect.height, x = rect.minX, y = rect.minY
+        // Bottom left: from the corner in to the middle, with its head at the inner end.
+        p.move(to: CGPoint(x: x, y: y + h)); p.addLine(to: CGPoint(x: x + w * 0.42, y: y + h * 0.58))
+        p.move(to: CGPoint(x: x + w * 0.12, y: y + h * 0.58)); p.addLine(to: CGPoint(x: x + w * 0.42, y: y + h * 0.58)); p.addLine(to: CGPoint(x: x + w * 0.42, y: y + h * 0.88))
+        // Top right.
+        p.move(to: CGPoint(x: x + w, y: y)); p.addLine(to: CGPoint(x: x + w * 0.58, y: y + h * 0.42))
+        p.move(to: CGPoint(x: x + w * 0.88, y: y + h * 0.42)); p.addLine(to: CGPoint(x: x + w * 0.58, y: y + h * 0.42)); p.addLine(to: CGPoint(x: x + w * 0.58, y: y + h * 0.12))
+        return p
+    }
+}
+
+/// The View as icons of Your Library, drawn in Spotify's thin style: lines for compact, lines with small blocks for the
+/// list, nine small squares for the grid, Spotify's four for the large grid.
+struct ViewModeIcon: View {
+    let kind: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let s = geo.size.width
+            switch kind {
+            case "view.compact":
+                VStack(spacing: s * 0.18) { ForEach(0..<3, id: \.self) { _ in Capsule().frame(height: s * 0.1) } }
+                    .frame(width: s, height: s)
+            case "view.list":
+                VStack(spacing: s * 0.18) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        HStack(spacing: s * 0.12) {
+                            RoundedRectangle(cornerRadius: s * 0.04).frame(width: s * 0.2, height: s * 0.2)
+                            Capsule().frame(height: s * 0.1)
+                        }
+                    }
+                }
+                .frame(width: s, height: s)
+            case "view.grid":
+                VStack(spacing: s * 0.12) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        HStack(spacing: s * 0.12) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: s * 0.05).frame(width: s * 0.25, height: s * 0.25) } }
+                    }
+                }
+                .frame(width: s, height: s)
+            default:
+                SpotifyIcon(name: "grid").fill(style: FillStyle(eoFill: true)).frame(width: s * 0.9, height: s * 0.9).frame(width: s, height: s)
+            }
+        }
+    }
+}
+
+/// The speaker beside the volume, drawn as Spotify's: a small speaker and one to three waves, a cross when muted.
+struct VolumeIcon: View {
+    let volume: Double
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            var body = Path()
+            body.move(to: CGPoint(x: 0, y: h * 0.36)); body.addLine(to: CGPoint(x: w * 0.2, y: h * 0.36))
+            body.addLine(to: CGPoint(x: w * 0.45, y: h * 0.12)); body.addLine(to: CGPoint(x: w * 0.45, y: h * 0.88))
+            body.addLine(to: CGPoint(x: w * 0.2, y: h * 0.64)); body.addLine(to: CGPoint(x: 0, y: h * 0.64)); body.closeSubpath()
+            context.fill(body, with: .foreground)
+            let line = StrokeStyle(lineWidth: max(1.2, w * 0.09), lineCap: .round)
+            if volume <= 0 {
+                var cross = Path()
+                cross.move(to: CGPoint(x: w * 0.62, y: h * 0.34)); cross.addLine(to: CGPoint(x: w * 0.94, y: h * 0.66))
+                cross.move(to: CGPoint(x: w * 0.94, y: h * 0.34)); cross.addLine(to: CGPoint(x: w * 0.62, y: h * 0.66))
+                context.stroke(cross, with: .foreground, style: line)
+            } else {
+                let waves = volume < 34 ? 1 : volume < 67 ? 2 : 3
+                for i in 0..<waves {
+                    var arc = Path()
+                    let r = w * (0.2 + 0.17 * CGFloat(i))
+                    arc.addArc(center: CGPoint(x: w * 0.45, y: h * 0.5), radius: r, startAngle: .degrees(-45), endAngle: .degrees(45), clockwise: false)
+                    context.stroke(arc, with: .foreground, style: line)
+                }
+            }
         }
     }
 }
@@ -376,6 +473,16 @@ struct TransportIcon: View {
                 case .forward?: Glyph(kind: .next).sized(height: size * 0.8)
                 case .shuffle?: Glyph(kind: .shuffle).sized(height: size * 0.95)
                 case .loop?: Glyph(kind: .loop).sized(height: size * 0.95)
+                case .loopOne?:
+                    // Repeat one, as Spotify's: the arrows with a small 1 on them.
+                    Glyph(kind: .loop).sized(height: size * 0.95)
+                        .overlay(alignment: .topTrailing) {
+                            Text("1").font(.system(size: size * 0.42, weight: .heavy))
+                                .foregroundStyle(PP.page)
+                                .frame(width: size * 0.55, height: size * 0.55)
+                                .background(Circle().fill(PP.primary))
+                                .offset(x: size * 0.18, y: -size * 0.18)
+                        }
                 case nil:
                     Image(systemName: symbol)
                         .font(.system(size: size, weight: on == nil ? .regular : .medium))
@@ -528,20 +635,39 @@ struct Marquee<Content: View>: View {
 /// pauses.
 struct PlayingBars: View {
     var playing: Bool
+    @LocalState private var started = Date.now
+
+    /// Measured from Spotify (STIJL.md, 60 frames a second): three bars, each going in straight lines through five set
+    /// heights, one every 0.258 s (a round of 1.29 s); the heights in four levels (a block, 1/3, 2/3, full). Paused: three
+    /// blocks. Every start of playing begins the round again.
+    private static let steps: [[Double]] = [[0, 2, 1, 3, 1.75], [2, 1, 2, 0, 3], [2, 0, 3, 2, 1]]
+    private static let block = 0.18
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !playing)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .bottom, spacing: 1.5) {
-                ForEach(0..<4, id: \.self) { i in
-                    // Each bar its own speed and phase, so they never move together.
-                    let speeds = [5.1, 3.7, 6.3, 4.4], phases = [0.0, 1.3, 2.1, 0.7]
-                    let level = playing ? 0.3 + 0.7 * (0.5 + 0.5 * sin(t * speeds[i] + phases[i])) : [0.35, 0.6, 0.25, 0.8][i]
-                    Capsule(style: .continuous).fill(PP.primary).frame(width: 2.5, height: 3 + 11 * level)
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !playing)) { context in
+            let t = context.date.timeIntervalSince(started)
+            GeometryReader { geo in
+                let barWidth = geo.size.width * 0.22
+                HStack(alignment: .bottom, spacing: (geo.size.width - 3 * barWidth) / 2) {
+                    ForEach(0..<3, id: \.self) { bar in
+                        RoundedRectangle(cornerRadius: barWidth * 0.2, style: .continuous)
+                            .fill(PP.primary)
+                            .frame(width: barWidth, height: geo.size.height * (playing ? Self.level(bar: bar, at: t) : Self.block))
+                    }
                 }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
             }
-            .frame(width: 14.5, height: 14, alignment: .bottom)
         }
+        .onChange(of: playing) { _, now in if now { started = .now } }
         .accessibilityLabel(playing ? "Playing" : "Paused")
+    }
+
+    private static func level(bar: Int, at t: Double) -> Double {
+        let step = 0.258, heights = steps[bar]
+        let place = (max(0, t).truncatingRemainder(dividingBy: step * 5)) / step
+        let i = Int(place) % 5, f = place - Double(Int(place))
+        let a = heights[i], b = heights[(i + 1) % 5]
+        let value = a + (b - a) * f
+        return block + (1 - block) * value / 3
     }
 }

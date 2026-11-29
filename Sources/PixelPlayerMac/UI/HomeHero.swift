@@ -86,7 +86,7 @@ struct MixHeader: View {
                 }
                 .foregroundStyle(.white)
             }
-            HStack(spacing: 18) {
+            HStack(spacing: 24) {
                 PlayCircle(title: "Your Mix", songs: { Library.shared.yourMix })
                 PlainIconButton(symbol: "shuffle", label: "Shuffle", onColour: true) { PlayerModel.shared.play(Library.shared.yourMix, shuffled: true) }
                 RoundMenu(songs: Library.shared.yourMix, share: "Your Mix: \(Library.shared.yourMixSummary)", onColour: true)

@@ -40,7 +40,9 @@ struct RouteContent: View {
                                                   meta: [album.year > 0 ? String(album.year) : "", Library.summary(songs)].filter { !$0.isEmpty }.joined(separator: " • "),
                                                   art: .album(album), tint: Color(hex: album.tint), artist: album.artist),
                               songs: songs, showAlbum: false, showAdded: false, showCover: false, showSort: false, share: "\(album.title) by \(album.artist)",
-                              more: Shelves.items("more-album:\(album.id)"), moreRoute: .shelf("more-album:\(album.id)"))
+                              more: Shelves.items("more-album:\(album.id)"), moreRoute: .artist(album.artist),
+                              moreTitle: "More by \(album.artist)", moreLink: "See discography",
+                              footer: album.year > 0 ? String(album.year) : nil)
             case .artist(let name) where !Library.shared.isSample:
                 ArtistPage(name: name)
             case .artist(let name):
@@ -125,11 +127,12 @@ struct PlayCircle: View {
     var title: String = ""
     var songs: (() -> [Song])? = nil
     var action: () -> Void = {}
+    var size: CGFloat = 56
     @Environment(PlayerModel.self) private var model
 
     var body: some View {
         let active = songs.map { model.isPlaying(from: title, songs: $0) } ?? false
-        GreenPlayButton(size: 56, playing: active && model.isPlaying, label: title.isEmpty ? "Play" : title) {
+        GreenPlayButton(size: size, playing: active && model.isPlaying, label: title.isEmpty ? "Play" : title) {
             if let songs { model.togglePlay(from: title, songs: songs) } else { action() }
         }
     }
@@ -157,8 +160,8 @@ struct GreenPlayButton: View {
                 .foregroundStyle(PP.onPrimary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: size, height: size)
-                .background(Circle().fill(PP.primary))
-                .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+                // Spotify's: no shadow, #3BE477 under the pointer and 1.04 larger.
+                .background(Circle().fill(hovering ? Color(hex: 0x3BE477) : PP.primary))
                 .contentShape(Circle())
         }
         .buttonStyle(PressStyle())
@@ -305,7 +308,7 @@ struct QuickTile: View {
             Group {
                 if case .artist(let album) = item.art { CoverArt(album: album, radius: 0) } else { ArtworkView(art: item.art, radius: 0) }
             }
-                .frame(width: 47, height: 47)
+                .frame(width: 48, height: 48)
             Text(item.title).font(.mix(14, .bold)).lineLimit(2)
             Spacer(minLength: 10)
         }
@@ -314,7 +317,7 @@ struct QuickTile: View {
             ZStack {
                 PlayingBars(playing: model.isPlaying)
                     .opacity(active && !hovering ? 1 : 0)
-                GreenPlayButton(size: 31, playing: active && model.isPlaying, label: item.title) {
+                GreenPlayButton(size: 32, playing: active && model.isPlaying, label: item.title) {
                     model.togglePlay(from: item.title) { Library.shared.songs(for: item.route) }
                 }
                 .opacity(hovering ? 1 : 0)
@@ -323,8 +326,8 @@ struct QuickTile: View {
             .padding(.trailing, 8)
         }
         .frame(minWidth: 0, maxWidth: .infinity)
-        .frame(height: 47)
-        .background(Color.primary.opacity(hovering ? 0.2 : 0.14))
+        .frame(height: 48)
+        .background(Color.primary.opacity(hovering ? 0.2 : 0.1))
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         // A click on the tile opens it; the play button plays it.
         .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -359,6 +362,8 @@ struct Shelf<Content: View>: View {
     let title: String
     /// The page with everything on the shelf.
     var showAll: Route? = nil
+    /// The link's words: Show all, or See discography under an album.
+    var showAllTitle = "Show all"
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -367,7 +372,7 @@ struct Shelf<Content: View>: View {
                 Text(title).titleFont(24)
                 Spacer()
                 if let showAll {
-                    ShowAllButton { PlayerModel.shared.go(showAll) }
+                    ShowAllButton(title: showAllTitle) { PlayerModel.shared.go(showAll) }
                 }
             }
             content
@@ -416,10 +421,11 @@ struct CoverCell: View {
                 .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
                 .overlay(alignment: .bottomTrailing) {
                     if let songs {
-                        GreenPlayButton(size: 46, playing: active && model.isPlaying, label: title) {
+                        GreenPlayButton(size: 48, playing: active && model.isPlaying, label: title) {
                             model.togglePlay(from: title, songs: songs)
                         }
-                        .padding(10)
+                        .shadow(color: .black.opacity(0.3), radius: 8, y: 8)
+                        .padding(8)
                         .opacity(showButton ? 1 : 0)
                         .offset(y: showButton ? 0 : 8)
                         .allowsHitTesting(showButton)
@@ -432,12 +438,14 @@ struct CoverCell: View {
             }
             .lineLimit(1)
         }
-        // A grey card around cover and text on hover, as in Spotify. It reaches 10 past the edges, so the grid stays put.
-        .padding(10)
+        // A grey card around cover and text on hover, as in Spotify (12 inside, corner 6, in 0.2 s). It reaches 12 past
+        // the edges, so the grid stays put.
+        .padding(12)
         .background {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(hovering ? 0.06 : 0))
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(hovering ? 0.06 : 0))
+                .animation(.easeInOut(duration: 0.2), value: hovering)
         }
-        .padding(-10)
+        .padding(-12)
         .contentShape(Rectangle())
         .onHover { hovering = $0 && !Debug.active }
         .onAppear { if Debug.hovered(title) { hovering = true } }
@@ -521,6 +529,11 @@ struct TrackListPage: View {
     /// Albums to show under the songs, so a short album does not leave the page empty.
     var more: [ShelfItem] = []
     var moreRoute: Route? = nil
+    /// The shelf's title and its link: an album has "More by <artist>" and "See discography", as on Spotify.
+    var moreTitle = "More like this"
+    var moreLink = "Show all"
+    /// A grey line under the songs: an album's release year, as Spotify's release date.
+    var footer: String? = nil
     @Environment(PlayerModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @LocalState private var width: CGFloat = 900
@@ -530,6 +543,12 @@ struct TrackListPage: View {
     @LocalState private var genre: String?
     @LocalState private var filterText = ""
     @LocalState private var searching = false
+    /// How far the list is scrolled, and where the play button and the column titles sit in it: past them, Spotify's bar
+    /// with play and title comes in at the top, and the column titles stay under it.
+    @LocalState private var scrolled: CGFloat = 0
+    @LocalState private var playRowY: CGFloat = 320
+    @LocalState private var columnsY: CGFloat = 420
+    @LocalState private var position = ScrollPosition()
 
     var body: some View {
         let wide = width > 760
@@ -541,16 +560,13 @@ struct TrackListPage: View {
         let songs = sorted.filter { song in
             (genre.map { song.genres.contains($0) } ?? true) && (filterText.isEmpty || song.matches(filterText))
         }
-        // As on Spotify, the cover grows with the page, at the size Mark sees Spotify: his runs zoomed to three quarters, so
-        // its 128 to 232 pixels are 96 to 174 points here (measured against his screenshots side by side).
-        let zoom: CGFloat = 0.75
-        let cover = zoom * min(232, max(128, 128 + (width / zoom - 600) / 424 * 104))
-        // Spotify's capitals are three tenths of the cover high.
-        let titleSize = (cover * 0.302 / TitleFont.capHeight).rounded()
+        // As on Spotify (measured at 100%, the app's zoom does the rest): the cover grows with the page from 128 to 232,
+        // 232 at a panel of 1116 and 156 at 716. (A factor of 0.75 from before the zoom made it a quarter too small.)
+        let cover = min(232, max(128, 128 + (width - 600) / 424 * 104))
         let dark = colorScheme == .dark
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .bottom, spacing: 18) {
+                HStack(alignment: .bottom, spacing: 24) {
                     ArtworkView(art: header.art, radius: 4)
                         .frame(width: cover, height: cover)
                         // One shadow for the whole cover, not one for the heart on it as well.
@@ -558,8 +574,7 @@ struct TrackListPage: View {
                         .shadow(color: .black.opacity(0.5), radius: 30, y: 4)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(header.kind).font(.mix(14))
-                        TitleFont.text(header.title, size: titleSize)
-                            .lineLimit(1).minimumScaleFactor(0.4)
+                        SteppedTitle(text: header.title, largest: width >= 900 ? 96 : 72)
                             .padding(.top, 2)
                         HStack(spacing: 0) {
                             if let artist = header.artist {
@@ -593,8 +608,9 @@ struct TrackListPage: View {
                         .ignoresSafeArea()
                     }
                 }
-                HStack(spacing: 18) {
+                HStack(spacing: 24) {
                     PlayCircle(title: header.title, songs: { songs })
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("tracklist")).minY } action: { playRowY = $0 }
                     ShuffleToggle(on: model.shuffle && model.isPlaying(from: header.title) { songs })
                     DownloadedMark(songs: self.songs)
                     RoundMenu(songs: songs, share: share)
@@ -616,14 +632,12 @@ struct TrackListPage: View {
                         .padding(.horizontal, margin)
                         .padding(.bottom, 14)
                 }
-                TrackColumns(showAlbum: showAlbum, showAdded: showAdded && wide, compact: compact,
-                             order: showSort ? order : nil, reversed: reversed) { key in
-                    withAnimation(Motion.panel) { model.sortTracks(by: key, current: order, default: firstOrder) }
-                }
-                    .padding(.horizontal, margin - 12)
-                Divider()
+                columns(order: order, reversed: reversed, compact: compact, wide: wide)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("tracklist")).minY } action: { columnsY = $0 }
+                // Spotify's line under the column titles: 1, white 10%, then 16 to the first row.
+                Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
                     .padding(.horizontal, margin)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 16)
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                         TrackRow(index: index + 1, song: song, context: songs, showAlbum: showAlbum, showAdded: showAdded && wide, showCover: showCover,
@@ -634,8 +648,13 @@ struct TrackListPage: View {
                     }
                 }
                 .padding(.horizontal, margin - 12)
+                if let footer {
+                    Text(footer).font(.mix(14)).foregroundStyle(PP.subdued)
+                        .padding(.horizontal, margin)
+                        .padding(.top, 24)
+                }
                 if !more.isEmpty {
-                    Shelf(title: "More like this", showAll: moreRoute) {
+                    Shelf(title: moreTitle, showAll: moreRoute, showAllTitle: moreLink) {
                         FittingRow(items: more, minWidth: 160) { ShelfCell(item: $0) }
                     }
                     .padding(.horizontal, margin)
@@ -643,7 +662,11 @@ struct TrackListPage: View {
                 }
             }
             .padding(.bottom, 24)
+            .coordinateSpace(.named("tracklist"))
         }
+        .scrollPosition($position)
+        .onChange(of: model.debugScroll) { _, y in if y >= 0 { position.scrollTo(y: y) } }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scrolled = y }
         .ignoresSafeArea(.container, edges: .top)
         .background(alignment: .top) {
             if !dark {
@@ -652,7 +675,41 @@ struct TrackListPage: View {
                     .ignoresSafeArea()
             }
         }
+        // Spotify's bar when the header has gone by (measured: 64 high in the header's colour under black 60%, play 48
+        // 16 from the edge, the title 24 bold 8 beside it), and the column titles held under it on #1F1F1F.
+        .overlay(alignment: .top) {
+            let barOn = scrolled > playRowY
+            let columnsOn = scrolled > columnsY - 64
+            VStack(spacing: 0) {
+                if barOn {
+                    HStack(spacing: 8) {
+                        PlayCircle(title: header.title, songs: { songs }, size: 48)
+                        Text(header.title).titleFont(24).lineLimit(1).foregroundStyle(.white)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 64)
+                    .background(header.tint.overlay(Color.black.opacity(0.6)))
+                    .transition(.opacity)
+                }
+                if columnsOn {
+                    columns(order: model.trackOrders[model.route] ?? firstOrder, reversed: model.trackReversed[model.route] ?? false,
+                            compact: viewMode == "compact", wide: width > 760)
+                        .background(PP.adaptive(0xF2F2F2, 0x1F1F1F))
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: barOn)
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: model.findRequest) { withAnimation(Motion.panel) { searching = true } }
+    }
+
+    private func columns(order: TrackOrder, reversed: Bool, compact: Bool, wide: Bool) -> some View {
+        TrackColumns(showAlbum: showAlbum, showAdded: showAdded && wide, compact: compact,
+                     order: showSort ? order : nil, reversed: reversed) { key in
+            withAnimation(Motion.panel) { model.sortTracks(by: key, current: order, default: firstOrder) }
+        }
+        .padding(.horizontal, margin - 12)
     }
 }
 
@@ -681,7 +738,7 @@ struct TrackColumns: View {
         }
         .font(.mix(14))
         .padding(.horizontal, 12)
-        .frame(height: 32)
+        .frame(height: 36)
     }
 
     private func header(_ title: String?, _ key: TrackOrder) -> some View {
@@ -703,11 +760,9 @@ private struct SortHeader: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if let title { Text(title).lineLimit(1) } else { Image(systemName: "clock") }
+                if let title { Text(title).lineLimit(1) } else { ClockIcon().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).frame(width: 16, height: 16) }
                 if active {
-                    Image(systemName: ascending ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
-                        .font(.system(size: 7))
-                        .foregroundStyle(PP.primary)
+                    SortCaret(up: ascending).fill(PP.primary).frame(width: 8, height: 5)
                 }
             }
             .foregroundStyle(active || (hovering && sortable) ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
@@ -775,6 +830,8 @@ struct TrackRow: View {
     var showCover = true
     /// Compact: one line, no cover, the artist in a column of its own.
     var compact = false
+    /// The play count in a column of its own, as Spotify's Popular on an artist page.
+    var showPlays = false
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
     @LocalState private var showPlaylists = false
@@ -782,6 +839,9 @@ struct TrackRow: View {
     var body: some View {
         let playing = song == model.current
         let saved = model.likedIDs.contains(song.id) || Library.shared.inPlaylist(song)
+        let selected = model.selectedSong == song.id
+        // On Liked Songs everything is saved: the check only under the pointer, as Spotify.
+        let showCheck = saved && (model.route != .liked || lit)
         HStack(spacing: 16) {
             ZStack {
                 if hovering {
@@ -806,34 +866,39 @@ struct TrackRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(song.title).font(.mix(16)).foregroundStyle(playing ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     if !compact {
-                        LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(PP.subdued)
+                        LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
                     }
                 }
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Artist and album go white under the pointer, as Spotify's; the date and the time stay grey.
             if compact {
-                LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(PP.subdued).lineLimit(1)
+                LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if showAlbum {
-                LinkText(song.album.title) { model.go(.album(song.album.id)) }.font(.mix(14)).foregroundStyle(PP.subdued).lineLimit(1)
+                LinkText(song.album.title) { model.go(.album(song.album.id)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if showAdded {
-                Text(song.added).font(.mix(14)).foregroundStyle(PP.subdued).lineLimit(1)
+                AddedDate(song: song)
+                    .frame(width: 130, alignment: .leading)
+            }
+            if showPlays {
+                Text(song.playCount > 0 ? song.playCount.formatted() : "").font(.mix(14, tabular: true)).foregroundStyle(PP.subdued).lineLimit(1)
                     .frame(width: 130, alignment: .leading)
             }
             // As in Spotify: a green check when the song is saved (liked or in a playlist), a plus under the pointer to
             // save it. The plus saves it to Liked Songs and opens the list of playlists; the check opens that list too.
             ZStack {
-                if saved {
+                if showCheck {
                     Button { showPlaylists = true } label: {
                         PlayerIconImage(symbol: "checkmark.circle.fill", size: 17).foregroundStyle(PP.primary)
                     }
                     .buttonStyle(PressStyle())
                     .help("Saved. Change where")
-                } else if hovering || showPlaylists {
+                } else if !saved && (hovering || showPlaylists) {
                     Button {
                         model.setLiked(song, true)
                         showPlaylists = true
@@ -861,9 +926,12 @@ struct TrackRow: View {
         }
         .padding(.horizontal, 12)
         .frame(height: compact ? 34 : 56)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(lit ? 0.07 : 0)))
+        // Spotify's rows: white 10% under the pointer, 30% when chosen, a corner of 4.
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(selected ? 0.3 : lit ? 0.1 : 0)))
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.play(song, in: context) }
+        // One click chooses the row, as in Spotify (the arrow keys move it, Enter plays it); two play it.
+        .simultaneousGesture(TapGesture().onEnded { TrackSelection.select(song, in: context) })
         .onHover { hovering = $0 && !Debug.active }
         .onAppear {
             if Debug.hovered(song.title) { hovering = true }
@@ -874,12 +942,169 @@ struct TrackRow: View {
             }
         }
         .animation(nil, value: lit)
-        .spotContextMenu(owner: menuOwner) { SongMenu.entries(for: song) }
+        .spotContextMenu(owner: menuOwner) {
+            // A right click chooses the row too.
+            TrackSelection.select(song, in: context)
+            return SongMenu.entries(for: song)
+        }
     }
 
     private var menuOwner: String { "track:\(index):" + song.id }
     /// Lit under the pointer and while its menu is open, as Spotify's rows.
     private var lit: Bool { hovering || MenuPresenter.shared.owner == menuOwner }
+}
+
+/// A big title in Spotify's steps: the largest of 96, 72, 48 and 32 that fits on one line (a long title steps down
+/// instead of shrinking little by little); at 32 it is cut off.
+struct SteppedTitle: View {
+    let text: String
+    var largest: CGFloat = 96
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            if largest >= 96 { TitleFont.text(text, size: 96).lineLimit(1).fixedSize() }
+            if largest >= 72 { TitleFont.text(text, size: 72).lineLimit(1).fixedSize() }
+            TitleFont.text(text, size: 48).lineLimit(1).fixedSize()
+            TitleFont.text(text, size: 32).lineLimit(1)
+        }
+    }
+}
+
+/// The clock over the times, drawn: a round with two hands.
+struct ClockIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let r = min(rect.width, rect.height) / 2 - 0.75
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        p.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        p.move(to: CGPoint(x: c.x, y: c.y - r * 0.55))
+        p.addLine(to: c)
+        p.addLine(to: CGPoint(x: c.x + r * 0.45, y: c.y + r * 0.3))
+        return p
+    }
+}
+
+/// The small green triangle beside the column that sorts.
+struct SortCaret: Shape {
+    let up: Bool
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        if up {
+            p.move(to: CGPoint(x: rect.midX, y: rect.minY)); p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY)); p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        } else {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY)); p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY)); p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The chosen song row, as in Spotify: a click chooses, the up and down arrows move the choice through the same list,
+/// Enter plays it, Esc lets go. Another page lets go too.
+@MainActor
+enum TrackSelection {
+    private static var context: [Song] = []
+    private static var keys: Any?
+
+    static func select(_ song: Song, in context: [Song]) {
+        PlayerModel.shared.selectedSong = song.id
+        self.context = context.isEmpty ? [song] : context
+        guard keys == nil else { return }
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let used = MainActor.assumeIsolated { TrackSelection.key(event.keyCode) }
+            return used ? nil : event
+        }
+    }
+
+    static func clear() { PlayerModel.shared.selectedSong = nil }
+
+    private static func key(_ code: UInt16) -> Bool {
+        let model = PlayerModel.shared
+        guard let id = model.selectedSong, let index = context.firstIndex(where: { $0.id == id }) else { return false }
+        // Typing in a field keeps its own keys.
+        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor { return false }
+        switch code {
+        case 125: model.selectedSong = context[min(context.count - 1, index + 1)].id; return true
+        case 126: model.selectedSong = context[max(0, index - 1)].id; return true
+        case 36, 76: model.play(context[index], in: context); return true
+        case 53: clear(); return true
+        default: return false
+        }
+    }
+}
+
+/// The kinds of release on an artist page, by the number of songs (Navidrome does not say): seven or more an album,
+/// four to six an EP, one to three a single.
+enum ReleaseKind: CaseIterable {
+    case popular, albums, singles
+
+    var title: String {
+        switch self {
+        case .popular: "Popular releases"
+        case .albums: "Albums"
+        case .singles: "Singles and EPs"
+        }
+    }
+
+    @MainActor static func of(_ album: Album) -> ReleaseKind {
+        Library.shared.songs(for: .album(album.id)).count >= 7 ? .albums : .singles
+    }
+
+    /// The word under a cover.
+    var single: String { self == .albums ? "Album" : "Single" }
+}
+
+/// A heart, drawn.
+struct HeartShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let w = rect.width, h = rect.height
+        p.move(to: CGPoint(x: rect.midX, y: rect.maxY))
+        p.addCurve(to: CGPoint(x: rect.minX, y: rect.minY + h * 0.3), control1: CGPoint(x: rect.minX + w * 0.2, y: rect.maxY - h * 0.25), control2: CGPoint(x: rect.minX, y: rect.minY + h * 0.55))
+        p.addArc(center: CGPoint(x: rect.minX + w * 0.25, y: rect.minY + h * 0.3), radius: w * 0.25, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+        p.addArc(center: CGPoint(x: rect.minX + w * 0.75, y: rect.minY + h * 0.3), radius: w * 0.25, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+        p.addCurve(to: CGPoint(x: rect.midX, y: rect.maxY), control1: CGPoint(x: rect.maxX, y: rect.minY + h * 0.55), control2: CGPoint(x: rect.maxX - w * 0.2, y: rect.maxY - h * 0.25))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The date a song was added: as Spotify, "3 days ago" for four weeks, then the date ("26 Oct 2026"). A click shows the
+/// other way of saying it, and a click again goes back (Mark, 2026-11-29).
+struct AddedDate: View {
+    let song: Song
+    @AppStorage("tracks.addedRelative") private var flipped = false
+
+    var body: some View {
+        Text(text)
+            .font(.mix(14))
+            .foregroundStyle(PP.subdued)
+            .lineLimit(1)
+            .contentShape(Rectangle())
+            .onTapGesture { flipped.toggle() }
+            .help(flipped ? "Show the date" : "Show how long ago")
+    }
+
+    private var text: String {
+        guard let added = song.addedAt else { return song.added }
+        let date = Date(timeIntervalSince1970: added)
+        let recent = Date.now.timeIntervalSince(date) < 28 * 86_400
+        // Recent ones say "ago", older ones the date; a click turns that round.
+        return recent != flipped ? Self.relative.localizedString(for: date, relativeTo: .now) : Self.day.string(from: date)
+    }
+
+    private static let relative: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.unitsStyle = .full
+        return f
+    }()
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "d MMM yyyy"
+        return f
+    }()
 }
 
 // MARK: Search
@@ -921,8 +1146,8 @@ struct SearchPage: View {
             RecentSearches()
             if !genres.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Browse").titleFont(24)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 4), spacing: 16) {
+                    Text("Browse all").titleFont(24)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: 4), spacing: 24) {
                         ForEach(genres) { album in BrowseTile(title: album.genre, album: album) }
                     }
                 }
@@ -1339,18 +1564,20 @@ struct BrowseTile: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color(hex: album.tint)
-            CoverArt(album: album, radius: 6)
-                .frame(width: 84, height: 84)
-                .rotationEffect(.degrees(22))
-                .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+            // As Spotify's Browse all (measured): 140 high, corner 8, the title 24 bold 16 in, the cover with a corner of 4
+            // turned 25 degrees in the bottom right.
+            CoverArt(album: album, radius: 4)
+                .frame(width: 100, height: 100)
+                .rotationEffect(.degrees(25))
+                .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .offset(x: 14, y: 10)
+                .offset(x: 18, y: 4)
             Text(title).titleFont(24).foregroundStyle(.white).padding(16)
         }
-        .frame(height: 112)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(height: 140)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .hoverLift()
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onTapGesture { PlayerModel.shared.go(.genre(title)) }
     }
 }
@@ -1414,7 +1641,8 @@ extension Mix {
 
 /// One thing on a shelf: an album, an artist (round) or a mix.
 enum ShelfItem {
-    case album(Album), artist(Album), mix(Mix)
+    /// `release`: an album of the artist whose page this is, with the year as its second line.
+    case album(Album), artist(Album), mix(Mix), release(Album)
 }
 
 /// What each shelf holds, the same in its row and on its Show all page.
@@ -1438,7 +1666,9 @@ enum Shelves {
             // Every third one as its artist, the way a list of recent things reads.
             return library.recentAlbums.enumerated().map { $0.offset % 3 == 2 ? .artist($0.element) : .album($0.element) }
         case "more-album":
-            return library.albums.filter { $0.id != value }.map(ShelfItem.album)
+            // The other albums of the same artist, newest first, with the year under them (Spotify's "More by").
+            let artist = library.albums.first { $0.id == value }?.artist ?? ""
+            return library.albums.filter { $0.artist == artist && $0.id != value }.sorted { $0.year > $1.year }.map(ShelfItem.release)
         case "more-artist":
             let album = library.albums.first { $0.artist == value } ?? library.album(at: 0)
             return library.albums.filter { ($0.artist == value || $0.genre == album.genre) && $0.id != album.id }.map(ShelfItem.album)
@@ -1459,6 +1689,8 @@ struct ShelfCell: View {
             switch item {
             case .album(let album):
                 CoverCell(art: .album(album), title: album.title, subtitle: album.artist) { Library.shared.songs(for: .album(album.id)) }
+            case .release(let album):
+                CoverCell(art: .album(album), title: album.title, subtitle: album.year > 0 ? String(album.year) : "Album") { Library.shared.songs(for: .album(album.id)) }
             case .artist(let album):
                 CoverCell(art: .artist(album), title: album.artist, subtitle: "Artist", round: true) { Library.shared.songs(for: .artist(album.artist)) }
             case .mix(let mix):
@@ -1469,7 +1701,7 @@ struct ShelfCell: View {
         .onTapGesture {
             let model = PlayerModel.shared
             switch item {
-            case .album(let album): model.go(.album(album.id))
+            case .album(let album), .release(let album): model.go(.album(album.id))
             case .artist(let album): model.go(.artist(album.artist))
             case .mix(let mix): model.go(.mix(mix.id))
             }
@@ -1708,6 +1940,10 @@ struct ArtistPage: View {
 
     @LocalState private var width: CGFloat = 900
     private let bannerHeight: CGFloat = 360
+    /// How far the page is scrolled: past the play button, Spotify's bar with play and the name comes in at the top.
+    @LocalState private var scrolled: CGFloat = 0
+    /// Which releases Discography shows, by its chips.
+    @LocalState private var releases: ReleaseKind = .popular
 
     var body: some View {
         let songs = songs
@@ -1720,7 +1956,7 @@ struct ArtistPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 banner(cover: cover, songs: songs, albums: albums)
-                HStack(spacing: 18) {
+                HStack(spacing: 24) {
                     PlayCircle(title: name, songs: { popular })
                     PlainIconButton(symbol: "shuffle", label: "Shuffle") { model.play(songs, shuffled: true) }
                     RoundMenu(songs: songs, share: name)
@@ -1777,8 +2013,26 @@ struct ArtistPage: View {
                     .allowsHitTesting(false)
             }
         }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scrolled = y }
         .background(PP.page)
         .ignoresSafeArea(.container, edges: .top)
+        .overlay(alignment: .top) {
+            let on = scrolled > bannerHeight + 24
+            ZStack {
+                if on {
+                    HStack(spacing: 8) {
+                        PlayCircle(title: name, songs: { popular }, size: 48)
+                        Text(name).titleFont(24).lineLimit(1).foregroundStyle(.white)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 64)
+                    .background(Color(hex: cover.tint).overlay(Color.black.opacity(0.6)))
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: on)
+        }
     }
 
     private func popularList(songs: [Song]) -> some View {
@@ -1787,15 +2041,15 @@ struct ArtistPage: View {
             VStack(spacing: 0) {
                 let shown = Array(popular.prefix(showMore ? 10 : 5))
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, song in
-                    TrackRow(index: index + 1, song: song, context: popular, showAlbum: false, showAdded: false)
+                    TrackRow(index: index + 1, song: song, context: popular, showAlbum: false, showAdded: false, showPlays: width >= 700)
                         .transition(.opacity)
                 }
             }
             if songs.count > 5 {
-                Button(showMore ? "Show less" : "Show more") { withAnimation(Motion.panel) { showMore.toggle() } }
+                Button(showMore ? "Show less" : "See more") { withAnimation(Motion.panel) { showMore.toggle() } }
                     .buttonStyle(.plain)
                     .font(.mix(14, .bold))
-                    .foregroundStyle(PP.subdued)
+                    .foregroundStyle(Color.primary.opacity(0.7))
                     .padding(.top, 6)
                     .padding(.leading, 12)
             }
@@ -1813,9 +2067,7 @@ struct ArtistPage: View {
                         .frame(width: 64, height: 64)
                         .clipShape(Circle())
                         .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
+                            HeartShape().fill(.white).frame(width: 10, height: 9)
                                 .frame(width: 22, height: 22)
                                 .background(Circle().fill(PP.primary))
                                 .overlay(Circle().stroke(PP.page, lineWidth: 2))
@@ -1837,27 +2089,51 @@ struct ArtistPage: View {
     }
 
     /// Every album of the artist, newest first, with its year, as many rows as it takes (two at most, then Show all).
+    /// Spotify's Discography: chips for Popular releases, Albums and Singles and EPs (a kind with nothing has no chip),
+    /// then one row of covers with the year and the kind under them, and Show all.
     private func discography(_ own: [Album]) -> some View {
-        let columns = max(1, Int((width - margin * 2 + 20) / (170 + 20)))
-        let shown = Array(own.prefix(columns * 2))
+        let kinds = ReleaseKind.allCases.filter { kind in kind == .popular || own.contains { ReleaseKind.of($0) == kind } }
+        let chosen = kinds.contains(releases) ? releases : .popular
+        let shown: [Album] = switch chosen {
+        case .popular:
+            own.sorted { plays(of: $0) > plays(of: $1) }
+        default:
+            own.filter { ReleaseKind.of($0) == chosen }
+        }
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Discography").titleFont(24)
                 Spacer()
-                if own.count > shown.count {
-                    ShowAllButton { model.go(.shelf("more-artist:\(name)")) }
+                ShowAllButton { model.go(.shelf("more-artist:\(name)")) }
+            }
+            if kinds.count > 2 {
+                HStack(spacing: 8) {
+                    ForEach(kinds, id: \.self) { kind in
+                        Button { releases = kind } label: {
+                            Text(kind.title)
+                                .font(.mix(14))
+                                .foregroundStyle(chosen == kind ? Color.black : Color.primary)
+                                .padding(.horizontal, 12)
+                                .frame(height: 32)
+                                .background(Capsule().fill(chosen == kind ? Color.white : Color.primary.opacity(0.1)))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(PressStyle())
+                    }
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20, alignment: .top), count: columns), alignment: .leading, spacing: 24) {
-                ForEach(shown) { album in
-                    CoverCell(art: .album(album), title: album.title,
-                              subtitle: [album.year > 0 ? String(album.year) : "", "Album"].filter { !$0.isEmpty }.joined(separator: " · ")) {
-                        Library.shared.songs(for: .album(album.id))
-                    }
-                    .onTapGesture { model.go(.album(album.id)) }
+            FittingRow(items: shown, minWidth: 160) { album in
+                CoverCell(art: .album(album), title: album.title,
+                          subtitle: [album.year > 0 ? String(album.year) : "", ReleaseKind.of(album).single].filter { !$0.isEmpty }.joined(separator: " • ")) {
+                    Library.shared.songs(for: .album(album.id))
                 }
+                .onTapGesture { model.go(.album(album.id)) }
             }
         }
+    }
+
+    private func plays(of album: Album) -> Int {
+        Library.shared.songs(for: .album(album.id)).reduce(0) { $0 + $1.playCount }
     }
 
     /// The cover across the whole width, fading at the bottom into the blurred colour behind the page, with the name on it.
@@ -1873,19 +2149,14 @@ struct ArtistPage: View {
             // A sharp picture to the edge, darker towards the bottom so the name reads; no blurred band.
             LinearGradient(stops: [.init(color: .black.opacity(0), location: 0.4), .init(color: .black.opacity(0.55), location: 1)],
                            startPoint: .top, endPoint: .bottom)
+            // As Spotify's: no "Artist" over the name, the name in the same steps as a list's title (96 on a wide page).
             VStack(alignment: .leading, spacing: 4) {
-                Text("Artist")
-                    .font(.mix(14, .bold))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .shadow(color: .black.opacity(0.4), radius: 8)
-                TitleFont.text(name, size: 84)
+                SteppedTitle(text: name, largest: 96)
                     .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
                     .shadow(color: .black.opacity(0.35), radius: 16, y: 4)
                 Text([songCount(songs.count), albums.count == 1 ? "1 album" : "\(albums.count) albums",
                       plays > 0 ? (plays == 1 ? "1 play" : "\(plays.formatted()) plays") : "", cover.genre]
-                        .filter { !$0.isEmpty }.joined(separator: " · "))
+                        .filter { !$0.isEmpty }.joined(separator: " • "))
                     .font(.mix(16))
                     .foregroundStyle(.white.opacity(0.9))
                     .shadow(color: .black.opacity(0.4), radius: 8)

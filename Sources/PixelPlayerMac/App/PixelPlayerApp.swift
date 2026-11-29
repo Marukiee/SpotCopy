@@ -152,7 +152,7 @@ struct PlaybackCommands: Commands {
             Divider()
             Button("Shuffle On or Off") { model.shuffle.toggle() }
                 .keyboardShortcut("s", modifiers: .command)
-            Button("Repeat On or Off") { model.repeatAll.toggle() }
+            Button("Repeat") { model.cycleRepeat() }
                 .keyboardShortcut("r", modifiers: .command)
             Button("Like or Unlike") { if !model.current.id.isEmpty { model.liked.toggle() } }
                 .keyboardShortcut("b", modifiers: [.option, .shift])
@@ -161,8 +161,22 @@ struct PlaybackCommands: Commands {
                 .keyboardShortcut("l", modifiers: .command)
             Button("Queue") { withAnimation(Motion.panel) { model.showQueue.toggle() } }
                 .keyboardShortcut("q", modifiers: [.option, .shift])
+            Button("Connect to a Device") { withAnimation(Motion.panel) { model.showDevices.toggle() } }
+                .keyboardShortcut("d", modifiers: [.option, .shift])
+            // Spotify's Now playing view (⌥⇧J): here the cover with the lyrics beside it.
+            Button("Now Playing") { model.setFullScreen(!model.fullScreen, window: false) }
+                .keyboardShortcut("j", modifiers: [.option, .shift])
             Button("Lyrics") { model.setFullPlayer(!model.fullPlayer) }
-                .keyboardShortcut("l", modifiers: [.option, .shift])
+        }
+        // ⌘N makes a playlist, as in Spotify.
+        CommandGroup(replacing: .newItem) {
+            Button("New Playlist") { CreateButton.askForName() }
+                .keyboardShortcut("n", modifiers: .command)
+        }
+        // ⌘F searches in the list on the page.
+        CommandGroup(after: .textEditing) {
+            Button("Find in List") { model.findRequest += 1 }
+                .keyboardShortcut("f", modifiers: .command)
         }
         // Back and forward through the pages, with Spotify's shortcuts on the Mac.
         CommandMenu("Go") {
@@ -172,7 +186,37 @@ struct PlaybackCommands: Commands {
                 .keyboardShortcut("]", modifiers: .command)
             Divider()
             Button("Home") { model.go(.home) }
-                .keyboardShortcut("h", modifiers: [.command, .shift])
+                .keyboardShortcut("h", modifiers: [.option, .shift])
+            Button("Liked Songs") { model.go(.liked) }
+                .keyboardShortcut("s", modifiers: [.option, .shift])
+            Button("Your Library") { withAnimation(Motion.panel) { model.libraryCollapsed.toggle() } }
+                .keyboardShortcut("l", modifiers: [.option, .shift])
+        }
+    }
+}
+
+/// Spotify's other keys for back and forward (⌥← and ⌘⌥←, ⌥→ and ⌘⌥→), next to ⌘[ and ⌘] in the Go menu. A menu item
+/// takes one key, so these go through a key watcher; while typing in a field the keys stay the field's.
+@MainActor
+enum NavigationKeys {
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let used = MainActor.assumeIsolated { NavigationKeys.handle(event) }
+            return used ? nil : event
+        }
+    }
+
+    private static func handle(_ event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        guard mods == [.option] || mods == [.command, .option] else { return false }
+        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor { return false }
+        switch event.keyCode {
+        case 123: PlayerModel.shared.goBack(); return true
+        case 124: PlayerModel.shared.goForward(); return true
+        default: return false
         }
     }
 }
