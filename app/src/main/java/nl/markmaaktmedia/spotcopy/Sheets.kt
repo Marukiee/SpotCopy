@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 /** Whether Spotify's Connect sheet is open; the speaker menu goes back to it. */
 object Connect {
     var open by androidx.compose.runtime.mutableStateOf(false)
+    /** Coming back from a room's sheet: Connect opens where it stood (height and scroll), not at its usual place. */
+    var keepPlace = false
     /** Opens a settings page from a sheet (set by the app). */
     var settings: (Section) -> Unit = {}
 }
@@ -74,7 +76,11 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
     androidx.compose.runtime.LaunchedEffect(open) {
         while (open) { kotlinx.coroutines.delay(3000); Sonos.reread() }
     }
-    PullSheet(open, onClose, top = 0.30f, bottom = { ConnectTiles(context) }) { pull ->
+    // Back from a room's sheet Connect stands where it was; opened anew it starts at its usual place, scrolled to the top.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val keep = remember(open) { Connect.keepPlace }
+    androidx.compose.runtime.LaunchedEffect(open) { if (open) { if (!keep) listState.scrollToItem(0); Connect.keepPlace = false } }
+    PullSheet(open, onClose, top = 0.30f, keepPlace = keep, bottom = { ConnectTiles(context) }) { pull ->
         val active = Sonos.active
         val members = Sonos.members
         val grouped = members.size > 1
@@ -86,7 +92,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                 Txt("Connect", 20f, Modifier.padding(start = 20.dp, top = 32.dp), weight = Bold)
             }
             androidx.compose.foundation.lazy.LazyColumn(
-                Modifier.weight(1f).nestedScroll(pull.nested),
+                Modifier.weight(1f).nestedScroll(pull.nested), state = listState,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 120.dp),
             ) {
                 item {
@@ -156,7 +162,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                     Column {
                         DeviceRow(
                             if (room.paired) G.DeviceGroup else G.DeviceSpeaker, room.name, on = inGroup,
-                            more = { onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
+                            more = { Connect.keepPlace = true; onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
                             busy = room.uuid in Sonos.waiting, trouble = Sonos.trouble[room.uuid], indent = indent, back = back,
                         ) {
                             when {
@@ -188,7 +194,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                         }) {
                             DeviceRow(
                                 G.DeviceGroup, "${lead.name} + ${block.size - 1}", on = playingHere,
-                                more = { onClose(); Ask.open = Ask.Kind.Room(lead.uuid, group = true) },
+                                more = { Connect.keepPlace = true; onClose(); Ask.open = Ask.Kind.Room(lead.uuid, group = true) },
                                 busy = key in Sonos.waiting, trouble = Sonos.trouble[key],
                             ) {
                                 when {
@@ -254,8 +260,8 @@ private fun ConnectTile(icon: G, size: androidx.compose.ui.unit.Dp, label: Strin
 @Composable
 private fun VolumeBar(value: Float, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(G.Speaker, 16.dp, C.sub)
-        Spacer(Modifier.width(14.dp))
+        VolumeIcon(18.dp, C.sub)
+        Spacer(Modifier.width(12.dp))
         Box(
             Modifier.weight(1f).height(24.dp)
                 .pointerInput(Unit) { detectTapGestures { onChange((it.x / size.width).coerceIn(0f, 1f)) } }
@@ -278,7 +284,7 @@ private fun VolumeBar(value: Float, modifier: Modifier = Modifier, onChange: (Fl
 fun RoomSheet(uuid: String, group: Boolean = false, done: () -> Unit) {
     val room = Sonos.speakers.firstOrNull { it.uuid == uuid } ?: return
     val fav = uuid in Store.sonosFavs()
-    val back = { done(); Connect.open = true }
+    val back = { Connect.keepPlace = true; done(); Connect.open = true }
     androidx.activity.compose.BackHandler { back() }
     val rooms = Sonos.speakers.filter { it.coordinator == room.uuid }
     Box(Modifier.fillMaxWidth().height(56.dp)) {
@@ -299,7 +305,7 @@ fun RoomSheet(uuid: String, group: Boolean = false, done: () -> Unit) {
     if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { back(); Sonos.expect(room.uuid, true); Sonos.join(room) }
     // Out of its Sonos group whenever it is in one, also when nothing plays here (Mark asked for this on every room in a group).
     if (Sonos.speakers.count { it.coordinator == room.coordinator } > 1) RoomRow("Take out of the group") { back(); Sonos.expect(room.uuid, false); Sonos.leave(room) }
-    RoomRow(if (fav) "Remove from favourites" else "Add to favourites") { done(); Store.toggleSonosFav(uuid) }
+    RoomRow(if (fav) "Remove from favourites" else "Add to favourites") { back(); Store.toggleSonosFav(uuid) }
     Spacer(Modifier.height(8.dp))
 }
 
@@ -456,6 +462,26 @@ private fun DeviceRow(
         }
         if (more != null) Box(Modifier.size(48.dp).label("More for $name").press(0.9f, more), contentAlignment = Alignment.Center) { Icon(G.Dots, 3.4.dp, back = back) }
         else Spacer(Modifier.width(48.dp))
+    }
+}
+
+/** The volume mark beside a volume bar, as Spotify's volume button: a loudspeaker with two sound waves. */
+@Composable
+private fun VolumeIcon(size: androidx.compose.ui.unit.Dp, color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val s = this.size.width
+        val body = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0.10f * s, 0.37f * s); lineTo(0.27f * s, 0.37f * s); lineTo(0.50f * s, 0.17f * s)
+            lineTo(0.50f * s, 0.83f * s); lineTo(0.27f * s, 0.63f * s); lineTo(0.10f * s, 0.63f * s); close()
+        }
+        drawPath(body, color)
+        val w = 0.075f * s
+        fun wave(r: Float) = drawArc(
+            color, -42f, 84f, false, androidx.compose.ui.geometry.Offset(0.50f * s - r, 0.5f * s - r), androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
+        wave(0.17f * s)
+        wave(0.33f * s)
     }
 }
 

@@ -51,7 +51,7 @@ class Pull(val nested: NestedScrollConnection, val head: Modifier)
  * the screen's lower edge and goes down with the sheet when it closes.
  */
 @Composable
-fun PullSheet(open: Boolean, onClose: () -> Unit, top: Float, bottom: @Composable () -> Unit = {}, content: @Composable (Pull) -> Unit) {
+fun PullSheet(open: Boolean, onClose: () -> Unit, top: Float, keepPlace: Boolean = false, bottom: @Composable () -> Unit = {}, content: @Composable (Pull) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val h = constraints.maxHeight.toFloat()
@@ -74,7 +74,12 @@ fun PullSheet(open: Boolean, onClose: () -> Unit, top: Float, bottom: @Composabl
             }
             if (to == h) go(h, Motion.down) { close.value() } else go(to, Motion.up)
         }
-        LaunchedEffect(open) { if (open) go(half, Motion.up) else if (y < h) go(h, Motion.down) }
+        // Where it stood when it was put away by the app (not dragged away), for coming back to it ([keepPlace]).
+        var lastRest by remember { mutableFloatStateOf(half) }
+        LaunchedEffect(open) {
+            if (open) go(if (keepPlace) lastRest else half, Motion.up)
+            else if (y < h) { if (y < h - 1f) lastRest = y; go(h, Motion.down) }
+        }
         if (!open && y >= h - 0.5f) return@BoxWithConstraints
 
         val shown = ((h - y) / (h - half)).coerceIn(0f, 1f)

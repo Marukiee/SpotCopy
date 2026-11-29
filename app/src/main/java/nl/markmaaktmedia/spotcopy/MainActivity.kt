@@ -251,6 +251,12 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     val ask = Ask.open
     var lastAsk by remember { mutableStateOf<Ask.Kind?>(null) }
     if (ask != null) lastAsk = ask
+    // A room's sheet comes from Connect and goes back there however it is closed (back, the arrow, a tap beside it).
+    var fromRoom by remember { mutableStateOf(false) }
+    LaunchedEffect(ask) {
+        if (ask is Ask.Kind.Room) fromRoom = true
+        else if (fromRoom) { fromRoom = false; if (ask == null && !Connect.open) { Connect.keepPlace = true; Connect.open = true } }
+    }
     val stack = stacks[tab]
     val sheet = menu != null || create || ask != null
 
