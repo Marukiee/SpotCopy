@@ -47,7 +47,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
@@ -76,7 +75,6 @@ fun PlayerScreen(
     val deep by animateColorAsState(tintColor(album.tint, 0.16f, 0.45f), tween(500), label = "deep")
     val card by animateColorAsState(tintColor(album.tint, 0.5f, 0.5f), tween(500), label = "card")
     val scroll = rememberScrollState()
-    val context = LocalContext.current
     val density = LocalDensity.current
     val words = (Lyrics.of(item) as? Lyrics.State.Found)?.words
     val line = words?.takeIf { it.synced }?.lines?.lastOrNull { it.ms <= Now.millis + 300 }?.text?.takeIf { it.isNotBlank() }
@@ -91,7 +89,8 @@ fun PlayerScreen(
         if (dropped == 0) return@LaunchedEffect
         val ms = (at * item.track.seconds * 1000).toLong()
         kotlinx.coroutines.withTimeoutOrNull(2500) { androidx.compose.runtime.snapshotFlow { Now.millis }.first { kotlin.math.abs(it - ms) < 1500 } }
-        seekAt = null
+        // Unless the finger took the line again meanwhile.
+        if (seekAt == at) seekAt = null
     }
     val shownMs = seekAt?.let { (it * item.track.seconds * 1000).toLong() } ?: Now.millis
 
@@ -202,7 +201,7 @@ fun PlayerScreen(
                             Txt(Now.device, 12f, color = C.green)
                         }
                     }
-                    Box(Modifier.size(52.2.dp).label("Share").press(0.9f) { share(context, "${item.track.title} by ${item.track.artistLine()}") }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(52.2.dp).label("Share").press(0.9f) { Ask.open = Ask.Kind.Share(key = item.key) }, contentAlignment = Alignment.Center) {
                         Icon(G.Share, 19.4.dp)
                     }
                     Spacer(Modifier.width(7.6.dp))
@@ -228,6 +227,9 @@ fun PlayerScreen(
                             }
                         }
                     }
+                    // Credits, as Spotify's card under the others: who made the song, from the tags.
+                    Spacer(Modifier.height(16.dp))
+                    CreditsCard(item, open)
                 }
                 Spacer(Modifier.height(24.dp + bottom))
             }

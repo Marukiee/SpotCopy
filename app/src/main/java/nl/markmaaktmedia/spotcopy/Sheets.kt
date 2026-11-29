@@ -407,7 +407,6 @@ fun share(context: android.content.Context, text: String) {
 
 @Composable
 fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val item = menu.item
     val list = menu.list
     Sheet {
@@ -434,8 +433,13 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             if (mine != null && Lists.canChange(mine.id)) MenuRow(G.Close, "Remove from this playlist") { Lists.remove(mine.id, item); done() }
             MenuRow(G.AddQueue, "Add to queue") { Now.addToQueue(listOf(item)); done(); Toast.show("Added to queue") }
             MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumOf(item.album.id)) }
-            MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(item.album.artist)) }
-            MenuRow(G.Share, "Share") { done(); share(context, "${item.track.title} by ${item.track.artistLine()}") }
+            // A song with more artists (with a page here) asks which, as Spotify's.
+            MenuRow(G.Person, "Go to artist") {
+                done()
+                val who = songArtists(item)
+                if (who.size > 1) Ask.open = Ask.Kind.Artists(item.key) else open(Ref.Artist(who.firstOrNull() ?: item.album.artist))
+            }
+            MenuRow(G.Share, "Share") { done(); Ask.open = Ask.Kind.Share(key = item.key) }
             // As in Spotify's player menu: the line of lyrics under the cover, on or off.
             if (menu.player && (Lyrics.of(item) as? Lyrics.State.Found)?.words?.synced == true) {
                 val on = LyricLine.on
@@ -458,7 +462,7 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 MenuRow(G.Note, "Rename") { done(); Ask.open = Ask.Kind.Rename(r.id) }
                 MenuRow(G.Close, "Delete playlist") { done(); Ask.open = Ask.Kind.Delete(r.id) }
             }
-            MenuRow(G.Share, "Share") { done(); share(context, if (list.kind == Kind.Album) "${list.title} by ${list.owner}" else list.title) }
+            MenuRow(G.Share, "Share") { done(); Ask.open = Ask.Kind.Share(ref = list.ref) }
         }
     }
 }
