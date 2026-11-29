@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        fastestScreen()
         access = granted()
         if (access && !Lib.scanned) rescan()
         Navidrome.restore(lifecycleScope)
@@ -108,6 +109,19 @@ class MainActivity : ComponentActivity() {
         // settings:<section> (a page by its name, such as updates).
         val start = intent.getStringExtra("screen") ?: "home"
         setContent { App(start, Starts(!access, ::allow) { }, request) { request = null } }
+    }
+
+    /**
+     * Spotify draws at 120 Hz on the Oppo (its queue measured 8.3 ms a frame); without asking, ColorOS gives an app 90 Hz.
+     * So ask for the fastest mode up to 120 Hz at the screen's current size, as Spotify gets.
+     */
+    private fun fastestScreen() {
+        val screen = (if (android.os.Build.VERSION.SDK_INT >= 30) display else null) ?: @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val now = screen.mode
+        screen.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight && it.refreshRate <= 121f }
+            .maxByOrNull { it.refreshRate }
+            ?.let { best -> window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId } }
     }
 
     override fun onNewIntent(intent: Intent) {

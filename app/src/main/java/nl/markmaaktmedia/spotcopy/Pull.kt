@@ -42,6 +42,41 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/**
+ * How Spotify's big sheets move, measured on its queue on the Oppo (29 Nov 2026, 120 fps): Android's own bottom sheet
+ * physics. Every move slows down as Android's ViewDragHelper does it (quintic: fast at first, gently in), opening and
+ * closing in about 430 ms, settling after a drag in at most 600 ms. Let go, it closes when where it would end up (a
+ * tenth of a second at the finger's speed) is past half of the way down, else it goes back: dragged 36 % down and let go
+ * at 1300 px/s it came back, at 63 % it closed, and a short quick flick came back too.
+ */
+object SheetMotion {
+    val ease = androidx.compose.animation.core.Easing { t -> val u = 1f - t; 1f - u * u * u * u * u }
+
+    /** ViewDragHelper's time for [delta] px: from a tap or Back a quarter second plus the share of the [height]; after a drag from the finger's speed. */
+    fun ms(delta: Float, velocity: Float, width: Float, height: Float, minFling: Float): Int {
+        val d = abs(delta)
+        if (d < 0.5f) return 0
+        val v = abs(velocity)
+        val time = if (v >= minFling) {
+            val ratio = minOf(1f, d / width)
+            val half = width / 2f
+            val distance = half + half * kotlin.math.sin((ratio - 0.5f) * 0.3f * Math.PI.toFloat() / 2f)
+            4 * kotlin.math.round(1000f * distance / v).toInt()
+        } else ((d / height + 1f) * 256f).toInt()
+        return minOf(time, 600)
+    }
+
+    /** Where a sheet let go at [y] with speed [v] (px/s, down is positive) goes: [full] at the top, [half] where it opens, [h] closed. */
+    fun target(y: Float, v: Float, full: Float, half: Float, h: Float, minFling: Float): Float = when {
+        v <= -minFling -> if (y > half + 2f) half else full
+        (y + v * 0.1f - half) / (h - half) > 0.5f -> h
+        abs(v) < minFling -> if (abs(y - full) < abs(y - half)) full else half
+        else -> half
+    }
+
+    fun spec(ms: Int): AnimationSpec<Float> = androidx.compose.animation.core.tween(ms, easing = ease)
+}
+
 /** What a pull sheet's content needs: the scroll link for its list and the drag for its top. */
 class Pull(val nested: NestedScrollConnection, val head: Modifier)
 
@@ -62,23 +97,22 @@ fun PullSheet(open: Boolean, onClose: () -> Unit, top: Float, keepPlace: Boolean
         var y by remember { mutableFloatStateOf(h) }
         var job by remember { mutableStateOf<Job?>(null) }
 
-        fun go(to: Float, spec: AnimationSpec<Float>, then: () -> Unit = {}) {
+        val w = constraints.maxWidth.toFloat()
+        val minFling = android.view.ViewConfiguration.get(androidx.compose.ui.platform.LocalContext.current).scaledMinimumFlingVelocity.toFloat()
+        fun go(to: Float, v: Float = 0f, then: () -> Unit = {}) {
             job?.cancel()
-            job = scope.launch { animate(y, to, animationSpec = spec) { v, _ -> y = v }; then() }
+            val spec = SheetMotion.spec(SheetMotion.ms(to - y, v, w, h, minFling))
+            job = scope.launch { animate(y, to, animationSpec = spec) { a, _ -> y = a }; then() }
         }
         fun settle(v: Float) {
-            val to = when {
-                v > 1500f -> if (y < half - 2f) half else h
-                v < -1500f -> if (y > half + 2f) half else full
-                else -> listOf(full, half, h).minBy { abs(it - y) }
-            }
-            if (to == h) go(h, Motion.down) { close.value() } else go(to, Motion.up)
+            val to = SheetMotion.target(y, v, full, half, h, minFling)
+            if (to == h) go(h, v) { close.value() } else go(to, v)
         }
         // Where it stood when it was put away by the app (not dragged away), for coming back to it ([keepPlace]).
         var lastRest by remember { mutableFloatStateOf(half) }
         LaunchedEffect(open) {
-            if (open) go(if (keepPlace) lastRest else half, Motion.up)
-            else if (y < h) { if (y < h - 1f) lastRest = y; go(h, Motion.down) }
+            if (open) go(if (keepPlace) lastRest else half)
+            else if (y < h) { if (y < h - 1f) lastRest = y; go(h) }
         }
         if (!open && y >= h - 0.5f) return@BoxWithConstraints
 

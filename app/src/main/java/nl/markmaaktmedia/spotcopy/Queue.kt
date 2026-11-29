@@ -116,20 +116,20 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
         var editing by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf(emptySet<String>()) }
 
-        fun go(to: Float, spec: AnimationSpec<Float>, then: () -> Unit = {}) {
+        // Moves as Spotify's queue, measured frame by frame (SheetMotion): the same ease and times, the same rule for closing.
+        val w = constraints.maxWidth.toFloat()
+        val minFling = android.view.ViewConfiguration.get(androidx.compose.ui.platform.LocalContext.current).scaledMinimumFlingVelocity.toFloat()
+        fun go(to: Float, v: Float = 0f, then: () -> Unit = {}) {
             job?.cancel()
-            job = scope.launch { animate(y, to, animationSpec = spec) { v, _ -> y = v }; then() }
+            val spec = SheetMotion.spec(SheetMotion.ms(to - y, v, w, h, minFling))
+            job = scope.launch { animate(y, to, animationSpec = spec) { a, _ -> y = a }; then() }
         }
         fun settle(v: Float) {
-            val to = when {
-                v > 1500f -> if (y < half - 2f) half else h
-                v < -1500f -> if (y > half + 2f) half else full
-                else -> listOf(full, half, h).minBy { abs(it - y) }
-            }
-            if (to == h) go(h, Motion.down) { close.value() } else go(to, Motion.up)
+            val to = SheetMotion.target(y, v, full, half, h, minFling)
+            if (to == h) go(h, v) { close.value() } else go(to, v)
         }
         LaunchedEffect(open) {
-            if (open) go(half, Motion.up) else { editing = false; selected = emptySet(); if (y < h) go(h, Motion.down) }
+            if (open) go(half) else { editing = false; selected = emptySet(); if (y < h) go(h) }
         }
         val item = Now.item
         if (item == null || (!open && y >= h - 0.5f)) return@BoxWithConstraints
