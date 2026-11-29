@@ -305,6 +305,16 @@ object Navidrome {
         return problem
     }
 
+    /**
+     * An edited playlist (songs moved or taken out), saved when you tap Save: createPlaylist with the playlist's id puts
+     * these songs in, in this order, and keeps its name, comment and who can see it.
+     */
+    suspend fun replacePlaylistSongs(id: String, keys: List<String>): String? {
+        val problem = write("createPlaylist", "playlistId" to id, *ids(keys).map { "songId" to it }.toTypedArray())
+        if (problem == null) playlists = playlists.map { if (it.id == id) it.copy(songs = keys.filter { k -> k.startsWith("nd:") }) else it }
+        return problem
+    }
+
     /** Forget the copy of the library saved on this phone (Developer options); the next read starts from nothing. */
     fun forgetCache() { saved?.delete() }
 
@@ -362,6 +372,8 @@ object Navidrome {
     fun stream(id: String) = (if (quality > 0) url(server!!, user, token, salt, "stream", "id" to id, "maxBitRate" to "$quality", "format" to "mp3")
         else url(server!!, user, token, salt, "stream", "id" to id)).toString()
     fun cover(id: String) = url(server!!, user, token, salt, "getCoverArt", "id" to id, "size" to "600").toString()
+    /** The song's own file as it is on the server (Subsonic "download": never transcoded), for a copy on this phone. Reads only. */
+    fun downloadUrl(id: String): String? = server?.let { url(it, user, token, salt, "download", "id" to id).toString() }
 
     /** What the server knows about a song's file: format, bit rate, sample rate, bit depth and size. Reads only. */
     suspend fun fileInfo(item: Item): FileInfo? = withContext(Dispatchers.IO) {
@@ -370,6 +382,15 @@ object Navidrome {
             get(base, user, token, salt, "getSong", "id" to item.key.removePrefix("nd:"))?.optJSONObject("song")?.let { s ->
                 FileInfo(s.optString("suffix").uppercase(), s.optInt("bitRate"), s.optInt("samplingRate"), s.optInt("bitDepth"), s.optLong("size"))
             }
+        }.getOrNull()
+    }
+
+    /** An album's release date (OpenSubsonic) as year, month and day (0 when not known), or null. Reads only. */
+    suspend fun releaseDate(albumId: String): Triple<Int, Int, Int>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            get(base, user, token, salt, "getAlbum", "id" to albumId.removePrefix("nd:"))?.optJSONObject("album")?.optJSONObject("releaseDate")
+                ?.let { d -> Triple(d.optInt("year"), d.optInt("month"), d.optInt("day")).takeIf { it.first > 0 } }
         }.getOrNull()
     }
 

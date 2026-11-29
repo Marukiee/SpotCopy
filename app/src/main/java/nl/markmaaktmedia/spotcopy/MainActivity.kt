@@ -386,6 +386,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             ProfilePanel { d -> drawer = false; push(d) }
         }
         OnboardingScreen(starts)
+        // What a list page opens over everything: Add to this playlist, Edit playlist, Sort and removing a download.
+        PageLayers()
         Toaster(Modifier.align(Alignment.BottomCenter))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }

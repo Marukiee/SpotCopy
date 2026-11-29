@@ -12,7 +12,8 @@
 - [x] Playback with Media3
 - [x] Music on this phone (MediaStore)
 - [x] Navidrome (Subsonic API): library, covers, streaming, lyrics
-- [ ] Navidrome: copies on the phone (download), stars and play counts back to the server (only after a test on a pretend server)
+- [x] Navidrome: copies on the phone (download): the original files into Music/SpotCopy, only reads from the server; removing deletes only what SpotCopy saved (not yet tried on a real server)
+- [ ] Navidrome: stars and play counts back to the server (only after a test on a pretend server)
 - [x] Sonos: find speakers, play, group, volume (tried on pretend speakers only)
 - [ ] Sonos: try on the real speakers (with Mark), group volume
 - [x] PixelPlayer's remote player: another phone plays the queue over Bluetooth (tried on a pretend phone only)

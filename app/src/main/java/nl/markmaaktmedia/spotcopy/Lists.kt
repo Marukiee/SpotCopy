@@ -22,6 +22,29 @@ object Lists {
 
     fun canChange(id: String) = !server(id) && Store.playlists.any { it.id == id } || Navidrome.playlists.any { "nd:" + it.id == id && it.mine }
 
+    /** Your own playlists you can add to, edit and sort (Spotify's Add, Edit and Sort): not the mixes, the next sync would undo it. */
+    fun editable(id: String) = canChange(id) && Navidrome.playlists.none { "nd:" + it.id == id && MixSync.isMix(it) }
+
+    /** A playlist's song keys as stored, in order, including songs this phone can't find (they stay where they are when editing). */
+    fun keys(id: String): List<String> =
+        Navidrome.playlists.firstOrNull { "nd:" + it.id == id }?.songs ?: Store.playlists.firstOrNull { it.id == id }?.songs ?: emptyList()
+
+    /**
+     * Saves an edited playlist, once, when you tap Save: the new name and the songs (taken out or moved), each only when
+     * it changed. On the server the songs are replaced in one go, then the name, one after the other so neither undoes the other.
+     */
+    fun saveEdit(id: String, name: String?, keys: List<String>?) {
+        if (!server(id)) { keys?.let { Store.setPlaylistSongs(id, it) }; name?.let { Store.renamePlaylist(id, it) }; return }
+        if (name == null && keys == null) return
+        scope.launch {
+            val nd = id.removePrefix("nd:")
+            var problem: String? = null
+            if (keys != null) problem = Navidrome.replacePlaylistSongs(nd, keys)
+            if (problem == null && name != null) problem = Navidrome.renamePlaylist(nd, name)
+            problem?.let(Toast::show)
+        }
+    }
+
     private fun serverKeys(items: List<Item>) = items.mapNotNull { Lib.onServer(it)?.key }
 
     private fun report(problem: String?, done: String) = Toast.show(problem ?: done)

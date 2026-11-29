@@ -1,6 +1,13 @@
 package nl.markmaaktmedia.spotcopy
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -9,86 +16,236 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Where something sits in the page's list: the item it is in (by key) and how far down that item. */
+private class Spot(val key: String, val at: Dp)
+
+/** Spotify's Liked Songs header on Android (measured on the Oppo): #233480 at the top, #121212 from 171 dp under the status bar. */
+private val LikedTop = Color(0xFF233480)
+private val LikedBar = Color(0xFF1C2A66)
 
 /**
- * The page for an album, a playlist, a mix or an artist, at Spotify's measures (dp under the status bar, taken from
- * screenshots at the same density). The cover shrinks and fades as the list goes up, and a bar in the cover's colour
- * with the title takes its place; the back and more buttons stay put on their dark rounds.
+ * The page for an album, a playlist, a mix, Liked Songs or an artist, at Spotify's measures (dp under the status bar,
+ * taken from screenshots at the same density). The cover shrinks and fades as the list goes up and the bar takes the
+ * cover's colour; once the big title has gone under the bar, the bar's own title fades in, centred, rising a little.
+ * The green play button goes up with the list and then stays on the bar's lower edge. Pull the list down for
+ * "Find in playlist" and Sort.
  */
 @Composable
 fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val header = tintColor(c.tint, 0.46f)
-    val list = rememberLazyListState()
     val density = LocalDensity.current
-    val headerPx = with(density) { (if (c.kind == Kind.Artist) 320.dp else 266.dp).toPx() }
-    // How far the header has gone: 0 at rest, 1 once the title has passed under the bar.
-    val gone by remember { derivedStateOf { if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / headerPx).coerceIn(0f, 1f) } }
-    val playingHere = Now.from == c.ref
-    val play = { if (playingHere) Now.toggle() else Now.play(c, 0) }
-    val shuffle = { if (playingHere) Now.toggleShuffle() else Now.play(c, -1, shuffled = true) }
+    val back by rememberUpdatedState(onBack)
+    CloseWhenGone(c.ref) { back() }
 
-    Box(Modifier.fillMaxSize().background(C.bg)) {
-        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 190.dp)) {
-            if (c.kind == Kind.Artist) artistPage(c, top, { gone }, playingHere, play, shuffle, open)
-            else {
-                item {
-                    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to header, 1f to C.bg))) {
-                        Box(
-                            Modifier.fillMaxWidth().padding(top = top + 18.7.dp)
-                                .graphicsLayer { val s = 1f - gone * 0.25f; scaleX = s; scaleY = s; alpha = (1f - gone * 1.6f).coerceAtLeast(0f); translationY = gone * headerPx * 0.2f },
-                            contentAlignment = Alignment.TopCenter,
-                        ) { ArtView(c.art, 247.6.dp, 4.dp, Modifier.shadow(24.dp, RoundedCornerShape(4.dp))) }
-                    }
-                }
-                item { CollectionHead(c, playingHere, play, shuffle, open) }
-                if (c.items.isEmpty()) item { EmptyList(c) }
-                itemsIndexed(c.items, key = { i, it -> "$i/${it.key}" }) { i, item -> TrackRow(c, i, item) }
+    val artist = c.kind == Kind.Artist
+    // Spotify's Liked Songs has no cover: the title straight on the colour.
+    val plain = c.ref == Ref.Liked || c.ref is Ref.LikedBy
+    val findable = c.kind == Kind.Playlist && c.items.isNotEmpty()
+    val ownId = (c.ref as? Ref.Playlist)?.id?.takeIf { Lists.editable(it) }
+
+    var query by remember(c.ref) { mutableStateOf("") }
+    var finding by remember(c.ref) { mutableStateOf(false) }
+    var genre by remember(c.ref) { mutableStateOf<String?>(null) }
+    val sort = if (findable) ListSorts.of(c.ref) else ListSort.Custom
+    val genres = remember(c.items, c.ref) { if (c.ref == Ref.Liked) genresIn(c.items) else emptyList() }
+    val shown = remember(c.items, sort, query, genre, finding) { arrange(c, sort, if (finding) query else "", genre) }
+    // What the page shows and plays: the songs in the order and filter chosen here.
+    val view = if (shown === c.items) c else c.copy(items = shown)
+    val playingHere = Now.from == c.ref
+    val play = { if (playingHere) Now.toggle() else Now.play(view, 0) }
+    val shuffle = { if (playingHere) Now.toggleShuffle() else Now.play(view, -1, shuffled = true) }
+
+    val list = rememberLazyListState()
+    // Pulled down at the top: how far "Find in playlist" has come out (px).
+    var reveal by remember(c.ref) { mutableFloatStateOf(0f) }
+    if (finding) {
+        FindInList(c, view, top, query, { query = it }) { finding = false; query = "" }
+        return
+    }
+
+    val barPx = with(density) { (top + 56.dp).toPx() }
+    val title = when { artist -> Spot("artist-head", top + 306.dp); plain -> Spot("head", top + 80.8.dp); else -> Spot("head", 46.9.dp) }
+    val playAt = when { artist -> Spot("artist-actions", 65.5.dp); plain -> Spot("head", top + 148.5.dp); else -> Spot("head", 155.6.dp) }
+    val playEnd = when { artist -> 16.dp; plain -> 20.2.dp; else -> 14.2.dp }
+    val headerPx = with(density) { (if (artist) 320.dp else 266.dp).toPx() }
+    // How far the cover has gone: 0 at rest, 1 once it has passed under the bar.
+    val gone by remember { derivedStateOf { if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / headerPx).coerceIn(0f, 1f) } }
+
+    val findPx = with(density) { (if (plain) 44.dp else 82.dp).toPx() }
+    val pull = remember(c.ref, findable, findPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y >= 0f || reveal <= 0f) return Offset.Zero
+                val used = max(available.y, -reveal)
+                reveal += used
+                return Offset(0f, used)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!findable || source != NestedScrollSource.UserInput || available.y <= 0f || reveal >= findPx) return Offset.Zero
+                val used = min(available.y, findPx - reveal)
+                reveal += used
+                return Offset(0f, used)
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (reveal <= 0f || reveal >= findPx) return Velocity.Zero
+                // Past half, or a flick down, and it stays out; else it goes back in.
+                val to = if (available.y > 600f || (available.y > -600f && reveal > findPx / 2)) findPx else 0f
+                animate(reveal, to, animationSpec = tween(200, easing = FastOutSlowInEasing)) { v, _ -> reveal = v }
+                return available
             }
         }
-        // The bar at the top: the colour and the title once the header has gone.
-        Box(Modifier.fillMaxWidth().height(top + 56.dp).graphicsLayer { alpha = ((gone - 0.6f) / 0.4f).coerceIn(0f, 1f) }.background(tintColor(c.tint, 0.3f)))
-        Txt(
-            c.title, 16f,
-            Modifier.padding(top = top + 16.dp, start = 64.dp, end = 64.dp).graphicsLayer { alpha = ((gone - 0.75f) / 0.25f).coerceIn(0f, 1f) },
-            weight = Bold,
-        )
-        // Back and more on dark rounds, 40 dp, centred 25.9 dp under the status bar, as on Spotify.
-        RoundButton(G.Back, 19.4.dp, "Back", Modifier.padding(top = top + 5.9.dp, start = 15.8.dp), onBack)
-        RoundButton(G.MoreVert, 17.5.dp, "More", Modifier.align(Alignment.TopEnd).padding(top = top + 5.9.dp, end = 16.2.dp)) { Menus.open = Menu(list = c) }
     }
+
+    /** Where [spot] is on the screen now (px), very far up once its item has scrolled away, NaN before the first layout. */
+    fun y(spot: Spot): Float {
+        val items = list.layoutInfo.visibleItemsInfo
+        val hit = items.firstOrNull { it.key == spot.key }
+        return when {
+            hit != null -> hit.offset + reveal + with(density) { spot.at.toPx() }
+            items.isEmpty() -> Float.NaN
+            else -> -100_000f
+        }
+    }
+    val fadePx = with(density) { (if (plain) 24.dp else 100.dp).toPx() }
+    fun barShown(): Float { val t = y(title); return if (t.isNaN()) 0f else ((barPx + fadePx - t) / fadePx).coerceIn(0f, 1f) }
+    val titleUnder by remember(c.ref, barPx) { derivedStateOf { val t = y(title); !t.isNaN() && t < barPx } }
+    val solid by remember(c.ref, barPx) { derivedStateOf { barShown() > 0.5f } }
+    // The bar's title: fades in and rises 6 dp in 220 ms when the big title has gone under the bar, and back out.
+    val titleIn = remember(c.ref) { Animatable(0f) }
+    LaunchedEffect(titleUnder) { titleIn.animateTo(if (titleUnder) 1f else 0f, tween(if (titleUnder) 220 else 160, easing = FastOutSlowInEasing)) }
+    val headColor = if (plain) LikedTop else tintColor(c.tint, 0.46f)
+
+    Box(Modifier.fillMaxSize().background(C.bg)) {
+        // Pulled down: the header's colour above it, so the page doesn't show black there.
+        if (reveal > 0f) Box(Modifier.fillMaxWidth().height(top + 24.dp + with(density) { reveal.toDp() }).background(headColor))
+        LazyColumn(
+            Modifier.fillMaxSize().offset { IntOffset(0, reveal.roundToInt()) }.nestedScroll(pull),
+            state = list, contentPadding = PaddingValues(bottom = 190.dp),
+        ) {
+            when {
+                artist -> artistPage(c, top, { gone }, playingHere, shuffle, open)
+                plain -> {
+                    item(key = "head") {
+                        LikedHead(c, top, playingHere, shuffle, genres, genre, { genre = it }, if (c.ref == Ref.Liked) ({ Layer.page = Layer.Page.Add(c.ref) }) else null)
+                    }
+                    if (c.items.isEmpty()) item(key = "empty") { EmptyList(c) }
+                    rows(view)
+                }
+                else -> {
+                    item(key = "cover") {
+                        Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to headColor, 1f to C.bg))) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = top + 18.7.dp)
+                                    .graphicsLayer { val s = 1f - gone * 0.25f; scaleX = s; scaleY = s; alpha = (1f - gone * 1.6f).coerceAtLeast(0f); translationY = gone * headerPx * 0.2f },
+                                contentAlignment = Alignment.TopCenter,
+                            ) { ArtView(c.art, 247.6.dp, 4.dp, Modifier.shadow(24.dp, RoundedCornerShape(4.dp))) }
+                        }
+                    }
+                    item(key = "head") { CollectionHead(c, playingHere, shuffle, ownId, open) }
+                    if (c.items.isEmpty()) item(key = "empty") { if (ownId != null) EmptyOwn(c.ref) else EmptyList(c) }
+                    rows(view)
+                    if (c.kind == Kind.Album && c.items.isNotEmpty()) item(key = "about") { AlbumFooter(c, open) }
+                }
+            }
+        }
+        // "Find in playlist" and Sort, coming out from under the bar as the page is pulled down.
+        if (findable && reveal > 0f) FindRow(
+            if (plain) "Find in Liked Songs" else "Find in playlist",
+            Modifier.offset { IntOffset(0, (with(density) { (top + 52.dp).toPx() } - findPx + reveal).roundToInt()) }.graphicsLayer { alpha = (reveal / findPx).coerceIn(0f, 1f) },
+            onFind = { finding = true; reveal = 0f },
+            onSort = { Layer.sheet = Layer.Sheet.Sort(c.ref) },
+        )
+        // The bar at the top: the colour once the header has gone (it takes taps then, so they don't fall through).
+        Box(
+            Modifier.fillMaxWidth().height(top + 56.dp).graphicsLayer { alpha = barShown() }.background(if (plain) LikedBar else tintColor(c.tint, 0.3f))
+                .then(if (solid) Modifier.tap() else Modifier),
+        )
+        Box(
+            Modifier.fillMaxWidth().padding(top = top + 5.9.dp).height(40.dp)
+                .graphicsLayer { alpha = titleIn.value; translationY = (1f - titleIn.value) * 6.dp.toPx() },
+            contentAlignment = Alignment.Center,
+        ) { Txt(c.title, 16f, Modifier.padding(horizontal = 64.dp), weight = Bold, align = TextAlign.Center) }
+        // The play button: with the list, then on the bar's lower edge (Spotify keeps it there, so play is always at hand).
+        if (view.items.isNotEmpty()) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(end = playEnd).graphicsLayer {
+                    val p = y(playAt)
+                    alpha = if (p.isNaN()) 0f else 1f
+                    translationY = if (p.isNaN()) -10_000f else max(p, barPx) - 24.dp.toPx()
+                },
+            ) { GreenPlay(48.dp, playing = playingHere && Now.playing, onClick = play) }
+        }
+        // Back and more on dark rounds, 40 dp, centred 25.9 dp under the status bar, as on Spotify. Liked Songs has no dots.
+        RoundButton(G.Back, 19.4.dp, "Back", Modifier.padding(top = top + 5.9.dp, start = 15.8.dp)) { back() }
+        if (!plain) RoundButton(G.MoreVert, 17.5.dp, "More", Modifier.align(Alignment.TopEnd).padding(top = top + 5.9.dp, end = 16.2.dp)) { Menus.open = Menu(list = c) }
+    }
+}
+
+/** After a playlist is deleted (or an album leaves the library) the page goes, as Spotify's does; once, and never for a page that never was. */
+@Composable
+private fun CloseWhenGone(ref: Ref, close: () -> Unit) {
+    val watched = ref is Ref.Playlist || ref is Ref.AlbumOf
+    val here = watched && Lib.exists(ref)
+    var seen by remember(ref) { mutableStateOf(false) }
+    var closed by remember(ref) { mutableStateOf(false) }
+    LaunchedEffect(here) {
+        if (here) seen = true
+        else if (watched && seen && !closed) { closed = true; close() }
+    }
+}
+
+private fun LazyListScope.rows(view: Collection) {
+    itemsIndexed(view.items, key = { i, it -> "$i/${it.key}" }) { i, item -> TrackRow(view, i, item) }
 }
 
 @Composable
@@ -98,9 +255,53 @@ private fun RoundButton(icon: G, height: Dp, label: String, modifier: Modifier, 
     }
 }
 
-/** Title, owner, the line under it and the action row, at the measured places. */
+/** The row "Find in playlist" and Sort that comes out when the page is pulled down. */
 @Composable
-private fun CollectionHead(c: Collection, playingHere: Boolean, play: () -> Unit, shuffle: () -> Unit, open: (Ref) -> Unit) {
+private fun FindRow(hint: String, modifier: Modifier, onFind: () -> Unit, onSort: () -> Unit) {
+    val field = Color.White.copy(alpha = 0.1f)
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(field).press(0.98f, onFind).padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(G.SearchField, 17.dp, C.text)
+            Txt(hint, 14f, Modifier.padding(start = 10.dp), color = C.text.copy(alpha = 0.8f))
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(field).label("Sort").press(0.95f, onSort).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+            Txt("Sort", 14f, weight = Bold)
+        }
+    }
+}
+
+/** Typing in "Find in playlist": the field on top with the keyboard, only the songs that match under it. Back or Cancel ends it. */
+@Composable
+private fun FindInList(c: Collection, view: Collection, top: Dp, query: String, onQuery: (String) -> Unit, onDone: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    BackHandler(enabled = Menus.open == null && Ask.open == null && Layer.sheet == null && Layer.page == null) { onDone() }
+    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    Column(Modifier.fillMaxSize().background(C.bg)) {
+        Row(Modifier.padding(top = top).fillMaxWidth().height(60.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            FindField(query, onQuery, if (c.ref == Ref.Liked || c.ref is Ref.LikedBy) "Find in Liked Songs" else "Find in playlist", Modifier.weight(1f), focus)
+            Txt("Cancel", 15f, Modifier.press(0.95f, onDone).padding(horizontal = 16.dp, vertical = 10.dp), weight = Bold)
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 190.dp + ime)) {
+            if (query.isNotBlank() && view.items.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(top = 48.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Txt("Couldn't find “$query”", 18f, weight = Bold, align = TextAlign.Center, lines = 2)
+                    Spacer(Modifier.height(8.dp))
+                    Txt("Try searching again using a different spelling or keyword.", 14f, color = C.sub, align = TextAlign.Center, lines = 2)
+                }
+            }
+            rows(view)
+        }
+    }
+}
+
+/** Title, owner, the line under it and the action row, at the measured places; your own playlists get Add, Edit and Sort. */
+@Composable
+private fun CollectionHead(c: Collection, playingHere: Boolean, shuffle: () -> Unit, ownId: String?, open: (Ref) -> Unit) {
     val context = LocalContext.current
     Column {
         Spacer(Modifier.height(24.4.dp))
@@ -117,7 +318,8 @@ private fun CollectionHead(c: Collection, playingHere: Boolean, play: () -> Unit
         Spacer(Modifier.height(14.45.dp))
         Txt(meta(c), 13.5f, Modifier.padding(horizontal = 16.dp).height(17.5.dp), color = C.sub)
         Spacer(Modifier.height(10.3.dp))
-        Row(Modifier.fillMaxWidth().padding(end = 12.2.dp).height(52.2.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Spotify (ref/ic-album): the play button is 48 dp, its right edge 14.2 dp in; it is drawn over the page (see above).
+        Row(Modifier.fillMaxWidth().padding(end = 14.2.dp).height(52.2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (c.kind == Kind.Album) {
                 var saved by remember(c.ref) { mutableStateOf(Store.flag("saved:" + c.ref.code(), true)) }
                 Box(
@@ -128,10 +330,7 @@ private fun CollectionHead(c: Collection, playingHere: Boolean, play: () -> Unit
                 ) { if (saved) Icon(G.Check, 22.5.dp, C.green) else Icon(G.AddCircle, 22.5.dp, C.sub) }
             }
             if (c.items.isNotEmpty()) {
-                // Green when every song is on this phone; grey when it streams from Navidrome.
-                Box(Modifier.size(48.4.dp).label(if (c.local) "On this phone" else "Streams from Navidrome"), contentAlignment = Alignment.Center) {
-                    if (c.local) Icon(G.Downloaded, 22.5.dp, C.green, back = C.bg) else Icon(G.Download, 22.5.dp, C.sub)
-                }
+                DownloadButton(c)
                 Box(
                     Modifier.size(48.4.dp).label("Share").press(0.9f) { share(context, if (c.kind == Kind.Album) "${c.title} by ${c.owner}" else c.title) },
                     contentAlignment = Alignment.Center,
@@ -140,10 +339,88 @@ private fun CollectionHead(c: Collection, playingHere: Boolean, play: () -> Unit
             Spacer(Modifier.weight(1f))
             if (c.items.isNotEmpty()) {
                 ShuffleButton(Now.shuffle && playingHere, shuffle)
-                GreenPlay(52.2.dp, playing = playingHere && Now.playing, onClick = play)
+                Spacer(Modifier.width(1.6.dp))
+                Spacer(Modifier.size(48.dp))
+            }
+        }
+        if (ownId != null) OwnPills(ownId, c.ref)
+    }
+}
+
+/** Spotify's pills under the buttons of your own playlist. */
+@Composable
+private fun OwnPills(id: String, ref: Ref) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill(G.Plus, "Add") { Layer.page = Layer.Page.Add(ref) }
+        Pill(G.Pencil, "Edit") { Layer.page = Layer.Page.Edit(id) }
+        Pill(G.Sort, "Sort") { Layer.sheet = Layer.Sheet.Sort(ref) }
+        Pill(null, "Name & details") { Layer.page = Layer.Page.Edit(id) }
+    }
+}
+
+@Composable
+private fun Pill(icon: G?, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.height(32.dp).clip(CircleShape).background(C.chip).label(label).press(0.95f, onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) { Icon(icon, 14.dp, C.text, back = C.chip); Spacer(Modifier.width(6.dp)) }
+        Txt(label, 13f, weight = Bold)
+    }
+}
+
+/**
+ * Spotify's Liked Songs header (sq/21 on the Oppo): no cover; on the blue the title and the number of songs, the row
+ * with download, shuffle and play, genre chips that scroll sideways and filter the list, and "Add to this playlist".
+ */
+@Composable
+private fun LikedHead(
+    c: Collection, top: Dp, playingHere: Boolean, shuffle: () -> Unit,
+    genres: List<String>, genre: String?, onGenre: (String?) -> Unit, onAdd: (() -> Unit)?,
+) {
+    val end = with(LocalDensity.current) { (top + 171.4.dp).toPx() }
+    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to LikedTop, 1f to C.bg, startY = 0f, endY = end))) {
+        Spacer(Modifier.height(top + 58.7.dp))
+        Txt(c.title, 24f, Modifier.padding(horizontal = 16.dp).height(28.6.dp), weight = Bold, lines = 1)
+        Spacer(Modifier.height(8.3.dp))
+        val line = if (c.ref is Ref.LikedBy) "${Lib.songs(c.items.size)} • ${c.ref.artist}" else Lib.songs(c.items.size)
+        Txt(line, 13f, Modifier.padding(horizontal = 16.dp).height(17.5.dp), color = C.sub)
+        Spacer(Modifier.height(9.3.dp))
+        Row(Modifier.fillMaxWidth().height(52.2.dp).padding(start = 4.dp, end = 20.2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (c.items.isNotEmpty()) DownloadButton(c)
+            Spacer(Modifier.weight(1f))
+            if (c.items.isNotEmpty()) {
+                ShuffleButton(Now.shuffle && playingHere, shuffle)
+                Spacer(Modifier.width(1.5.dp))
+                Spacer(Modifier.size(48.dp))
+            }
+        }
+        if (genres.isNotEmpty()) {
+            Spacer(Modifier.height(18.3.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Fold(genre != null) { Row { ClearChip { onGenre(null) }; Spacer(Modifier.width(8.dp)) } }
+                genres.forEach { g ->
+                    Fold(genre == null || genre == g) { Row { GenreChip(g, genre == g) { onGenre(if (genre == g) null else g) }; Spacer(Modifier.width(8.dp)) } }
+                }
+            }
+        }
+        if (onAdd != null) {
+            Spacer(Modifier.height(if (genres.isNotEmpty()) 11.9.dp else 8.dp))
+            Row(Modifier.fillMaxWidth().height(64.dp).press(0.98f, onAdd).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).background(C.tile), contentAlignment = Alignment.Center) { Icon(G.Plus, 22.dp, C.sub, back = C.tile) }
+                Txt("Add to this playlist", 16f, Modifier.padding(start = 13.dp))
             }
         }
     }
+}
+
+/** A genre chip on Liked Songs (measured: 32 dp high, 13 sp, 8 dp apart); green with black text when chosen. */
+@Composable
+private fun GenreChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(32.dp).clip(CircleShape).background(if (selected) C.green else C.chip).press(0.95f, onClick).padding(horizontal = 10.5.dp),
+        contentAlignment = Alignment.Center,
+    ) { Txt(label, 13f, color = if (selected) Color.Black else C.text) }
 }
 
 private fun meta(c: Collection) = when (c.kind) {
@@ -153,6 +430,12 @@ private fun meta(c: Collection) = when (c.kind) {
 }
 
 private fun hours(min: Int) = if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
+
+/** How long an album plays, as Spotify writes it under the songs: "23 min" or "1 hr 5 min". */
+private fun length(c: Collection): String {
+    val min = c.items.sumOf { it.track.seconds } / 60
+    return if (min >= 60) "${min / 60} hr ${min % 60} min" else "$min min"
+}
 
 /** How often a song was played: on the server (Navidrome counts it) plus here. */
 fun playsOf(item: Item) = item.track.plays + (Store.songPlays[item.key] ?: 0)
@@ -171,33 +454,82 @@ private fun EmptyList(c: Collection) {
     }
 }
 
+/** Spotify's new, empty playlist: "Let's start building your playlist" and the white "Add to this playlist". */
+@Composable
+private fun EmptyOwn(ref: Ref) {
+    Column(Modifier.fillMaxWidth().padding(top = 40.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Txt("Let's start building your playlist", 20f, weight = Bold, align = TextAlign.Center, lines = 2)
+        Spacer(Modifier.height(20.dp))
+        Box(
+            Modifier.height(48.dp).clip(CircleShape).background(Color.White).press(0.96f) { Layer.page = Layer.Page.Add(ref) }.padding(horizontal = 28.dp),
+            contentAlignment = Alignment.Center,
+        ) { Txt("Add to this playlist", 15f, color = Color.Black, weight = Bold) }
+    }
+}
+
 /**
- * The artist page, with only what is useful for your own music: the most played songs with their play counts,
- * the albums, and your playlists the artist is in. No follow, no events, no about.
+ * Under an album's songs, as on Spotify: the release date, the number of songs and how long, the artist, "More by" the
+ * artist, and the copyright lines when the tags have them.
  */
-private fun androidx.compose.foundation.lazy.LazyListScope.artistPage(
-    c: Collection, top: Dp, gone: () -> Float, playingHere: Boolean, play: () -> Unit, shuffle: () -> Unit, open: (Ref) -> Unit,
-) {
-    item { ArtistHeader(c, top, gone) }
-    item {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Spacer(Modifier.height(12.dp))
-            Txt(meta(c), 14f, color = C.sub)
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.offset(x = (-12).dp).size(48.dp).label("More").press(0.9f) { Menus.open = Menu(list = c) }, contentAlignment = Alignment.Center) {
-                    Icon(G.MoreVert, 17.5.dp, C.sub)
-                }
-                Spacer(Modifier.weight(1f))
-                ShuffleButton(Now.shuffle && playingHere, shuffle)
-                GreenPlay(52.2.dp, playing = playingHere && Now.playing, onClick = play)
-            }
-            Txt("Popular", 22f, Modifier.padding(top = 8.dp, bottom = 8.dp), weight = Bold)
+@Composable
+private fun AlbumFooter(c: Collection, open: (Ref) -> Unit) {
+    val a = c.album ?: return
+    val context = LocalContext.current
+    LaunchedEffect(a.id) { AlbumInfo.load(context.applicationContext, a) }
+    val info = AlbumInfo.of(a)
+    Column {
+        Spacer(Modifier.height(24.dp))
+        val date = info?.date ?: a.year
+        if (date.isNotEmpty()) Txt(date, 14f, Modifier.padding(horizontal = 16.dp))
+        Txt("${Lib.songs(c.items.size)} • ${length(c)}", 14f, Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp), color = C.sub)
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().height(64.dp).press(0.98f) { open(Ref.Artist(a.artist)) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(Lib.cover(a.artist) ?: a.cover, 48.dp, 24.dp)
+            Txt(a.artist, 16f, Modifier.padding(start = 12.dp), weight = Bold)
+        }
+        val more = Lib.albumsBy(a.artist).filter { it.id != a.id }.sortedByDescending { it.year }
+        if (more.isNotEmpty()) {
+            SectionTitle("More by ${a.artist}")
+            CollectionRow(more.map { m -> Lib.open(Ref.AlbumOf(m.id)).copy(subtitle = m.year) }, open)
+        }
+        if (info != null && (info.copyright.isNotEmpty() || info.phonographic.isNotEmpty())) {
+            Spacer(Modifier.height(24.dp))
+            if (info.copyright.isNotEmpty()) Txt(info.copyright, 12f, Modifier.padding(horizontal = 16.dp), color = C.sub, lines = 3)
+            if (info.phonographic.isNotEmpty()) Txt(info.phonographic, 12f, Modifier.padding(horizontal = 16.dp), color = C.sub, lines = 3)
         }
     }
-    item {
+}
+
+/**
+ * The artist page, with only what is useful for your own music: your liked songs by them, the most played songs with
+ * their play counts, their releases, and your playlists the artist is in. No follow, no events, no about.
+ */
+private fun LazyListScope.artistPage(
+    c: Collection, top: Dp, gone: () -> Float, playingHere: Boolean, shuffle: () -> Unit, open: (Ref) -> Unit,
+) {
+    item(key = "artist-head") { ArtistHeader(c, top, gone) }
+    item(key = "artist-actions") {
+        // Spotify keeps the dots only at the top right; without Follow the left of this row stays empty.
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(12.dp))
+            Txt(meta(c), 14f, Modifier.height(17.5.dp), color = C.sub)
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                ShuffleButton(Now.shuffle && playingHere, shuffle)
+                Spacer(Modifier.width(1.6.dp))
+                Spacer(Modifier.size(48.dp))
+            }
+        }
+    }
+    item(key = "artist-liked") {
+        val liked = Lib.likedBy(c.title)
+        if (liked.isNotEmpty()) LikedByRow(c.title, liked.size) { open(Ref.LikedBy(c.title)) }
+    }
+    item(key = "artist-popular") {
         var more by remember(c.ref) { mutableStateOf(false) }
         val popular = c.items.withIndex().sortedByDescending { playsOf(it.value) }
         Column {
+            Txt("Popular", 22f, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp), weight = Bold)
             popular.take(if (more) 10 else 5).forEachIndexed { n, (i, item) -> TrackRow(c, i, item, number = n + 1) }
             if (popular.size > 5) Txt(
                 if (more) "Show less" else "See more", 14f,
@@ -205,19 +537,63 @@ private fun androidx.compose.foundation.lazy.LazyListScope.artistPage(
             )
         }
     }
-    item {
-        val albums = Lib.albumsBy(c.title).sortedByDescending { it.year }
-        if (albums.isNotEmpty()) {
-            SectionTitle("Discography")
-            CollectionRow(albums.map { a -> Lib.open(Ref.AlbumOf(a.id)).copy(subtitle = listOf(a.year, "Album").filter { it.isNotEmpty() }.joinToString(" • ")) }, open)
-        }
-    }
+    item(key = "artist-releases") { PopularReleases(c.title, open) }
     // Appears on: your own playlists with songs by this artist.
-    item {
+    item(key = "artist-appears") {
         val mine = Lists.yours().map { Lib.open(Ref.Playlist(it.first)) }.filter { p -> p.items.any { it.album.artist == c.title || it.track.artist.contains(c.title) } }
         if (mine.isNotEmpty()) {
             SectionTitle("Appears on")
             CollectionRow(mine, open)
+        }
+    }
+}
+
+/**
+ * Spotify's "Liked songs" row on an artist page (ref/00-now): the artist's picture with a green heart on a dark round at
+ * its corner, "Liked songs", "14 songs • Artist", and an arrow. Opens your liked songs by this artist.
+ */
+@Composable
+private fun LikedByRow(artist: String, count: Int, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(72.dp).press(0.98f, onClick).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp)) {
+            Cover(Lib.cover(artist), 48.dp, 24.dp)
+            Box(Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp).size(20.dp).clip(CircleShape).background(C.bg), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.size(12.dp, 12.dp * 117f / 125f)) { drawPath(likedHeart(size.width), C.green) }
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Txt("Liked songs", 16f)
+            Txt("${Lib.songs(count)} • $artist", 14f, color = C.sub)
+        }
+        Icon(G.Chevron, 15.dp, C.sub)
+    }
+}
+
+/**
+ * Spotify's "Popular releases": the releases under each other (cover, title, "2024 • Album"), the newest first as
+ * "Latest release", then the most played; "See discography" shows the rest.
+ */
+@Composable
+private fun PopularReleases(artist: String, open: (Ref) -> Unit) {
+    val albums = Lib.albumsBy(artist)
+    if (albums.isEmpty()) return
+    var all by remember(artist) { mutableStateOf(false) }
+    val latest = albums.maxWithOrNull(compareBy<Album>({ it.year }, { it.added }))
+    val rest = albums.filter { it !== latest }.sortedByDescending { a -> Lib.items(a).sumOf { playsOf(it) } }
+    val ordered = listOfNotNull(latest) + rest
+    Column {
+        Txt("Popular releases", 22f, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp), weight = Bold)
+        ordered.take(if (all) ordered.size else 4).forEach { a ->
+            Row(Modifier.fillMaxWidth().height(80.dp).press(0.98f) { open(Ref.AlbumOf(a.id)) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Cover(a.cover, 64.dp, 4.dp)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Txt(a.title, 16f)
+                    Txt(listOf(if (a === latest && albums.size > 1) "Latest release" else a.year, "Album").filter { it.isNotEmpty() }.joinToString(" • "), 14f, color = C.sub)
+                }
+            }
+        }
+        if (!all && ordered.size > 4) Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+            OutlinePill("See discography") { all = true }
         }
     }
 }
