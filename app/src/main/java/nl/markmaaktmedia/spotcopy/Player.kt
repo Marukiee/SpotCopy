@@ -124,7 +124,9 @@ fun PlayerScreen(
                     Box(Modifier.padding(start = 8.dp, top = 15.dp).size(42.dp).label("Close player").press(0.9f, onClose), contentAlignment = Alignment.Center) {
                         Icon(G.Down, 11.dp)
                     }
-                    val from = Now.from?.let(Lib::find)
+                    // Worked out again only when where it plays from or the library changes, not on every tick of the
+                    // time (the player redraws 4 times a second, and a radio or a big tile builds its whole list).
+                    val from = remember { derivedStateOf { Now.from?.let(Lib::find) } }.value
                     Column(
                         Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp).press(0.97f) { from?.let { open(it.ref) } },
                         horizontalAlignment = Alignment.CenterHorizontally,
