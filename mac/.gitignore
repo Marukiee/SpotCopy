@@ -1,0 +1,9 @@
+.build/
+dist/
+.swiftpm/
+*.xcodeproj
+.DS_Store
+design/*/los/run.log
+.claude/
+dist.noindex/
+branding.local/
