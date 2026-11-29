@@ -144,6 +144,7 @@ object Store {
     fun addToPlaylist(id: String, keys: List<String>) = editPlaylist(id) { it.copy(songs = it.songs + keys.filter { k -> k !in it.songs }) }
     fun removeFromPlaylist(id: String, key: String) = editPlaylist(id) { it.copy(songs = it.songs - key) }
     fun renamePlaylist(id: String, name: String) = editPlaylist(id) { it.copy(name = name.trim().ifEmpty { it.name }) }
+    fun setPlaylistSongs(id: String, keys: List<String>) = editPlaylist(id) { it.copy(songs = keys) }
     fun deletePlaylist(id: String) { playlists.removeAll { it.id == id }; recents.remove(Ref.Playlist(id)); savePlaylists() }
 
     private fun editPlaylist(id: String, change: (Mine) -> Mine) {

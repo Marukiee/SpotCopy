@@ -402,6 +402,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             ProfilePanel { d -> drawer = false; push(d) }
         }
         OnboardingScreen(starts)
+        // What a list page opens over everything: Add to this playlist, Edit playlist, Sort and removing a download.
+        PageLayers()
         // Above every sheet, as Spotify's messages always are.
         Toaster(Modifier.align(Alignment.BottomCenter).zIndex(1f))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }

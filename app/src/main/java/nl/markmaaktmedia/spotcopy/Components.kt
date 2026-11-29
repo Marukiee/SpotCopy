@@ -105,9 +105,9 @@ fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier
 
 /** The round letter for the person whose library this is. */
 @Composable
-fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter) {
+fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter, scale: Float = 0.45f) {
     Box(Modifier.size(size).clip(CircleShape).background(Color(0xFFF59B4C)), contentAlignment = Alignment.Center) {
-        Txt(letter, size.value * 0.45f, color = Color(0xFF121212), weight = Bold)
+        Txt(letter, size.value * scale, color = Color(0xFF121212), weight = Bold)
     }
 }
 
@@ -478,7 +478,8 @@ fun OwnerMark(c: Collection, size: Dp) {
     when {
         c.album != null -> Cover(Lib.cover(c.album.artist) ?: c.album.cover, size, size / 2)
         c.owner == "SpotCopy" -> AppMark(size)
-        else -> Avatar(size, c.owner.take(1))
+        // As Spotify's: always a capital, and a little larger in the round.
+        else -> Avatar(size, c.owner.take(1).uppercase(), scale = 0.55f)
     }
 }
 
