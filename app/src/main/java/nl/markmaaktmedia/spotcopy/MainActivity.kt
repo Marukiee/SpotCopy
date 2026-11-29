@@ -124,7 +124,13 @@ class MainActivity : ComponentActivity() {
             // Chords for screenshots: "chords" = sample or tint (the made-up sheet of Night Signal, chords green or in the
             // words' colour), "playtitle" plays a song of this phone by its title, "chordsat" shows the chords at that
             // millisecond, "chordpaste" opens Add chords with a made-up page from Ultimate Guitar.
-            intent.getStringExtra("chords")?.let { Chords.sample = true; Chords.green = it != "tint"; Chords.on = it != "off" }
+            intent.getStringExtra("chords")?.let { Chords.sample = true; Chords.allGreen = it == "green"; Chords.on = it != "off" }
+            // "chordimportdir": imports every file in that folder (one the app may read, such as its own files folder).
+            intent.getStringExtra("chordimportdir")?.let { dir ->
+                Chords.import(java.io.File(dir).listFiles().orEmpty().sortedBy { it.name }.map { f -> f.name to { runCatching { f.readText() }.getOrNull() } })
+            }
+            // "chordcard": opens that chord's card, as a tap on it does.
+            intent.getStringExtra("chordcard")?.let { Chords.card = it }
             intent.getStringExtra("chordsat")?.toLongOrNull()?.let { Chords.at = it }
             intent.getStringExtra("playtitle")?.let { title ->
                 lifecycleScope.launch {
@@ -427,6 +433,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         LaunchedEffect(lyrics) { grow.animateTo(if (lyrics) 1f else 0f, androidx.compose.animation.core.tween(if (lyrics) 380 else 300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
         if ((lyrics || grow.value > 0f) && Now.item != null) Grow(grow.value, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = grow.value) }
         Chords.adding?.let { AddChordsPage(it) { Chords.adding = null } }
+        Chords.imported?.let { ChordImportPage(it) { Chords.imported = null } }
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             // Lighter as a sheet is dragged down, as Spotify's.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
@@ -445,6 +452,12 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         Toaster(Modifier.align(Alignment.BottomCenter).zIndex(1f))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }
+        // How to play a chord, from a tap on it in the lyrics; back closes it.
+        val card = Chords.card
+        var lastCard by remember { mutableStateOf<String?>(null) }
+        if (card != null) lastCard = card
+        androidx.activity.compose.BackHandler(enabled = card != null) { Chords.card = null }
+        Slide(card != null, onDismiss = { Chords.card = null }) { lastCard?.let { ChordCardSheet(it) } }
     }
     }
 }

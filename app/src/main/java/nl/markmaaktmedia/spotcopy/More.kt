@@ -100,12 +100,15 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val state = Lyrics.of(item)
+    // The chords folder read again on opening: a sheet that came from the Mac (through Syncthing) shows up.
+    LaunchedEffect(item.key) { Chords.reload() }
     // Chords over the words, when the song has them and they are on; the row of chips under the top bar always.
     val chordSheet = Chords.shapes(item)
     val words0 = (state as? Lyrics.State.Found)?.words
     val chordTimeline = remember(chordSheet, words0) { chordSheet?.let { ChordTimeline.make(it, words0, item.track.seconds * 1000L) } }
     val chordsShown = Chords.on && chordTimeline != null && state !is Lyrics.State.Looking
-    val chips = 44.dp
+    // The row of chips only for a song with chords (Add chords is in the menu); the list starts lower only then.
+    val chips = if (chordSheet != null) 44.dp else 0.dp
     val back by animateColorAsState(if (state is Lyrics.State.Looking) Color(0xFF343434) else tintColor(item.album.tint, 0.45f, 0.5f), tween(350), label = "lyrics")
     val dim = shade(back, 0.86f)
     // On a phone with buttons at the bottom, everything at the bottom moves up out of their way.
@@ -154,14 +157,14 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
                 contentAlignment = Alignment.Center,
             ) { Icon(G.MoreVert, 17.9.dp) }
         }
-        if (!picking) ChordChips(item, Modifier.padding(top = top + 67.8.dp).graphicsLayer { alpha = shown })
+        if (!picking && chordSheet != null) ChordChips(item, Modifier.padding(top = top + 67.8.dp).graphicsLayer { alpha = shown })
         Box(
             Modifier.padding(top = top + 67.8.dp + if (picking) 0.dp else chips, bottom = 149.dp + lift).fillMaxSize().clipToBounds().graphicsLayer {
                 alpha = listAlpha
                 if (flying && flyFrom != null && measured != null) {
                     val left = 1f - reveal
                     translationX = (flyFrom.left + 20.4.dp.toPx() - 16.4.dp.toPx()) * left
-                    translationY = (flyFrom.top + 58.dp.toPx() - ((top + 67.8.dp).toPx() + measured)) * left
+                    translationY = (flyFrom.top + 58.dp.toPx() - ((top + 67.8.dp + chips).toPx() + measured)) * left
                 }
             },
         ) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,8 +41,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import android.content.Context
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -51,33 +56,171 @@ import androidx.compose.ui.text.font.FontWeight.Companion.Bold
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Chords with the lyrics: on or off (remembered), and per song the capo and how far the sound is transposed. */
+/**
+ * Chords with the lyrics: on or off (remembered), the chords library (a folder of ChordPro files, the app's own or one
+ * picked by the user such as a Syncthing folder shared with the Mac), and per song the capo and transposition.
+ */
 object Chords {
     private var shown by mutableStateOf<Boolean?>(null)
     var on: Boolean
         get() = shown ?: Store.flag("chords", false).also { shown = it }
         set(v) { shown = v; if (!sample) Store.setFlag("chords", v) }
+    private var green by mutableStateOf<Boolean?>(null)
+    /** Every chord in Spotify's green; off (the default) the chords have the words' colour and the line playing now is green. */
+    var allGreen: Boolean
+        get() = green ?: Store.flag("chordsAllGreen", false).also { green = it }
+        set(v) { green = v; Store.setFlag("chordsAllGreen", v) }
+
+    /** The sheets in the chords folder, read in the background. */
+    var entries by mutableStateOf<List<ChordEntry>>(emptyList())
+        private set
+    private val found = HashMap<String, ChordEntry?>()
+    private var context: Context? = null
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
     private val capos = mutableStateMapOf<String, Int>()
     private val shifts = mutableStateMapOf<String, Int>()
-    /** The song whose chords are being pasted, while Add chords is open. */
+    private val variants = mutableStateMapOf<String, Int>()
+
+    /** The song whose chords are being pasted or edited, while Add chords is open. */
     var adding by mutableStateOf<Item?>(null)
     var pasteText by mutableStateOf("")
+    /** The chord whose shapes show, while its card is open. */
+    var card by mutableStateOf<String?>(null)
+    /** What the last import found, while its list shows. */
+    var imported by mutableStateOf<List<ImportRow>?>(null)
 
-    /** For screenshots in a debug build: a made-up sheet for the sample song Night Signal, and the colour of the chords. */
+    /** For screenshots in a debug build: a made-up sheet for the sample song Night Signal. */
     var sample by mutableStateOf(false)
-    var green by mutableStateOf(true)
     /** For screenshots: the moment the chords are shown at, instead of where the song is. */
     var at by mutableStateOf<Long?>(null)
 
-    fun sheet(item: Item): ChordSheet? = if (sample && item.track.title == "Night Signal") ChordPro.parse(SAMPLE) else null
+    fun init(context: Context) {
+        this.context = context.applicationContext
+        readMap("chordCapo", capos); readMap("chordShift", shifts); readMap("chordVariants", variants)
+        reload()
+    }
 
-    fun capo(item: Item, sheet: ChordSheet) = capos[item.key] ?: sheet.capo
-    fun shift(item: Item) = shifts[item.key] ?: 0
-    fun setCapo(item: Item, v: Int) { capos[item.key] = v.coerceIn(0, 11) }
-    fun setShift(item: Item, v: Int) { shifts[item.key] = v.coerceIn(-11, 11) }
+    /** Reads the folder again: files that came from the Mac (through Syncthing) show up. */
+    fun reload() {
+        val ctx = context ?: return
+        scope.launch {
+            val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ChordFolder.list(ctx).filter { (name, _) -> name.substringAfterLast('.', "").lowercase() in ChordMatch.extensions && !name.startsWith(".") }
+                    .mapNotNull { (name, ref) -> ChordFolder.read(ctx, ref)?.let { ChordEntry(name, ref, ChordPro.parse(it)) }?.takeIf { !it.sheet.isEmpty } }
+                    .sortedBy { it.name }
+            }
+            found.clear()
+            entries = read
+        }
+    }
+
+    fun key(item: Item) = SongKey(item.track.title, item.track.artist, item.album.title, item.track.seconds * 1000L)
+
+    /** The library's sheet for a song, found by its title and artist. */
+    fun entry(item: Item): ChordEntry? {
+        val list = entries
+        if (!found.containsKey(item.key)) found[item.key] = ChordMatch.sheet(key(item), list)
+        return found[item.key]
+    }
+
+    fun sheet(item: Item): ChordSheet? {
+        if (sample && item.track.title == "Night Signal" && entries.isEmpty()) return ChordPro.parse(SAMPLE)
+        return entry(item)?.sheet
+    }
+
+    /** Saves pasted or edited chords for a song, over its earlier file if it had one. */
+    fun save(item: Item, sheet: ChordSheet) {
+        val ctx = context ?: return
+        val earlier = entry(item)?.ref
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ChordFolder.write(ctx, earlier, ChordMatch.fileName(item.track.title, item.track.artist), ChordPro.format(ChordMatch.forSong(sheet, key(item))))
+            }
+            reload()
+        }
+    }
+
+    fun remove(item: Item) {
+        val ctx = context ?: return
+        val ref = entry(item)?.ref ?: return
+        scope.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.delete(ctx, ref) }; reload() }
+    }
+
+    /** Opens Add chords: empty for a song without chords, with its chords for one that has them. */
+    fun edit(item: Item) {
+        pasteText = sheet(item)?.let(ChordPro::format) ?: ""
+        adding = item
+    }
+
+    private fun songKey(item: Item) = Names.fold(item.track.artist) + "|" + Names.fold(item.track.title)
+    fun capo(item: Item, sheet: ChordSheet) = capos[songKey(item)] ?: sheet.capo
+    fun shift(item: Item) = shifts[songKey(item)] ?: 0
+    fun setCapo(item: Item, v: Int) { capos[songKey(item)] = v.coerceIn(0, 11); writeMap("chordCapo", capos) }
+    fun setShift(item: Item, v: Int) { shifts[songKey(item)] = v.coerceIn(-11, 11); writeMap("chordShift", shifts) }
+    /** Which way of playing a chord was picked last (an index into ChordShapes.voicings), remembered on this phone. */
+    fun variant(chord: String) = variants[chord] ?: 0
+    fun setVariant(chord: String, v: Int) { variants[chord] = maxOf(0, v); writeMap("chordVariants", variants) }
+
+    private fun readMap(key: String, into: MutableMap<String, Int>) = runCatching {
+        val o = org.json.JSONObject(Store.text(key).ifEmpty { "{}" })
+        o.keys().forEach { into[it] = o.getInt(it) }
+    }
+    private fun writeMap(key: String, map: Map<String, Int>) { if (!sample) Store.setText(key, org.json.JSONObject(map.toMap()).toString()) }
 
     /** The chords to play for a song, with its capo and transposition. */
     fun shapes(item: Item): ChordSheet? = sheet(item)?.let { it.shapes(capo(item, it), shift(item)) }
+
+    /** One line of an import's list: the file, the song it went with, or why not (and the kept file, to link by hand). */
+    data class ImportRow(val file: String, val song: String? = null, val problem: String? = null, val savedRef: String? = null)
+
+    /** Reads chord files (or every file in a picked folder), saves each with the song it goes with, and lists what happened. */
+    fun import(files: List<Pair<String, () -> String?>>) {
+        val ctx = context ?: return
+        scope.launch {
+            val rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val songs = Lib.all
+                var current = entries
+                val out = mutableListOf<ImportRow>()
+                for ((name, text) in files.filter { (n, _) -> n.substringAfterLast('.', "").lowercase() in ChordImport.extensions && !n.startsWith(".") }) {
+                    val content = text() ?: run { out += ImportRow(name, problem = "Couldn't be read"); null } ?: continue
+                    val sheets = ChordImport.read(name, content)
+                    if (sheets.isEmpty()) out += ImportRow(name, problem = "No chord sheet in this file")
+                    for (f in sheets) {
+                        val label = if (sheets.size > 1) "$name: ${f.title}" else name
+                        if (f.sheet.isEmpty) { out += ImportRow(label, problem = if (f.sheet.lines.any { it.kind == ChordKind.Tab }) "Only tablature, no chords" else "No chords in this file"); continue }
+                        val song = ChordMatch.song(f.title, f.artist, songs) { key(it) }
+                        if (song != null) {
+                            val earlier = ChordMatch.sheet(key(song), current)?.ref
+                            val ref = ChordFolder.write(ctx, earlier, ChordMatch.fileName(song.track.title, song.track.artist), ChordPro.format(ChordMatch.forSong(f.sheet, key(song))))
+                            if (ref != null) current = current.filter { it.ref != ref } + ChordEntry(ref, ref, ChordMatch.forSong(f.sheet, key(song)))
+                            out += ImportRow(label, song = "${song.track.title} \u2022 ${song.track.artist}")
+                        } else {
+                            // Kept under its own name: it links by itself once the song is in the library, or by hand now.
+                            val own = SongKey(f.title, f.artist)
+                            val ref = ChordFolder.write(ctx, null, ChordMatch.fileName(f.title, f.artist), ChordPro.format(ChordMatch.forSong(f.sheet, own)))
+                            val who = if (f.artist.isEmpty()) "" else " by ${f.artist}"
+                            out += ImportRow(label, problem = "No song called \u201C${f.title}\u201D$who in your library", savedRef = ref)
+                        }
+                    }
+                }
+                out
+            }
+            reload()
+            imported = rows
+        }
+    }
+
+    /** Links a sheet that found no song to the one picked by hand: the file then carries that song's title and artist. */
+    fun link(ref: String, item: Item) {
+        val ctx = context ?: return
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ChordFolder.read(ctx, ref)?.let { ChordFolder.write(ctx, ref, "", ChordPro.format(ChordMatch.forSong(ChordPro.parse(it), key(item)))) }
+            }
+            reload()
+        }
+    }
 
     /** Made up, over the made-up lyrics of the sample song (tools/sample_music.py); its last line is sung twice. */
     private const val SAMPLE = """{key: Am}
@@ -125,25 +268,15 @@ Every corner knows our names
 }
 
 /**
- * Under the lyrics page's top bar: Chords on or off (Spotify's chosen chip: green with black text), and while on the
- * transposition and the capo. A song without chords gets Add chords instead.
+ * Under the lyrics page's top bar, for a song with chords: Chords on or off (Spotify's chosen chip: green with black
+ * text), and while on the transposition and the capo.
  */
 @Composable
 fun ChordChips(item: Item, modifier: Modifier = Modifier) {
     val sheet = Chords.sheet(item)
     Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (sheet == null) {
-            Row(
-                Modifier.height(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.29f)).press(0.96f) { Chords.pasteText = ""; Chords.adding = item }
-                    .padding(start = 12.dp, end = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(G.Plus, 12.dp)
-                Spacer(Modifier.width(6.dp))
-                Txt("Add chords", 13f, weight = Bold)
-            }
-            return@Row
-        }
+        // A song without chords shows nothing here: Add chords is in the menu behind the three dots.
+        if (sheet == null) return@Row
         Box(
             Modifier.height(32.dp).clip(CircleShape).background(if (Chords.on) C.green else Color.Black.copy(alpha = 0.29f))
                 .press(0.96f) { Chords.on = !Chords.on }.padding(horizontal = 14.dp),
@@ -192,19 +325,22 @@ fun ChordList(timeline: ChordTimeline, dim: Color, atMs: Long, textEnd: androidx
             val now = !timeline.synced || i == at
             val sung = timeline.synced && at >= 0 && i < at
             val time = row.ms
-            ChordRowView(row.line, now, sung, dim, if (time != null && timeline.synced) Modifier.press(0.98f) { Now.seekMs(time) } else Modifier)
+            ChordRowView(row.line, now, sung, dim, if (time != null && timeline.synced) Modifier.press(0.98f) { Now.seekMs(time) } else Modifier, playing = timeline.synced && i == at)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Color, modifier: Modifier) {
+private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Color, modifier: Modifier, playing: Boolean = false, tappable: Boolean = true) {
     val text by animateColorAsState(if (now) Color.White else dim, tween(160), label = "chordline")
+    // By default the chords have the words' colour and the line playing now has them green; or all green (Settings).
     val chord by animateColorAsState(
-        if (!Chords.green) (if (now) Color.White else dim) else if (now) C.green else C.green.copy(alpha = if (sung) 0.55f else 0.8f),
+        if (!Chords.allGreen) (if (playing) C.green else if (now) Color.White else dim) else if (now) C.green else C.green.copy(alpha = if (sung) 0.55f else 0.8f),
         tween(160), label = "chord",
     )
+    // A tap on a chord shows how to play it.
+    fun Modifier.card(name: String) = if (tappable) this.tap { Chords.card = name } else this
     val style = TextStyle(fontFamily = Sans, fontWeight = Bold, textGeometricTransform = narrow)
     when (line.kind) {
         ChordKind.Section -> androidx.compose.material3.Text(
@@ -216,7 +352,7 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
         )
         ChordKind.Chords -> FlowRow(modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             line.parts.forEach { p ->
-                p.chord?.let { androidx.compose.material3.Text(it, color = chord, fontSize = 16.sp, style = style) }
+                p.chord?.let { androidx.compose.material3.Text(it, Modifier.card(it), color = chord, fontSize = 16.sp, style = style) }
                 p.text.trim().takeIf { it.isNotEmpty() }?.let { androidx.compose.material3.Text(it, color = text, fontSize = 16.sp, style = style) }
             }
         }
@@ -228,7 +364,7 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
                         word.forEach { piece ->
                             Column {
                                 if (hasChords) androidx.compose.material3.Text(
-                                    piece.chord ?: " ", Modifier.padding(end = if (piece.chord != null) 6.dp else 0.dp),
+                                    piece.chord ?: " ", (piece.chord?.let { Modifier.card(it) } ?: Modifier).padding(end = if (piece.chord != null) 6.dp else 0.dp),
                                     color = chord, fontSize = 15.sp, lineHeight = 18.sp, style = style, softWrap = false,
                                 )
                                 androidx.compose.material3.Text(
@@ -288,12 +424,12 @@ fun AddChordsPage(item: Item, onClose: () -> Unit) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             Box(Modifier.padding(start = 4.dp).size(48.dp).align(Alignment.CenterStart).label("Close").press(0.9f, onClose), contentAlignment = Alignment.Center) { Icon(G.Close, 16.dp) }
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt("Add chords", 16f, weight = Bold)
+                Txt(if (Chords.sheet(item) == null) "Add chords" else "Edit chords", 16f, weight = Bold)
                 Txt(item.track.title, 12f, color = C.sub)
             }
             Box(
                 Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).height(32.dp).clip(CircleShape)
-                    .background(if (sheet.isEmpty) Color.White.copy(alpha = 0.3f) else Color.White).press(0.96f) { if (!sheet.isEmpty) onClose() }.padding(horizontal = 16.dp),
+                    .background(if (sheet.isEmpty) Color.White.copy(alpha = 0.3f) else Color.White).press(0.96f) { if (!sheet.isEmpty) { Chords.save(item, sheet); onClose() } }.padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) { Txt("Save", 13f, color = Color.Black, weight = Bold) }
         }
@@ -318,6 +454,7 @@ fun AddChordsPage(item: Item, onClose: () -> Unit) {
                         when {
                             sheet.isEmpty -> "Preview"
                             follows -> "Follows the lyrics: ${timeline.matched} of ${timeline.sung} lines"
+                            timeline.sung > 0 -> "Only ${timeline.matched} of ${timeline.sung} lines in the lyrics: the chords scroll along"
                             else -> "No synced lyrics: the chords scroll with the song"
                         }, 13f, weight = Bold,
                     )
@@ -329,7 +466,144 @@ fun AddChordsPage(item: Item, onClose: () -> Unit) {
             }
             Box(Modifier.fillMaxWidth().weight(1.1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-                    ChordTimeline.untimed(sheet).rows.forEach { row -> ChordRowView(row.line, true, false, C.sub, Modifier.padding(horizontal = 12.dp)) }
+                    ChordTimeline.untimed(sheet).rows.forEach { row -> ChordRowView(row.line, true, false, C.sub, Modifier.padding(horizontal = 12.dp), tappable = false) }
+                }
+            }
+        }
+    }
+}
+
+/** The chord's card, as a sheet from the bottom: its name, a diagram of the neck, and arrows through the ways to play it. */
+@Composable
+fun ChordCardSheet(name: String) {
+    val shapes = remember(name) { ChordShapes.voicings(name) }
+    val index = Chords.variant(name).coerceIn(0, maxOf(0, shapes.size - 1))
+    Sheet {
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Txt(name, 22f, weight = Bold)
+            Spacer(Modifier.height(12.dp))
+            if (shapes.isEmpty()) {
+                Txt("No diagram for this chord", 14f, Modifier.padding(vertical = 60.dp), color = C.sub)
+            } else {
+                ChordDiagram(shapes[index], Modifier.size(170.dp, 200.dp))
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).label("Previous shape").press(0.9f) { if (index > 0) Chords.setVariant(name, index - 1) }, contentAlignment = Alignment.Center) {
+                        Icon(G.Back, 16.dp, if (index > 0) Color.White else C.dim)
+                    }
+                    Txt("${index + 1} of ${shapes.size}", 14f, Modifier.width(72.dp), color = C.sub, weight = Bold, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    Box(Modifier.size(48.dp).label("Next shape").press(0.9f) { if (index < shapes.size - 1) Chords.setVariant(name, index + 1) }, contentAlignment = Alignment.Center) {
+                        Icon(G.Back, 16.dp, if (index < shapes.size - 1) Color.White else C.dim, Modifier.graphicsLayer { rotationZ = 180f })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Six strings and five frets, low E on the left: green dots where the fingers go, a bar for a barre, x over a string that
+ * is not played and o over an open one. Up the neck the starting fret stands beside it.
+ */
+@Composable
+fun ChordDiagram(voicing: Voicing, modifier: Modifier = Modifier) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    androidx.compose.foundation.Canvas(modifier) {
+        val start = voicing.startFret
+        val left = 28.dp.toPx(); val right = 12.dp.toPx(); val top = 28.dp.toPx(); val bottom = 8.dp.toPx()
+        val width = size.width - left - right; val height = size.height - top - bottom
+        val gap = width / 5; val row = height / 5
+        val line = Color.White.copy(alpha = 0.55f)
+        val thin = 1.dp.toPx()
+        for (s in 0..5) drawLine(line, androidx.compose.ui.geometry.Offset(left + s * gap, top), androidx.compose.ui.geometry.Offset(left + s * gap, top + height), thin)
+        for (f in 0..5) drawLine(line, androidx.compose.ui.geometry.Offset(left, top + f * row), androidx.compose.ui.geometry.Offset(left + width, top + f * row), if (f == 0 && start == 1) 4.dp.toPx() else thin)
+        val label = TextStyle(color = C.sub, fontSize = 12.sp, fontWeight = Bold, fontFamily = Sans)
+        if (start > 1) {
+            val t = measurer.measure("$start", label)
+            drawText(t, topLeft = androidx.compose.ui.geometry.Offset(left - 10.dp.toPx() - t.size.width, top + row / 2 - t.size.height / 2))
+        }
+        val dot = row * 0.62f
+        voicing.barre?.let { (from, to, fret) ->
+            val y = top + (fret - start + 0.5f) * row
+            drawRoundRect(C.green, androidx.compose.ui.geometry.Offset(left + from * gap - dot / 2, y - dot / 2), androidx.compose.ui.geometry.Size((to - from) * gap + dot, dot), androidx.compose.ui.geometry.CornerRadius(dot / 2))
+        }
+        voicing.frets.forEachIndexed { s, fret ->
+            val x = left + s * gap
+            when {
+                fret == null -> {
+                    val t = measurer.measure("\u00D7", label.copy(fontSize = 14.sp))
+                    drawText(t, topLeft = androidx.compose.ui.geometry.Offset(x - t.size.width / 2, top - 14.dp.toPx() - t.size.height / 2))
+                }
+                fret == 0 -> drawCircle(Color.White.copy(alpha = 0.8f), 5.dp.toPx(), androidx.compose.ui.geometry.Offset(x, top - 14.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()))
+                voicing.barre?.let { (from, to, f) -> fret == f && s in from..to } == true -> Unit
+                else -> drawCircle(C.green, dot / 2, androidx.compose.ui.geometry.Offset(x, top + (fret - start + 0.5f) * row))
+            }
+        }
+    }
+}
+
+/**
+ * What an import of chord files gave, over everything: each file, the song it went with, or why it didn't. A sheet that
+ * found no song is kept under its own title and can be linked to a song by hand here.
+ */
+@Composable
+fun ChordImportPage(rows: List<Chords.ImportRow>, onClose: () -> Unit) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var list by remember(rows) { mutableStateOf(rows) }
+    var picking by remember { mutableStateOf<Chords.ImportRow?>(null) }
+    var query by remember { mutableStateOf("") }
+    androidx.activity.compose.BackHandler { if (picking != null) picking = null else onClose() }
+    Column(Modifier.fillMaxSize().background(C.bg).tap().padding(top = top, bottom = nav)) {
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            Box(Modifier.padding(start = 4.dp).size(48.dp).align(Alignment.CenterStart).label("Close").press(0.9f) { if (picking != null) picking = null else onClose() }, contentAlignment = Alignment.Center) {
+                Icon(if (picking != null) G.Back else G.Close, 16.dp)
+            }
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Txt(if (picking != null) "Choose song" else "Import chords", 16f, weight = Bold)
+                Txt(picking?.file ?: "${list.count { it.problem == null }} of ${list.size} added to your chords", 12f, color = C.sub)
+            }
+        }
+        val pick = picking
+        if (pick == null) {
+            LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                itemsIndexed(list.sortedBy { if (it.problem != null) 0 else 1 }) { _, r ->
+                    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(if (r.problem == null) C.green else Color(0xFFFFA640)), contentAlignment = Alignment.Center) {
+                            if (r.problem == null) Icon(G.CheckSmall, 11.dp, Color.Black) else Txt("!", 13f, color = Color.Black, weight = Bold)
+                        }
+                        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                            Txt(r.file, 15f, weight = Bold)
+                            Txt(r.problem ?: r.song.orEmpty(), 13f, color = C.sub)
+                        }
+                        if (r.savedRef != null) Box(
+                            Modifier.padding(start = 8.dp).height(32.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                                .press(0.96f) { query = ""; picking = r }.padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Txt("Choose song", 13f, weight = Bold) }
+                    }
+                }
+            }
+        } else {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(6.dp)).background(C.tile).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                BasicTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(C.green))
+                if (query.isEmpty()) Txt("Search your songs", 15f, color = C.dim)
+            }
+            val words = Names.fold(query).split(' ').filter { it.isNotEmpty() }
+            val songs = remember(query) { Lib.all.filter { s -> val t = Names.fold(s.track.title + " " + s.track.artist); words.all { t.contains(it) } }.take(200) }
+            LazyColumn {
+                itemsIndexed(songs) { _, song ->
+                    Row(Modifier.fillMaxWidth().height(64.dp).press(0.98f) {
+                        pick.savedRef?.let { Chords.link(it, song) }
+                        list = list.map { if (it == pick) it.copy(problem = null, song = "${song.track.title} \u2022 ${song.track.artist}", savedRef = null) else it }
+                        picking = null
+                    }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Cover(song.album.cover, 48.dp, 3.dp)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Txt(song.track.title, 16f)
+                            Txt(song.track.artist, 13f, color = C.sub)
+                        }
+                    }
                 }
             }
         }

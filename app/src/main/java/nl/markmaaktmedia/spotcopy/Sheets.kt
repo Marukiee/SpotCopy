@@ -570,6 +570,10 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 if (who.size > 1) Ask.open = Ask.Kind.Artists(item.key) else open(Ref.Artist(who.firstOrNull() ?: item.album.artist))
             }
             MenuRow(G.Share, "Share") { done(); Ask.open = Ask.Kind.Share(key = item.key) }
+            // Chords from Ultimate Guitar or ChordPro, kept in the chords folder and shown over the lyrics.
+            val hasChords = Chords.entry(item) != null
+            MenuRow(if (hasChords) G.Pencil else G.Plus, if (hasChords) "Edit chords" else "Add chords") { done(); Chords.edit(item) }
+            if (hasChords) MenuRow(G.Trash, "Remove chords") { done(); Chords.remove(item); Toast.show("Chords removed") }
             // As in Spotify's player menu: the line of lyrics under the cover, on or off.
             if (menu.player && (Lyrics.of(item) as? Lyrics.State.Found)?.words?.synced == true) {
                 val on = LyricLine.on
