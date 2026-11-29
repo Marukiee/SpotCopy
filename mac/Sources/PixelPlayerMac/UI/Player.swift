@@ -869,6 +869,12 @@ enum SongMenu {
         if ChordsModel.shared.entry(for: song) != nil {
             entries.append(.item("Remove chords", icon: .svg("trash")) { ChordsModel.shared.remove(for: song) })
         }
+        // Older versions of the chords, also of removed ones.
+        if !ChordsModel.shared.versions(for: song).isEmpty {
+            entries.append(.item("Chord history", icon: .custom(AnyView(Image(systemName: "clock.arrow.circlepath").font(.system(size: 13, weight: .medium))))) {
+                ChordsModel.shared.history = song
+            })
+        }
         entries += [
             .divider,
             .item("Song Info", icon: .svg("info")) { model.infoSong = song },

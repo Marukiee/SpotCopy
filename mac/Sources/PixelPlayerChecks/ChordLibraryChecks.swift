@@ -82,4 +82,38 @@ func chordLibraryChecks() {
     check(into.load().count == 300, "and are all in the library")
     check(took < 5, "a big import takes seconds, not minutes (took \(String(format: "%.2f", took)) s)")
     print("big import: 300 files into 1001 songs in \(String(format: "%.2f", took)) s")
+
+    // Versions: saving over, removing and restoring keep what was there; nothing is lost.
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent("chord-versions-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: vault) }
+    let kept = ChordLibrary(folder: vault)
+    let start = Date(timeIntervalSince1970: 1_764_500_000)
+    guard let blue = try? kept.save(ChordPro.parse("[G]First version"), for: song) else { check(false, "a first save"); return }
+    check(kept.versions.list(for: blue).isEmpty, "a new file has no versions yet")
+    try? kept.write(ChordPro.format(ChordMatch.forSong(ChordPro.parse("[D]Second version"), song)), to: blue, now: start)
+    check(kept.versions.list(for: blue).count == 1, "saving over keeps the old text as a version")
+    check(kept.versions.list(for: blue).first.flatMap { try? String(contentsOf: $0.file, encoding: .utf8) }?.contains("[G]First version") == true,
+          "the version holds the old chords")
+    check(kept.versions.list(for: blue).first?.file.deletingLastPathComponent().lastPathComponent == "Odile Brandt Trio, Blue Hour",
+          "versions sit in .versies/<file name without .cho>")
+    check(kept.versions.list(for: blue).first?.file.path.contains("/.versies/") == true, "in a folder that starts with a dot")
+    check(kept.load().count == 1, "the reader of the chords folder passes the versions by")
+    try? kept.write((try? String(contentsOf: blue, encoding: .utf8)) ?? "", to: blue, now: start.addingTimeInterval(1))
+    check(kept.versions.list(for: blue).count == 1, "saving the same text makes no version")
+    if let first = kept.versions.list(for: blue).last { try? kept.restore(first, to: blue, now: start.addingTimeInterval(2)) }
+    check((try? String(contentsOf: blue, encoding: .utf8))?.contains("[G]First version") == true, "restoring brings the old chords back")
+    check(kept.versions.list(for: blue).count == 2, "and keeps the text from before the restore as a version too")
+    try? kept.remove(blue, now: start.addingTimeInterval(3))
+    check(!FileManager.default.fileExists(atPath: blue.path) && kept.versions.list(for: blue).count == 3, "removing keeps the last text as a version")
+    // Two in one second: both kept, the later one first.
+    let same = start.addingTimeInterval(10)
+    _ = try? kept.versions.keep("one", of: blue, now: same)
+    _ = try? kept.versions.keep("two", of: blue, now: same)
+    check(kept.versions.list(for: blue).first.flatMap { try? String(contentsOf: $0.file, encoding: .utf8) } == "two", "two versions in one second: the later one is newest")
+    // At most a hundred per song: the oldest go.
+    for n in 0..<110 { _ = try? kept.versions.keep("text \(n)", of: blue, now: start.addingTimeInterval(100 + Double(n))) }
+    let all = kept.versions.list(for: blue)
+    check(all.count == ChordVersions.limit, "at most \(ChordVersions.limit) versions per song")
+    check(all.first.flatMap { try? String(contentsOf: $0.file, encoding: .utf8) } == "text 109", "the newest stay")
+    check(ChordVersions.name(for: start).hasSuffix(".cho") && ChordVersions.date(of: ChordVersions.name(for: start)) == start, "the name is the date and time, read back the same")
 }

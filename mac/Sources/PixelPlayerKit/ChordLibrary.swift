@@ -55,9 +55,34 @@ public struct ChordLibrary: Sendable {
         let file = earlier ?? folder.appendingPathComponent(Self.fileName(title: song.title, artist: song.artist) { [folder] name in
             FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path)
         })
-        try Data(ChordPro.format(sheet).utf8).write(to: file, options: .atomic)
+        try write(ChordPro.format(sheet), to: file)
         return file
     }
+
+    /// Writes a chord file, keeping what was there first as a version (nothing is lost by saving). The same text again
+    /// makes no version and writes nothing.
+    public func write(_ text: String, to file: URL, now: Date = Date()) throws {
+        if let old = try? String(contentsOf: file, encoding: .utf8) {
+            if old == text { return }
+            try versions.keep(old, of: file, now: now)
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file, options: .atomic)
+    }
+
+    /// Takes a chord file away, keeping its last text as a version first, so History can bring it back.
+    public func remove(_ file: URL, now: Date = Date()) throws {
+        if let old = try? String(contentsOf: file, encoding: .utf8) { try versions.keep(old, of: file, now: now) }
+        try FileManager.default.removeItem(at: file)
+    }
+
+    /// Puts an old version back as the song's file, keeping what is there now as a version first.
+    public func restore(_ version: ChordVersions.Version, to file: URL, now: Date = Date()) throws {
+        let text = try String(contentsOf: version.file, encoding: .utf8)
+        try write(text, to: file, now: now)
+    }
+
+    public var versions: ChordVersions { ChordVersions(folder: folder) }
 
     /// "Artist, Title.cho", without the signs file systems refuse; a number added when the name is taken.
     public static func fileName(title: String, artist: String, taken: (String) -> Bool = { _ in false }) -> String {
@@ -68,6 +93,16 @@ public struct ChordLibrary: Sendable {
         var n = 2
         while taken(name) { name = "\(stem) \(n).cho"; n += 1 }
         return name
+    }
+}
+
+extension ChordMatch {
+    /// The sheet as saved for a song: its title, artist, album and length written in.
+    public static func forSong(_ sheet: ChordSheet, _ song: TrackKey) -> ChordSheet {
+        var sheet = sheet
+        sheet.title = song.title; sheet.artist = song.artist
+        sheet.album = song.album.isEmpty ? nil : song.album; sheet.duration = song.durationMs > 0 ? song.durationMs / 1000 : nil
+        return sheet
     }
 }
 
@@ -292,5 +327,78 @@ extension ChordImport {
             }
         }
         return out
+    }
+}
+
+/// Old versions of the chord files: every time a file is saved over, removed or restored, its text from before goes into
+/// `.versies/<file name without .cho>/<date and time>.cho` in the chords folder. The folder starts with a dot, so readers
+/// of the chords folder pass it by, and Syncthing takes it along to the other devices. At most `limit` per song.
+public struct ChordVersions: Sendable {
+    public struct Version: Equatable, Sendable {
+        public var file: URL
+        public var date: Date
+    }
+
+    public static let folderName = ".versies"
+    public static let limit = 100
+    public let folder: URL
+
+    public init(folder: URL) {
+        self.folder = folder
+    }
+
+    /// The versions folder of one chord file.
+    public func folder(for file: URL) -> URL {
+        folder.appendingPathComponent(Self.folderName).appendingPathComponent(file.deletingPathExtension().lastPathComponent)
+    }
+
+    /// "2026-11-30 14.05.12.cho": local time, sortable, without signs file systems refuse.
+    public static func name(for date: Date) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return format.string(from: date) + ".cho"
+    }
+
+    /// The second version within one second is "... 2.cho": its number, 1 without.
+    static func number(_ file: URL) -> Int {
+        Int(file.deletingPathExtension().lastPathComponent.dropFirst(19).trimmingCharacters(in: .whitespaces)) ?? 1
+    }
+
+    public static func date(of name: String) -> Date? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return format.date(from: String((name as NSString).deletingPathExtension.prefix(19)))
+    }
+
+    /// Keeps a text as the newest version of a file, unless the newest version already says the same. Old versions past
+    /// the limit go.
+    @discardableResult
+    public func keep(_ text: String, of file: URL, now: Date = Date()) throws -> URL? {
+        let dir = folder(for: file)
+        let existing = list(dir)
+        if let newest = existing.first, (try? String(contentsOf: newest.file, encoding: .utf8)) == text { return nil }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var name = Self.name(for: now)
+        var n = 2
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) {
+            name = (Self.name(for: now) as NSString).deletingPathExtension + " \(n).cho"
+            n += 1
+        }
+        let target = dir.appendingPathComponent(name)
+        try Data(text.utf8).write(to: target, options: .atomic)
+        for old in list(dir).dropFirst(Self.limit) { try? FileManager.default.removeItem(at: old.file) }
+        return target
+    }
+
+    /// The versions of a file, newest first.
+    public func list(for file: URL) -> [Version] { list(folder(for: file)) }
+
+    func list(_ dir: URL) -> [Version] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { ($0 as NSString).pathExtension.lowercased() == "cho" && !$0.hasPrefix(".") }
+            .compactMap { name in Self.date(of: name).map { Version(file: dir.appendingPathComponent(name), date: $0) } }
+            .sorted { $0.date != $1.date ? $0.date > $1.date : Self.number($0.file) > Self.number($1.file) }
     }
 }

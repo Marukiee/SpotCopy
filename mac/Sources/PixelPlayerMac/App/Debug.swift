@@ -402,6 +402,12 @@ enum Debug {
         case "chordimport":
             // `chordimport:<folder>` imports the chord files in that folder and shows the list, `chordimport:0` closes it.
             if value == "0" { ChordsModel.shared.imported = nil } else { ChordsModel.shared.importFiles([URL(fileURLWithPath: value)]) }
+        case "chordhistory":
+            // `chordhistory:1` opens Chord history for the song that plays; `chordsave:<text>` saves that ChordPro text
+            // for it (as Edit chords does), to make versions in a scripted run.
+            ChordsModel.shared.history = value == "1" ? model.current : nil
+        case "chordsave":
+            ChordsModel.shared.save(ChordPro.parse(value.replacingOccurrences(of: "|", with: "\n")), for: model.current)
         case "chordcard":
             // `chordcard:<name>` opens that chord's card in the row of the song's chords, `chordcard:0` closes it;
             // `chordvariant:<n>` shows its n-th way of playing.

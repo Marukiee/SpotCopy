@@ -99,23 +99,56 @@ final class ChordsModel {
         return entry(for: song)?.sheet
     }
 
-    /// Saves pasted or edited chords for a song, over its earlier file if it had one.
+    /// The file's text when Add chords opened, to notice a change from another device before saving over it.
+    private var openedText: String?
+    /// A short message after saving, when the file had changed on another device meanwhile.
+    var notice: String?
+
+    /// Saves pasted or edited chords for a song, over its earlier file if it had one. What was there is kept as a version.
+    /// When the file changed on another device since Add chords opened, that text is kept as a version too (saving
+    /// keeps whatever is on disk), and a short message says so.
     func save(_ sheet: ChordSheet, for song: Song) {
-        _ = try? library.save(sheet, for: song.chordKey, replacing: entry(for: song)?.file)
+        let earlier = entry(for: song)?.file
+        let onDisk = earlier.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        if let onDisk, let openedText, onDisk != openedText {
+            notice = "These chords changed on another device while you edited them. Both are kept: the other version is in History."
+        }
+        _ = try? library.save(sheet, for: song.chordKey, replacing: earlier)
+        openedText = nil
         reload()
     }
 
-    /// Moves the song's chord file to the Trash.
+    /// Takes the song's chords away; their last text stays in History.
     func remove(for song: Song) {
         guard let file = entry(for: song)?.file else { return }
-        try? FileManager.default.trashItem(at: file, resultingItemURL: nil)
+        try? library.remove(file)
         reload()
     }
 
     /// Opens Add chords: empty for a song without chords, with its chords for one that has them.
     func edit(_ song: Song) {
+        openedText = entry(for: song).flatMap { try? String(contentsOf: $0.file, encoding: .utf8) }
         pasteText = sheet(for: song).map { ChordPro.format($0) } ?? ""
         adding = song
+    }
+
+    /// The song whose old versions show, while History is open.
+    var history: Song?
+
+    /// The file a song's chords are (or were) in: its own file, or the name it gets when saved.
+    func historyFile(for song: Song) -> URL {
+        entry(for: song)?.file ?? folder.appendingPathComponent(ChordLibrary.fileName(title: song.title, artist: song.artist))
+    }
+
+    /// The song's old versions, newest first.
+    func versions(for song: Song) -> [ChordVersions.Version] {
+        library.versions.list(for: historyFile(for: song))
+    }
+
+    /// Puts an old version back; what is there now becomes a version first.
+    func restore(_ version: ChordVersions.Version, for song: Song) {
+        try? library.restore(version, to: historyFile(for: song))
+        reload()
     }
 
     private static func songKey(_ song: Song) -> String { TextMatch.fold(song.artist) + "|" + TextMatch.fold(song.title) }

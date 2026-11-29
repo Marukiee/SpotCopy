@@ -268,6 +268,17 @@ extension View {
                         .environment(PlayerModel.shared)
                 }
             }
+            .sheet(isPresented: Binding(get: { ChordsModel.shared.history != nil }, set: { if !$0 { ChordsModel.shared.history = nil } })) {
+                if let song = ChordsModel.shared.history {
+                    ChordHistorySheet(song: song) { ChordsModel.shared.history = nil }
+                        .environment(PlayerModel.shared)
+                }
+            }
+            .alert("Changed on another device", isPresented: Binding(get: { ChordsModel.shared.notice != nil }, set: { if !$0 { ChordsModel.shared.notice = nil } })) {
+                Button("OK") { ChordsModel.shared.notice = nil }
+            } message: {
+                Text(ChordsModel.shared.notice ?? "")
+            }
             .sheet(isPresented: Binding(get: { ChordsModel.shared.imported != nil }, set: { if !$0 { ChordsModel.shared.imported = nil } })) {
                 if let items = ChordsModel.shared.imported {
                     ChordImportSheet(items: items) { ChordsModel.shared.imported = nil }
@@ -305,4 +316,90 @@ extension ChordsModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         choose(folder: url)
     }
+}
+
+/// The song's chords as they were: every saved, imported, removed or restored version, newest first, the chords of the
+/// one picked beside the list, and a button to put it back (what is there now becomes a version first, so nothing is lost).
+struct ChordHistorySheet: View {
+    let song: Song
+    let onClose: () -> Void
+    @State private var picked: URL?
+
+    var body: some View {
+        let versions = ChordsModel.shared.versions(for: song)
+        let current = ChordsModel.shared.entry(for: song)
+        let choice = versions.first { $0.file == picked } ?? versions.first
+        let shown = choice.flatMap { try? String(contentsOf: $0.file, encoding: .utf8) }.map(ChordPro.parse)
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Chord history").font(.mix(22, .bold))
+                Text("\(song.title) \u{2022} \(song.artist)").font(.mix(13)).foregroundStyle(PP.subdued)
+            }
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(versions.count == 1 ? "1 older version" : "\(versions.count) older versions").font(.mix(12, .bold)).foregroundStyle(PP.subdued)
+                    ScrollView {
+                        VStack(spacing: 2) {
+                            ForEach(versions, id: \.file) { version in
+                                let on = version.file == choice?.file
+                                Button { picked = version.file } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(Self.day(version.date)).font(.mix(14, .bold))
+                                        Text(Self.time(version.date)).font(.mix(12)).foregroundStyle(PP.subdued)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 12).frame(height: 52)
+                                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Color.white.opacity(0.1) : .clear))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.never)
+                }
+                .frame(width: 220)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(current == nil ? "Chords removed: this version comes back as the song\u{2019}s chords" : "This version").font(.mix(12, .bold)).foregroundStyle(PP.subdued)
+                    ScrollView {
+                        if let shown {
+                            ChordLines(timeline: .untimed(shown), current: nil, size: 15).padding(16)
+                        }
+                    }
+                    .scrollIndicators(.never)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
+                }
+            }
+            HStack(spacing: 10) {
+                Text("Every save keeps the version before it, also on your other devices.").font(.mix(12)).foregroundStyle(PP.subdued)
+                Spacer()
+                Button("Close", action: onClose)
+                    .buttonStyle(.plain).font(.mix(14, .bold)).foregroundStyle(PP.subdued).padding(.horizontal, 12)
+                Button {
+                    if let choice { ChordsModel.shared.restore(choice, for: song) }
+                    onClose()
+                } label: {
+                    Text("Restore").font(.mix(14, .bold)).foregroundStyle(.black)
+                        .padding(.horizontal, 28).frame(height: 40)
+                        .background(Capsule().fill(choice == nil ? Color.white.opacity(0.4) : .white))
+                }
+                .buttonStyle(.plain)
+                .disabled(choice == nil)
+            }
+        }
+        .padding(24)
+        .frame(width: 820, height: 560)
+        .background(PP.menu)
+    }
+
+    /// "Today", "Yesterday" or "30 Nov 2026".
+    static func day(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
+    static func time(_ date: Date) -> String { date.formatted(.dateTime.hour().minute().second()) }
 }
