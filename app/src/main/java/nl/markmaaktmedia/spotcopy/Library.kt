@@ -222,9 +222,10 @@ object Lib {
                 Collection(ref, Kind.Playlist, "Daily Mix ${m.n}", "Playlist • Made for $user", me, mixArt(m), mixTint(m.n), mixToday(m))
         }
         is Ref.AlbumOf -> {
+            // The ref stays as asked (rows on Home key their cards by it; two server albums can have the same phone copy).
             val a = album(ref.id)
             if (a == null) gone(ref) else
-                Collection(Ref.AlbumOf(a.id), Kind.Album, a.title, "Album • ${a.artist}", a.artist, Art.One(a.cover), a.tint, items(a), album = a)
+                Collection(ref, Kind.Album, a.title, "Album • ${a.artist}", a.artist, Art.One(a.cover), a.tint, items(a), album = a)
         }
         is Ref.Playlist -> {
             val nd = Navidrome.playlists.firstOrNull { "nd:" + it.id == ref.id }
