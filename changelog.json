@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.5.1",
+    "date": "2026-11-29",
+    "en": {
+      "title": "Speakers follow the phone",
+      "fixed": [
+        "Paused stays paused on a speaker",
+        "Smooth position line on speakers",
+        "Lyrics line fades out on a new song"
+      ],
+      "better": [
+        "A phone in use says In use"
+      ]
+    },
+    "nl": {
+      "title": "Speakers volgen de telefoon",
+      "fixed": [
+        "Gepauzeerd blijft gepauzeerd op een speaker",
+        "Soepele voortgangsbalk op speakers",
+        "Lyricsregel vervaagt bij een nieuw nummer"
+      ],
+      "better": [
+        "Een bezette telefoon zegt In use"
+      ]
+    }
+  },
+  {
     "version": "0.5.0",
     "date": "2026-11-29",
     "en": {

@@ -142,7 +142,9 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                 // Phones with PixelPlayer as remote player: tap one to play the queue there.
                 Remote.devices.forEach { phone ->
                     item(key = phone.key) {
-                        if (phone.busy) DeviceRow(G.DevicePhone, phone.name, on = false, note = "Unavailable") {
+                        // Busy means PixelPlayer there already plays for something else (PixelPlayer on this phone, another
+                        // phone or app): "In use", not "Unavailable" (Mark).
+                        if (phone.busy) DeviceRow(G.DevicePhone, phone.name, on = false, note = "In use") {
                             Toast.show("PixelPlayer on ${phone.name} is playing for another phone or app")
                             Remote.lookAgain()
                         }

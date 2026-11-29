@@ -151,7 +151,7 @@ fun PlayerScreen(
                 Spacer(Modifier.height(above))
                 CoverSwipe(side)
                 Box(Modifier.fillMaxWidth().height(lineSpace), contentAlignment = Alignment.Center) {
-                    if (withLine) LyricTicker(line)
+                    if (withLine) LyricTicker(line, item.key)
                 }
                 // Title and artist, with the like button at the right.
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -260,16 +260,30 @@ fun PlayerScreen(
 /**
  * The line being sung under the cover, as Spotify's: a new line pushes the old one up out of a 94 dp window (175 ms,
  * ease in and out) and slides in from under it (260 ms, slowing down), no fading. Measured on the Oppo at 120 fps.
+ * Another song ([song]) is different: the line shown fades away where it stands and nothing scrolls in (Mark).
  */
 @Composable
-private fun LyricTicker(text: String?) {
+private fun LyricTicker(text: String?, song: String) {
     var shown by remember { mutableStateOf(text) }
+    var shownSong by remember { mutableStateOf(song) }
     var leaving by remember { mutableStateOf<String?>(null) }
     val out = remember { androidx.compose.animation.core.Animatable(1f) }
     val come = remember { androidx.compose.animation.core.Animatable(0f) }
+    val fade = remember { androidx.compose.animation.core.Animatable(1f) }
     var high by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var highOut by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(text) {
+    LaunchedEffect(text, song) {
+        if (song != shownSong) {
+            // Started again while it fades (the new song's position came in): it carries on from where the fade is.
+            leaving = null
+            come.snapTo(0f)
+            if (shown != null && !Prefs.reduce) fade.animateTo(0f, tween(200))
+            shownSong = song
+            shown = text
+            // A new song that has a line right at its start lets it come in softly, without moving.
+            if (text != null && !Prefs.reduce) { fade.snapTo(0f); fade.animateTo(1f, tween(220)) } else fade.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (text == shown) return@LaunchedEffect
         // Reduce animations: the new line is simply there.
         if (Prefs.reduce) { leaving = null; shown = text; come.snapTo(0f); return@LaunchedEffect }
@@ -294,7 +308,7 @@ private fun LyricTicker(text: String?) {
         }
         if (shown != null) Txt(
             shown!!, 16f, Modifier.fillMaxWidth().padding(horizontal = 24.dp).onSizeChanged { high = it.height }
-                .graphicsLayer { translationY = (half + high / 2f) * come.value },
+                .graphicsLayer { translationY = (half + high / 2f) * come.value; alpha = fade.value },
             weight = Bold, lines = 2,
         )
     }
