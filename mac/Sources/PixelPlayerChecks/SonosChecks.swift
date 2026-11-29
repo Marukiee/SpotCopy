@@ -219,7 +219,10 @@ private func sonosPureChecks() {
     check(SonosController.playStateCommand(wantPlaying: false, transport: "TRANSITIONING") == "Pause", "sonos: TRANSITIONING takes a pause")
     check(SonosController.playStateCommand(wantPlaying: true, transport: "PAUSED_PLAYBACK") == "Play" && SonosController.playStateCommand(wantPlaying: false, transport: "STOPPED") == nil,
           "sonos: play state commands")
-    check(SonosController.groupVolumeTargets(["a": 30, "b": 21], groupVolume: 40) == ["a": 47, "b": 33], "sonos: group volume keeps shares")
+    check(SonosController.groupVolumeTargets(["a": 30, "b": 21], groupVolume: 40) == ["a": 46, "b": 34], "sonos: group volume, the middle way")
+    check(SonosController.groupVolumeTargets(["a": 50, "b": 25], groupVolume: 74) == ["a": 93, "b": 55], "sonos: group volume 50/25 to 74 as on the phone (93/55)")
+    check(SonosController.groupVolumeTargets(["a": 50, "b": 25], groupVolume: 100) == ["a": 100, "b": 100], "sonos: group volume 100 is all 100")
+    check(SonosController.groupVolumeTargets(["a": 50, "b": 25], groupVolume: 0) == ["a": 0, "b": 0], "sonos: group volume 0 is all 0")
     check(SonosController.groupVolumeTargets(["a": 90, "b": 10], groupVolume: 80) == ["a": 100, "b": 60], "sonos: group volume caps at 100")
     check(SonosController.groupVolumeTargets(["a": 0, "b": 0], groupVolume: 25) == ["a": 25, "b": 25], "sonos: silent rooms move together")
     check(SonosController.nearestIndex(of: "a", in: ["a", "b", "a", "c", "a"], around: 3) == 2 && SonosController.nearestIndex(of: "z", in: ["a"], around: 0) == -1,

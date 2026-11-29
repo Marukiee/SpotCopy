@@ -544,8 +544,9 @@ public actor SonosController {
 
     // MARK: Volume (spec 5.13), outside the command lock
 
-    /// Sets the group volume like the Sonos app: every room keeps its share, so a loud room moves faster than a quiet
-    /// one. Shares are taken at the start of a drag or run of key presses, so down and back up ends where it started.
+    /// Sets the group volume as on the phone (see `groupVolumeTargets`): a louder room still moves a bit faster, but not
+    /// twice as fast. The rooms' volumes are taken at the start of a drag or run of key presses (held 1.5 s), so down and
+    /// back up ends where it started; a room set by hand starts the next one afresh.
     public func setGroupVolume(_ volume: Int) {
         guard let s = active, let state = session else { return }
         let v = min(max(volume, 0), 100)
@@ -1110,15 +1111,23 @@ public actor SonosController {
         return nil
     }
 
-    /// Spreads a group volume over the rooms in proportion to `base`, so the mean lands on `groupVolume`. A room that hits
-    /// 100 stops there and the others keep rising; rooms that were all silent move together.
+    /// Spreads a group volume over the rooms, the same as SpotCopy on the phone (Mark, 2026-11-29: "niet perse even snel,
+    /// maar nu werd de snelheid van de 50 procent teveel uitvergroot"). A middle way between keeping every room's share and
+    /// moving them all as fast: each room keeps its distance from the mean of `base`, scaled by (group / mean)^0.6, plus
+    /// one shift for all, found so the mean lands on `groupVolume`. A room stops at 0 or 100 and the others go on. At 0
+    /// every room is 0; rooms that were all silent move together. With 50 and 25 they start about 1.5 to 1 instead of 2 to 1.
     public static func groupVolumeTargets(_ base: [String: Int], groupVolume: Int) -> [String: Int] {
         let target = Double(min(max(groupVolume, 0), 100))
-        guard let quietest = base.values.filter({ $0 > 0 }).min() else { return base.mapValues { _ in Int(target.rounded()) } }
-        func spread(_ factor: Double) -> [String: Double] { base.mapValues { min(max(Double($0) * factor, 0), 100) } }
+        guard target > 0 else { return base.mapValues { _ in 0 } }
+        let start = Double(base.values.reduce(0, +)) / Double(max(base.count, 1))
+        guard start > 0 else { return base.mapValues { _ in Int(target.rounded()) } }
+        let scale = pow(target / start, 0.6)
+        func spread(_ shift: Double) -> [String: Double] {
+            base.mapValues { min(max(target + shift + (Double($0) - start) * scale, 0), 100) }
+        }
         func mean(_ values: [String: Double]) -> Double { values.values.reduce(0, +) / Double(values.count) }
-        var low = 0.0
-        var high = 100.0 / Double(quietest)
+        var low = -100.0
+        var high = 100.0
         for _ in 0..<40 {
             let mid = (low + high) / 2
             if mean(spread(mid)) < target { low = mid } else { high = mid }
