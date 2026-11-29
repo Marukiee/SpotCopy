@@ -235,7 +235,9 @@ actor CoverCache {
             }
             return nil
         }
-        guard let url = await MainActor.run(body: { Library.shared.coverURL(for: album) }),
+        var url = album.coverURL
+        if url == nil { url = await MainActor.run(body: { Library.shared.coverURL(for: album) }) }
+        guard let url,
               let (data, _) = try? await URLSession.shared.data(from: url), let image = NSImage(data: data) else { return nil }
         try? data.write(to: file)
         keep(image, key)

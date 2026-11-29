@@ -62,9 +62,12 @@ public struct SonosTrackInput: Sendable, Hashable, Identifiable {
     public var coverURL: URL?
     /// Server MIME type; nil means `audio/mpeg`, as on the phone. See `SonosTracks.mimeType(suffix:)`.
     public var mimeType: String?
+    /// A song from Spotify (`spotify:track:<id>`): the speaker fetches it itself with the Spotify account linked in the
+    /// Sonos app, so it needs no stream URL.
+    public var spotifyURI: String?
 
     public init(id: String, title: String, artist: String, album: String, durationMs: Int,
-                streamURL: URL?, coverURL: URL? = nil, mimeType: String? = nil) {
+                streamURL: URL?, coverURL: URL? = nil, mimeType: String? = nil, spotifyURI: String? = nil) {
         self.id = id
         self.title = title
         self.artist = artist
@@ -73,6 +76,7 @@ public struct SonosTrackInput: Sendable, Hashable, Identifiable {
         self.streamURL = streamURL
         self.coverURL = coverURL
         self.mimeType = mimeType
+        self.spotifyURI = spotifyURI
     }
 }
 

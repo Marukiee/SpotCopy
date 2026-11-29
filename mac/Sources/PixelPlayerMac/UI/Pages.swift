@@ -1124,14 +1124,20 @@ struct SearchPage: View {
         // The same margin above as at the sides, whatever the title bar's safe area is at that moment.
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: term) { filter = .all }
+        // Spotify is asked once the typing has stopped for half a second.
+        .task(id: term) {
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { await SpotifyAccount.shared.search(term) }
+        }
     }
 
     /// The page without its scrolling (a script draws it like this off screen).
     var content: some View {
-        // Everything found, best first, as the panel under the field ranks it.
+        // Everything found, best first, as the panel under the field ranks it; then what Spotify has that the library has not.
         let found = term.isEmpty ? [] : SearchPanel.results(for: term, limit: 60)
+        let spotify = term.isEmpty ? [] : SpotifyAccount.shared.results(for: term).map { SearchPanelRow.song($0) }
         return VStack(alignment: .leading, spacing: 36) {
-            if term.isEmpty { browse } else if found.isEmpty { NoResults(term: term) } else { results(found) }
+            if term.isEmpty { browse } else if found.isEmpty && spotify.isEmpty { NoResults(term: term) } else { results(found, spotify: spotify) }
         }
         .padding(.horizontal, margin)
         // The chips 16 under the top, as Spotify's (the browse page keeps the page margin).
@@ -1172,17 +1178,23 @@ struct SearchPage: View {
     /// Spotify's results page (measured on open.spotify.com, 2026-11-27): one column of at most 1152 in the middle; the
     /// chips; the best match as a wide card (104 high, 10% white, corner 6); then every other match as a row of 80 with
     /// its kind in a small grey tag.
-    private func results(_ found: [SearchPanelRow]) -> some View {
-        let shown = filter == .all ? found : found.filter(filter.matches)
+    private func results(_ found: [SearchPanelRow], spotify: [SearchPanelRow]) -> some View {
+        let shown = filter == .spotify ? spotify : filter == .all ? found : found.filter(filter.matches)
         let songs = found.compactMap { row -> Song? in if case .song(let song) = row { song } else { nil } }
         return VStack(alignment: .leading, spacing: 16) {
-            ResultChips(filter: $filter, found: found)
+            ResultChips(filter: $filter, found: found, hasSpotify: !spotify.isEmpty)
             if filter == .all, let top = shown.first {
                 TopResultCard(row: top)
             }
             VStack(spacing: 0) {
                 ForEach(filter == .all ? Array(shown.dropFirst()) : shown) { row in
                     SearchResultRow(row: row, songs: songs)
+                }
+            }
+            if filter == .all, !spotify.isEmpty {
+                SpotifyResultsHeader().padding(.top, found.isEmpty ? 0 : 20)
+                VStack(spacing: 0) {
+                    ForEach(spotify) { row in SearchResultRow(row: row, songs: []) }
                 }
             }
         }
@@ -1193,7 +1205,7 @@ struct SearchPage: View {
 
 /// The kinds the chips filter on.
 enum ResultFilter: CaseIterable {
-    case all, songs, albums, artists, playlists
+    case all, songs, albums, artists, playlists, spotify
 
     var title: String {
         switch self {
@@ -1202,6 +1214,7 @@ enum ResultFilter: CaseIterable {
         case .albums: "Albums"
         case .artists: "Artists"
         case .playlists: "Playlists"
+        case .spotify: "Spotify"
         }
     }
 
@@ -1218,10 +1231,13 @@ enum ResultFilter: CaseIterable {
 private struct ResultChips: View {
     @Binding var filter: ResultFilter
     let found: [SearchPanelRow]
+    var hasSpotify = false
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(ResultFilter.allCases.filter { kind in kind == .all || found.contains(where: kind.matches) }, id: \.self) { kind in
+            ForEach(ResultFilter.allCases.filter { kind in
+                kind == .all || (kind == .spotify ? hasSpotify : found.contains(where: kind.matches))
+            }, id: \.self) { kind in
                 Button { filter = kind } label: {
                     Text(kind.title)
                         .font(.mix(14))
@@ -1399,6 +1415,8 @@ private struct ResultSave: View {
 
     var body: some View {
         let saved = model.likedIDs.contains(song.id) || Library.shared.inPlaylist(song)
+        // A Spotify song can't be saved here: it would have to go to Navidrome.
+        if !song.isSpotify {
         Button { model.setLiked(song, !saved) } label: {
             PlayerIconImage(symbol: saved ? "checkmark.circle.fill" : "plus.circle", size: 16)
                 .foregroundStyle(saved ? AnyShapeStyle(PP.primary) : AnyShapeStyle(PP.subdued))
@@ -1408,6 +1426,9 @@ private struct ResultSave: View {
         .buttonStyle(PressStyle())
         .opacity(saved || hovering ? 1 : 0)
         .help(saved ? "Remove from Liked Songs" : "Save to Liked Songs")
+        } else {
+            Color.clear.frame(width: 16, height: 32)
+        }
     }
 }
 
@@ -1422,11 +1443,11 @@ extension SearchPanelRow {
         }
     }
 
-    /// The tag: Song, Album, Artist or Playlist.
+    /// The tag: Song, Album, Artist or Playlist; Spotify for a song from Spotify.
     var kind: String {
         switch self {
         case .suggestion: ""
-        case .song: "Song"
+        case .song(let song): song.isSpotify ? "Spotify" : "Song"
         case .album: "Album"
         case .artist: "Artist"
         case .playlist: "Playlist"

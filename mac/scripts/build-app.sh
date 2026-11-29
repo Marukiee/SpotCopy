@@ -31,6 +31,11 @@ else
   plutil -replace CFBundleName -string "$NAME Dev" "$PLIST"
   plutil -replace CFBundleDisplayName -string "$NAME Dev" "$PLIST"
 fi
+# The Client ID of Mark's own Spotify app, when this build has one (branding.local/spotify-client-id here, the
+# SPOTIFY_CLIENT_ID secret in the release workflow). Never in git: the repository is public.
+SPOTIFY_ID="${SPOTIFY_CLIENT_ID:-}"
+[ -z "$SPOTIFY_ID" ] && [ -f branding.local/spotify-client-id ] && SPOTIFY_ID="$(tr -d '[:space:]' < branding.local/spotify-client-id)"
+[ -n "$SPOTIFY_ID" ] && plutil -replace SpotCopySpotifyClientID -string "$SPOTIFY_ID" "$PLIST"
 # The title font (Figtree, SIL Open Font License), with its licence.
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
 # The sidebar icons, traced from Spotify by the SpotCopy session (only an outline path each).

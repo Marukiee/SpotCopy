@@ -144,9 +144,7 @@ private struct SourcesPane: View {
                 Text("Speakers: addresses of speakers the search misses. Home address: how the speakers reach Navidrome, when this Mac uses another address (such as Tailscale). Songs above 48 kHz play as FLAC 48 kHz: Navidrome converts them.")
                     .foregroundStyle(.secondary)
             }
-            Section("Spotify") {
-                LabeledContent("Account") { Text("Coming later").foregroundStyle(.secondary) }
-            }
+            SpotifySettings()
         }
         .formStyle(.grouped)
         .frame(height: 640)

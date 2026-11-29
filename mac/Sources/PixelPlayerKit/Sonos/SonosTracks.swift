@@ -149,8 +149,9 @@ public enum SonosTracks {
         return xml
     }
 
-    /// The queued form of a song, or nil when it has no stream URL (not on Navidrome).
+    /// The queued form of a song, or nil when it has no stream URL (not on Navidrome) and is not from Spotify.
     public static func queued(_ input: SonosTrackInput, settings: SonosAddressSettings) -> SonosQueuedTrack? {
+        if let spotify = input.spotifyURI { return spotifyQueued(mediaID: input.id, spotifyURI: spotify) }
         guard let stream = input.streamURL?.absoluteString else { return nil }
         let uri = SonosAddresses.streamForSonos(stream, settings: settings)
         let navidromeID = subsonicID(stream) ?? input.id
@@ -161,6 +162,29 @@ public enum SonosTracks {
                             artURI: art, uri: uri, mimeType: mime, durationMs: input.durationMs)
         return SonosQueuedTrack(mediaID: input.id, uri: uri, metadata: metadata)
     }
+
+    /// A Spotify song the way the Sonos app queues one, exactly as the phone sends it (tried on Mark's speakers on
+    /// 2026-11-07): the speaker fetches it itself with the Spotify account linked in the Sonos app. Service 2311 is
+    /// Spotify outside the US. Nil for anything that is not a Spotify song or episode.
+    public static func spotifyQueued(mediaID: String, spotifyURI: String) -> SonosQueuedTrack? {
+        let parts = spotifyURI.split(separator: ":").map(String.init)
+        guard parts.count == 3, parts[0] == "spotify", parts[1] == "track" || parts[1] == "episode",
+              parts[2].count >= 10, parts[2].count <= 40, parts[2].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+        let uri = "spotify%3a\(parts[1])%3a\(parts[2])"
+        let metadata = "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+            + "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
+            + "xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\" "
+            + "xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">"
+            + "<item id=\"00032020\(uri)\" parentID=\"-1\" restricted=\"true\"><dc:title></dc:title>"
+            + "<upnp:class>object.item.audioItem.musicTrack</upnp:class>"
+            + "<desc id=\"cdudn\" nameSpace=\"urn:schemas-rinconnetworks-com:metadata-1-0/\">"
+            + "SA_RINCON\(spotifyService)_X_#Svc\(spotifyService)-0-Token</desc></item></DIDL-Lite>"
+        return SonosQueuedTrack(mediaID: mediaID, uri: uri, metadata: metadata)
+    }
+
+    private static let spotifyService = 2311
+
+    public static func isSpotify(_ uri: String) -> Bool { uri.hasPrefix("spotify%3a") }
 
     /// Whether the speaker plays the stream we queued. Compares the Subsonic song id only, because a speaker may hand the
     /// URL back with other encoding or parameter order. When either id is unknown it assumes a match.

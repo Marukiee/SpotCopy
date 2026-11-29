@@ -136,6 +136,8 @@ final class PlayerModel {
 
     /// A like here: stored, and sent to the server through the two-way sync.
     func setLiked(_ song: Song, _ on: Bool) {
+        // A Spotify song never goes to Navidrome.
+        guard !song.isSpotify else { return }
         if on { likedIDs.insert(song.id) } else { likedIDs.remove(song.id) }
         if !Library.shared.isSample { FavoritesSync.shared.localChange(songID: song.id, liked: on) }
     }
@@ -156,6 +158,8 @@ final class PlayerModel {
     }
     /// The song whose details are shown in a sheet.
     var infoSong: Song?
+    /// A short line at the bottom of the window for a few seconds, as Spotify's toasts.
+    var notice: String?
     /// Shuffle as in Spotify and in SpotCopy (Media3's shuffle mode): on, what comes after the current song plays in a mixed
     /// order; off, it goes back to the list's own order. A list started while it is on plays mixed from the start.
     var shuffle = false {

@@ -827,6 +827,16 @@ enum SongMenu {
         let model = PlayerModel.shared
         let liked = model.likedIDs.contains(song.id)
         let onServer = song.source.serverID != nil && Library.shared.client != nil
+        // A Spotify song has no album, artist or likes here, and never goes to Navidrome: only the queue and Share.
+        if song.isSpotify {
+            var entries: [MenuEntry] = [
+                .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.userQueue.append(song) },
+                .item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) },
+                SleepTimerMenu.entry,
+            ]
+            if let remove { entries += [.divider, .item("Remove from queue", icon: .svg("trash"), shortcut: "⌥Q", action: remove)] }
+            return entries
+        }
         var entries: [MenuEntry] = [
             .item(liked ? "Remove from Liked Songs" : "Add to Liked Songs", icon: .likedCover, shortcut: "L") { model.setLiked(song, !liked) },
             // Shown, but greyed: adding would change the playlists on the server.

@@ -62,6 +62,8 @@ public enum SonosMessage: Sendable, Equatable {
     case lost(room: String)
     case skipped(title: String)
     case stopped(title: String)
+    /// The speaker would not take a Spotify song: no Premium, or Spotify not linked in the Sonos app.
+    case spotifyRefused(title: String)
     case serverUnreachable
     case stalled
     case favoriteGone
@@ -751,7 +753,14 @@ public actor SonosController {
         let hadOtherSource = try await releaseOtherSource(s)
         try await avt(s, "RemoveAllTracksFromQueue")
         s.queue.removeAll()
-        try await addToQueue(s, current)
+        do {
+            try await addToQueue(s, current)
+        } catch is SonosError where SonosTracks.isSpotify(current.uri) {
+            // Like the phone: say why, and go on with the next song instead of stopping.
+            emit(.message(.spotifyRefused(title: localState.current.title)))
+            if await local.sonosSkipToNext() { scheduleSync(s, jump: false) } else { await local.sonosSetPlaying(false) }
+            return
+        }
         // A fresh queue starts at its first track, so no TRACK_NR seek is needed.
         try await avt(s, "SetAVTransportURI", [("CurrentURI", s.group.queueURI), ("CurrentURIMetaData", "")])
         if hadOtherSource { try await holdSpeaker(s) }
@@ -844,7 +853,7 @@ public actor SonosController {
 
     /// Adds the next two songs right away and the rest in the background, one per turn of the lock.
     private func appendTracks(_ s: ActiveSession, _ tracks: [SonosQueuedTrack]) async throws {
-        for track in tracks.prefix(2) { try await addToQueue(s, track) }
+        for track in tracks.prefix(2) { try await addOrLeaveOut(s, track) }
         let rest = Array(tracks.dropFirst(2))
         if rest.isEmpty { return }
         s.appendTask = Task {
@@ -854,7 +863,7 @@ public actor SonosController {
                     // A sync that ran meanwhile cancelled this; on the phone the lock wait itself would throw.
                     if Task.isCancelled || active !== s { return false }
                     do {
-                        try await addToQueue(s, track)
+                        try await addOrLeaveOut(s, track)
                         return true
                     } catch {
                         report(error)
@@ -863,6 +872,15 @@ public actor SonosController {
                 }
                 if !ok { break }
             }
+        }
+    }
+
+    /// A Spotify song the speaker refuses stays out of its queue, so the songs after it still go on (as on the phone).
+    /// When the Mac gets to it, the sync finds it missing and moves on.
+    private func addOrLeaveOut(_ s: ActiveSession, _ track: SonosQueuedTrack) async throws {
+        do {
+            try await addToQueue(s, track)
+        } catch is SonosError where SonosTracks.isSpotify(track.uri) {
         }
     }
 

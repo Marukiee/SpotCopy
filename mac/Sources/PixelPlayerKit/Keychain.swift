@@ -13,6 +13,11 @@ public enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
+    public static func remove(for account: String) {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+        SecItemDelete(base as CFDictionary)
+    }
+
     @discardableResult
     public static func setPassword(_ password: String, for account: String) -> Bool {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]

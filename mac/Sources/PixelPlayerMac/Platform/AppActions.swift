@@ -4,7 +4,11 @@ import AppKit
 /// The system's share menu, for a song, an album or a playlist as one line of text.
 @MainActor
 enum Share {
-    static func text(for song: Song) -> String { "\(song.title) by \(song.artist)" }
+    static func text(for song: Song) -> String {
+        // A Spotify song is shared as its Spotify link, which opens anywhere.
+        if let uri = song.source.spotifyURI { return "https://open.spotify.com/track/" + uri.replacingOccurrences(of: "spotify:track:", with: "") }
+        return "\(song.title) by \(song.artist)"
+    }
 
     /// Opens the share menu at the pointer, once the menu that asked for it has closed.
     static func text(_ text: String) {

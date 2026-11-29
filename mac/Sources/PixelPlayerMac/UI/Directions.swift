@@ -44,6 +44,7 @@ struct RootView: View {
                     .transition(.opacity.combined(with: .scale(scale: 1.02)))
                     .zIndex(10)
             }
+            NoticeToast().zIndex(18)
             // The panel under the search field, then Spotify's menus, over everything.
             SearchPanelLayer().zIndex(19)
             MenuLayer().zIndex(20)

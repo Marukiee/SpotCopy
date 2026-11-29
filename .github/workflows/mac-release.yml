@@ -80,6 +80,9 @@ jobs:
         run: ./scripts/mac-signing.sh ci
 
       - name: Build and sign the app
+        env:
+          # Optional: without it, Settings asks for the Client ID once.
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
         run: ./scripts/build-app.sh release
 
       - name: Check the bundle

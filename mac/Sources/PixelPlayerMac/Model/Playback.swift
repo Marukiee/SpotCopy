@@ -64,7 +64,7 @@ final class Playback {
     }
 
     /// `remember` puts the song that played into the history; going back does not, it goes to the front of the queue.
-    private func start(_ song: Song, at seconds: Double = 0, remember: Bool = true) {
+    private func start(_ song: Song, at seconds: Double = 0, remember: Bool = true, automatic: Bool = false) {
         endListen()
         if remember { model.songStep = 1 }
         if remember, model.current.id != "" && model.current.id != song.id { history.append(model.current) }
@@ -75,6 +75,7 @@ final class Playback {
         // On a phone the phone plays; the Mac only tells it what.
         if RemoteController.shared.controlsPlayback { RemoteController.shared.userChangedTrack(); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.userChangedTrack(); return }
+        if song.isSpotify { spotifyHere(song, automatic: automatic); return }
         guard let url = url(for: song) else { return }
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.volume = Debug.active ? 0 : Float(model.volume / 100)
@@ -92,6 +93,21 @@ final class Playback {
         updateNowPlaying()
         report("starting")
         report("playing")
+    }
+
+    /// A Spotify song on this Mac, which can't play it: reached by itself it is passed (as on the phone); picked, it waits
+    /// while Connect opens, and plays as soon as a speaker is chosen.
+    private func spotifyHere(_ song: Song, automatic: Bool) {
+        player.replaceCurrentItem(with: nil)
+        if automatic, !model.userQueue.isEmpty || !model.upNext.isEmpty {
+            model.notice = "\(song.title) is from Spotify, which plays on Sonos only. Skipped."
+            next(automatic: true)
+            return
+        }
+        model.isPlaying = false
+        model.notice = "Spotify songs play on your Sonos speakers. Pick one in Connect."
+        if !model.showDevices { model.showDevices = true }
+        updateNowPlaying()
     }
 
     /// The listen of the song that played ends here: it goes into the queue when it was long enough.
@@ -138,15 +154,15 @@ final class Playback {
     /// The next song: one the listener queued first, then the rest of the list.
     func next(automatic: Bool = false) {
         // Repeat one: the song that ended starts again; a press on next still goes on.
-        if automatic, model.repeatMode == .one, !model.current.id.isEmpty {
+        if automatic, model.repeatMode == .one, !model.current.id.isEmpty, !model.current.isSpotify {
             start(model.current)
             return
         }
         if !model.userQueue.isEmpty {
-            start(model.userQueue.removeFirst())
+            start(model.userQueue.removeFirst(), automatic: automatic)
         } else if !model.upNext.isEmpty {
-            start(model.upNext.removeFirst())
-        } else if automatic, model.repeatMode == .all, let first = history.first {
+            start(model.upNext.removeFirst(), automatic: automatic)
+        } else if automatic, model.repeatMode == .all, let first = history.first, !first.isSpotify {
             start(first)
         } else if automatic {
             report("stopped", positionMs: model.current.seconds * 1000)

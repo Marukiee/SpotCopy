@@ -156,7 +156,8 @@ final class SonosOutput {
         model.refreshFromLibrary()
         // The speaker fetches the music from Navidrome. Without the server's copy of the song that plays it would skip
         // song after song (as it did through 25 songs on 2026-11-26), so it does not take over: the Mac plays on.
-        if Library.shared.fresh(model.current).source.serverID == nil || Library.shared.client == nil {
+        // A Spotify song the speaker fetches itself, with the account linked in the Sonos app.
+        if (Library.shared.fresh(model.current).source.serverID == nil && !model.current.isSpotify) || Library.shared.client == nil {
             if case .loading = Library.shared.status {
                 waitForLibrary(groupID: groupID, controller: controller)
             } else {
@@ -337,6 +338,7 @@ final class SonosOutput {
         case .lost(let room): "Lost the connection to \(room)."
         case .skipped(let title): "\(title) is not on the server, so it was skipped."
         case .stopped(let title): "\(title) is not on the server."
+        case .spotifyRefused(let title): "The speakers won't play \(title) from Spotify. Is Spotify added in the Sonos app?"
         case .serverUnreachable: "The speakers can't reach the server."
         case .stalled: "The speakers stopped: they can't load the song."
         case .favoriteGone: "Some of these rooms are gone."
@@ -419,6 +421,11 @@ final class SonosOutput {
 
     private func track(_ queued: Song) -> SonosTrackInput {
         if tracksClient?.config != Library.shared.client?.config { tracks = [:]; tracksClient = Library.shared.client }
+        if let spotify = queued.source.spotifyURI {
+            SpotifyAccount.shared.remember(queued)
+            return SonosTrackInput(id: queued.id, title: queued.title, artist: queued.artist, album: queued.album.title,
+                                   durationMs: queued.seconds * 1000, streamURL: nil, coverURL: queued.album.coverURL, spotifyURI: spotify)
+        }
         // Always the library's newest copy: one kept in the queue from before the server's list came in has no server id.
         let song = Library.shared.fresh(queued)
         // A song without a stream is looked up again next time, once the server's list may be in.

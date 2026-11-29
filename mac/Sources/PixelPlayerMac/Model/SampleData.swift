@@ -16,6 +16,8 @@ struct Album: Identifiable, Hashable, Codable {
     var art: ArtStyle? = nil
     var coverArtID: String? = nil
     var localCover: URL? = nil
+    /// A cover on the web (a Spotify song's).
+    var coverURL: URL? = nil
     /// The colour the player borrows from the cover.
     var tint: UInt32 = 0x23408F
 }
@@ -31,6 +33,8 @@ struct SongSource: Hashable, Codable {
     var bitRate: Int? = nil
     /// Sample rate in Hz, from Navidrome; above 48 kHz a Sonos speaker gets an MP3 of it.
     var sampleRate: Int? = nil
+    /// A song from Spotify (`spotify:track:<id>`): only a Sonos speaker can play it.
+    var spotifyURI: String? = nil
 }
 
 struct Song: Identifiable, Hashable, Codable {

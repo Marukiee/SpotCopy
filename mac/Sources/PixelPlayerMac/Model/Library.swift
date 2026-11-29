@@ -389,7 +389,7 @@ final class Library {
         albums.isEmpty ? Sample.albums[index % Sample.albums.count] : albums[index % albums.count]
     }
 
-    func song(id: String) -> Song? { songByID[id] ?? songs.first { $0.id == id } }
+    func song(id: String) -> Song? { songByID[id] ?? songs.first { $0.id == id } ?? SpotifyAccount.shared.songs[id] }
 
     /// The library's own, newest copy of a song: a song kept from before the server's list came in (the queue restored at
     /// launch) then knows its server copy. A server song that now plays from a local copy becomes that copy.

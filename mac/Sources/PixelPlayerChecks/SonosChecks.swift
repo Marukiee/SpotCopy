@@ -152,6 +152,20 @@ private func sonosPureChecks() {
     var missing = input
     missing.streamURL = nil
     check(SonosTracks.queued(missing, settings: withCover) == nil, "sonos: no stream URL is unplayable")
+    // A Spotify song, exactly as the phone queues it (tried on Mark's speakers on 2026-11-07).
+    var spotify = missing
+    spotify.spotifyURI = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+    if let track = SonosTracks.queued(spotify, settings: withCover) {
+        check(track.uri == "spotify%3atrack%3a4uLU6hMCjMI75M1A2tKUQC" && track.mediaID == "local-7", "sonos: Spotify song URI")
+        check(track.metadata == "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
+            + "xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\" xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">"
+            + "<item id=\"00032020spotify%3atrack%3a4uLU6hMCjMI75M1A2tKUQC\" parentID=\"-1\" restricted=\"true\"><dc:title></dc:title>"
+            + "<upnp:class>object.item.audioItem.musicTrack</upnp:class><desc id=\"cdudn\" nameSpace=\"urn:schemas-rinconnetworks-com:metadata-1-0/\">"
+            + "SA_RINCON2311_X_#Svc2311-0-Token</desc></item></DIDL-Lite>", "sonos: Spotify DIDL exactly as the phone's")
+        check(SonosTracks.isSpotify(track.uri) && !SonosTracks.isSpotify(appStream), "sonos: Spotify URI recognised")
+    } else { check(false, "sonos: Spotify song queued") }
+    spotify.spotifyURI = "spotify:track:bad id"
+    check(SonosTracks.queued(spotify, settings: withCover) == nil, "sonos: a broken Spotify id is not queued")
     check(SonosTracks.mimeType(suffix: "FLAC") == "audio/flac" && SonosTracks.mimeType(suffix: "alac") == "audio/mp4" && SonosTracks.mimeType(suffix: "xyz") == "audio/mpeg",
           "sonos: MIME by suffix")
     check(SonosTracks.needsTranscode(suffix: "flac", sampleRate: 96_000) && SonosTracks.needsTranscode(suffix: "opus", sampleRate: 48_000)

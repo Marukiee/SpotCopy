@@ -166,7 +166,7 @@ final class ScrobbleQueue {
 
     /// A listen that ended: counted when it was long enough, then sent five seconds later.
     func record(song: Song, listenedMs: Int, endedAt: Date = .now) {
-        guard ListenRule.counts(listenedMs: listenedMs, durationMs: song.seconds * 1000), !song.id.isEmpty else { return }
+        guard ListenRule.counts(listenedMs: listenedMs, durationMs: song.seconds * 1000), !song.id.isEmpty, !song.isSpotify else { return }
         let started = max(0, Int(endedAt.timeIntervalSince1970 * 1000) - listenedMs)
         pending.append("\(started):\(song.id)")
         if pending.count > 5000 { pending.removeFirst(pending.count - 5000) }
