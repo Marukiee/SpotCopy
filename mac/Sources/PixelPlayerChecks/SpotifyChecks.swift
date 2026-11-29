@@ -34,6 +34,8 @@ func spotifyChecks() {
     check(refreshed?.refreshToken == "R1" && refreshed?.accessToken == "A2", "spotify: the old refresh token stays when none comes")
     check((try? SpotifyWeb.tokens(from: Data(#"{"error":"invalid_grant"}"#.utf8))) == nil, "spotify: an error answer has no tokens")
     check(first?.isFresh(at: now.addingTimeInterval(3000)) == true && first?.isFresh(at: now.addingTimeInterval(3550)) == false, "spotify: refreshed a minute early")
+    let kept = first.flatMap { try? JSONEncoder().encode($0) }.flatMap { try? JSONDecoder().decode(SpotifyTokens.self, from: $0) }
+    check(kept != nil && kept == first, "spotify: the login comes back the same from the settings")
 
     let search = SpotifyWeb.searchURL(apiBase: URL(string: "https://api.spotify.com")!, query: "Tom & Jerry")
     check(search.absoluteString == "https://api.spotify.com/v1/search?q=Tom%20%26%20Jerry&type=track&limit=10", "spotify: search address, ten songs")
