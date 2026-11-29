@@ -91,7 +91,9 @@ object Sonos {
         waiting.toMap().forEach { (key, w) ->
             val inPlay = if (key.startsWith("group:")) a?.uuid == key.removePrefix("group:")
             else speakers.firstOrNull { it.uuid == key }?.let { r -> a != null && r.coordinator == a.uuid } == true
-            val done = if (w.joining) inPlay && (!w.needsPlay || reallyPlaying) else !inPlay
+            // Leaving is done once the room stands alone, whether or not anything plays here.
+            val alone = speakers.firstOrNull { it.uuid == key }?.let { r -> speakers.none { it.uuid != r.uuid && it.coordinator == r.coordinator } } ?: true
+            val done = if (w.joining) inPlay && (!w.needsPlay || reallyPlaying) else alone
             if (done) waiting.remove(key)
         }
     }
@@ -112,11 +114,31 @@ object Sonos {
     }
 
     /** Look for speakers: SSDP on the Wi-Fi, plus the addresses added by hand, then ask one for the groups. */
+    /** For tests in a debug build: only this speaker's household is used (the pretend speakers on the computer), never the network's. */
+    var onlyHost: String? = null
+
+    /**
+     * While Connect is open: how the rooms are grouped, read again from a speaker every few seconds (reads only), so a change
+     * made in the Sonos app shows up. The list only changes when something did, so nothing moves without a reason.
+     */
+    suspend fun reread() {
+        if (searching) return
+        val host = onlyHost ?: active?.host ?: speakers.firstOrNull()?.host ?: return
+        val fresh = runCatching { topology(host) }.getOrNull()?.distinctBy { it.uuid }?.sortedBy { it.name } ?: return
+        if (fresh.isEmpty()) return
+        fun shape(l: List<Speaker>) = l.map { Triple(it.uuid, it.coordinator, it.name) }
+        if (shape(fresh) == shape(speakers)) return
+        speakers.clear(); speakers.addAll(fresh)
+        Store.saveSpeakers(speakers)
+        active = active?.let { a -> speakers.firstOrNull { it.uuid == a.uuid } ?: a }
+        settle()
+    }
+
     fun discover() {
         if (searching) return
         searching = true
         scope.launch {
-            val hosts = withContext(Dispatchers.IO) { (ssdp() + Store.sonosHosts()).distinct() }
+            val hosts = onlyHost?.let { listOf(it) } ?: withContext(Dispatchers.IO) { (ssdp() + Store.sonosHosts()).distinct() }
             val found = mutableListOf<Speaker>()
             for (host in hosts) {
                 val groups = runCatching { topology(host) }.getOrNull() ?: continue

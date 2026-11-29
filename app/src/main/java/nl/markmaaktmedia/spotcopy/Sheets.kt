@@ -70,6 +70,10 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
         Remote.look(open)
         if (open && Remote.needsPermission(context)) allowBluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
     }
+    // While Connect is open, a regrouping made in the Sonos app shows up within a few seconds.
+    androidx.compose.runtime.LaunchedEffect(open) {
+        while (open) { kotlinx.coroutines.delay(3000); Sonos.reread() }
+    }
     PullSheet(open, onClose, top = 0.30f, bottom = { ConnectTiles(context) }) { pull ->
         val active = Sonos.active
         val members = Sonos.members
@@ -143,8 +147,9 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                 // speakers), then its rooms under it, each saying what it is grouped with. Tapping the group plays on all of
                 // them; tapping one room plays there alone (it comes out of the group first, so the others don't play along).
                 val blocks = Sonos.speakers.groupBy { it.coordinator }.values
-                    .map { g -> g.sortedWith(compareByDescending<Speaker> { it.uuid == it.coordinator }.thenBy { it.name }) }
-                    .sortedWith(compareByDescending<List<Speaker>> { g -> g.any { it.uuid in favs } }.thenBy { it.first().name })
+                    // Rooms in a group in the same order as when they stand alone, so taking a group apart doesn't swap them round.
+                    .map { g -> g.sortedBy { it.name } }
+                    .sortedWith(compareByDescending<List<Speaker>> { g -> g.any { it.uuid in favs } }.thenBy { g -> (g.firstOrNull { it.uuid == it.coordinator } ?: g.first()).name })
                 // One room's row (with its volume bar while it plays in a group of more).
                 val roomRow: @Composable (Speaker, androidx.compose.ui.unit.Dp, Color) -> Unit = { room, indent, back ->
                     val inGroup = members.any { it.uuid == room.uuid }
@@ -166,13 +171,21 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                         }
                     }
                 }
+                // Every room is its own row kept by its id, so when Sonos regroups (here or in the Sonos app) the rows slide to
+                // their new places, a group's row fades in or out, and the step in and the line follow smoothly instead of jumping.
+                val line = Color(0xFF535353)
+                val move = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
+                // Each row on the sheet's colour, so a row that moves slides over the others rather than through them.
+                val sheet = Color(0xFF1F1F1F)
                 blocks.forEach { block ->
-                    val lead = block.first()
-                    if (block.size == 1) item(key = lead.uuid) { roomRow(lead, 0.dp, Color(0xFF1F1F1F)) }
-                    else item(key = "group:" + lead.uuid) {
+                    val lead = block.firstOrNull { it.uuid == it.coordinator } ?: block.first()
+                    if (block.size > 1) item(key = "group:" + lead.uuid) {
                         val playingHere = active?.uuid == lead.uuid
                         val key = "group:" + lead.uuid
-                        val header: @Composable () -> Unit = {
+                        Box(Modifier.animateItem(fadeInSpec = tween(220), placementSpec = move, fadeOutSpec = tween(160)).background(sheet).drawBehind {
+                            val x = 32.dp.toPx()
+                            drawLine(line, androidx.compose.ui.geometry.Offset(x, 44.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 1.5.dp.toPx())
+                        }) {
                             DeviceRow(
                                 G.DeviceGroup, "${lead.name} + ${block.size - 1}", on = playingHere,
                                 more = { onClose(); Ask.open = Ask.Kind.Room(lead.uuid, group = true) },
@@ -185,22 +198,25 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                 }
                             }
                         }
-                        // The rooms set in under the group, joined to it by a line as a tree, so you see at once what plays together (Mark chose this over a card).
-                        val line = Color(0xFF535353)
-                        Column {
-                            Box(Modifier.drawBehind {
-                                val x = 32.dp.toPx()
-                                drawLine(line, androidx.compose.ui.geometry.Offset(x, 44.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 1.5.dp.toPx())
-                            }) { header() }
-                            block.forEachIndexed { i, room ->
-                                val last = i == block.lastIndex
-                                Box(Modifier.drawBehind {
+                    }
+                    block.forEachIndexed { i, room ->
+                        item(key = room.uuid) {
+                            // The rooms of a group set in under it, joined by a line as a tree (Mark chose this over a card).
+                            val inTree = block.size > 1
+                            val last = i == block.lastIndex
+                            val indent by androidx.compose.animation.core.animateDpAsState(
+                                if (inTree) 28.dp else 0.dp, androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), label = "indent",
+                            )
+                            val shown by androidx.compose.animation.core.animateFloatAsState(if (inTree) 1f else 0f, tween(200), label = "line")
+                            Box(Modifier.animateItem(fadeInSpec = tween(220), placementSpec = move, fadeOutSpec = tween(160)).background(sheet).drawBehind {
+                                if (shown > 0f) {
+                                    val c = line.copy(alpha = shown)
                                     val x = 32.dp.toPx()
                                     val mid = 28.dp.toPx()
-                                    drawLine(line, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, if (last) mid else size.height), 1.5.dp.toPx())
-                                    drawLine(line, androidx.compose.ui.geometry.Offset(x, mid), androidx.compose.ui.geometry.Offset(46.dp.toPx(), mid), 1.5.dp.toPx())
-                                }) { roomRow(room, 28.dp, Color(0xFF1F1F1F)) }
-                            }
+                                    drawLine(c, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, if (last) mid else size.height), 1.5.dp.toPx())
+                                    drawLine(c, androidx.compose.ui.geometry.Offset(x, mid), androidx.compose.ui.geometry.Offset((18.dp + indent).toPx(), mid), 1.5.dp.toPx())
+                                }
+                            }) { roomRow(room, indent, Color(0xFF1F1F1F)) }
                         }
                     }
                 }
@@ -270,17 +286,19 @@ fun RoomSheet(uuid: String, group: Boolean = false, done: () -> Unit) {
         Txt(if (group) "${room.name} + ${rooms.size - 1}" else room.name, 18f, Modifier.align(Alignment.Center), weight = Bold)
     }
     Spacer(Modifier.height(8.dp))
+    // What you choose here, you then see happen in Connect (the spinner, then the tick or the rows moving).
     // The group's row: play on all its rooms, or take them apart.
     if (group) {
-        RoomRow("Play here") { done(); Sonos.expect("group:" + room.uuid, true); Sonos.playGroup(room) }
-        if (rooms.size > 1) RoomRow("Ungroup") { done(); rooms.filter { it.uuid != room.uuid }.forEach { Sonos.expect(it.uuid, false) }; Sonos.ungroup(room) }
+        RoomRow("Play here") { back(); Sonos.expect("group:" + room.uuid, true); Sonos.playGroup(room) }
+        if (rooms.size > 1) RoomRow("Ungroup") { back(); rooms.filter { it.uuid != room.uuid }.forEach { Sonos.expect(it.uuid, false) }; Sonos.ungroup(room) }
         Spacer(Modifier.height(8.dp))
         return
     }
     // On this room alone: out of its group first, so the rooms it was grouped with don't play along.
-    RoomRow("Play here") { done(); Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
-    if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { done(); Sonos.expect(room.uuid, true); Sonos.join(room) }
-    if (Sonos.members.size > 1 && Sonos.members.any { it.uuid == uuid } && Sonos.active?.uuid != uuid) RoomRow("Take out of the group") { done(); Sonos.expect(room.uuid, false); Sonos.leave(room) }
+    RoomRow("Play here") { back(); Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
+    if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { back(); Sonos.expect(room.uuid, true); Sonos.join(room) }
+    // Out of its Sonos group whenever it is in one, also when nothing plays here (Mark asked for this on every room in a group).
+    if (Sonos.speakers.count { it.coordinator == room.coordinator } > 1) RoomRow("Take out of the group") { back(); Sonos.expect(room.uuid, false); Sonos.leave(room) }
     RoomRow(if (fav) "Remove from favourites" else "Add to favourites") { done(); Store.toggleSonosFav(uuid) }
     Spacer(Modifier.height(8.dp))
 }
