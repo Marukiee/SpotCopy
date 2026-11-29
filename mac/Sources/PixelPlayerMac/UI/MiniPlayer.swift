@@ -26,7 +26,7 @@ struct MenuBarPanel: View {
             }
             Divider()
             HStack(spacing: 8) {
-                Image(systemName: "hifispeaker").foregroundStyle(.tint)
+                DeviceIcon(kind: .speaker).frame(width: 14, height: 14).foregroundStyle(.tint)
                 Text(model.groupName).lineLimit(1)
                 Spacer()
                 Menu("Change") {

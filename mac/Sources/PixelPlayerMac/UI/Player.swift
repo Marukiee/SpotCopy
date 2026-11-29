@@ -83,7 +83,7 @@ struct PlayerSideButtons: View {
             BarIcon(symbol: "list.bullet", label: "Up Next", active: model.showQueue) {
                 withAnimation(Motion.panel) { model.showQueue.toggle() }
             }
-            BarIcon(symbol: RemoteController.shared.isActive ? "iphone" : "hifispeaker", label: "Connect · \(model.groupName)", active: model.showDevices || !model.group.isEmpty || RemoteController.shared.isActive || SonosOutput.shared.controlsPlayback) {
+            BarIcon(symbol: RemoteController.shared.isActive ? "device.phone" : "hifispeaker", label: "Connect · \(model.groupName)", active: model.showDevices || !model.group.isEmpty || RemoteController.shared.isActive || SonosOutput.shared.controlsPlayback) {
                 withAnimation(Motion.panel) { model.showDevices.toggle() }
             }
             if volume { BarVolume().padding(.horizontal, 4) }

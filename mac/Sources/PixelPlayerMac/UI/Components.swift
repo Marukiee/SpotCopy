@@ -253,6 +253,10 @@ struct PlayerIconImage: View {
             Glyph(kind: .mic).sized(height: size * 1.05)
         } else if symbol == "hifispeaker" {
             Glyph(kind: .connect).sized(height: size * 0.95)
+        } else if symbol == "device.phone" || symbol == "device.speaker" || symbol == "device.group" {
+            // The traced devices of Connect, the same as on the phone.
+            DeviceIcon(kind: symbol == "device.phone" ? .phone : symbol == "device.group" ? .speakers : .speaker)
+                .frame(width: size * 1.2, height: size * 1.2)
         } else if symbol == "list.bullet" {
             Glyph(kind: .queue).sized(height: size * 0.92)
         } else if symbol == "ellipsis" {

@@ -261,12 +261,31 @@ private struct ConnectSpinner: View {
     }
 }
 
-/// The devices, drawn in Spotify's thin lines: a laptop, a speaker, a phone.
+/// The devices: the speaker, the group of speakers and the phone are the same traced Spotify icons as SpotCopy's on the
+/// phone (ic_sp_device_*), 20.2 high in a box of 24 as there. Only the laptop is still drawn here: the phone has none.
 struct DeviceIcon: View {
     enum Kind { case mac, speaker, speakers, phone }
     let kind: Kind
 
     var body: some View {
+        switch kind {
+        case .speaker: traced("device_speaker")
+        case .speakers: traced("device_group")
+        case .phone: traced("device_phone")
+        case .mac: drawn
+        }
+    }
+
+    private func traced(_ name: String) -> some View {
+        GeometryReader { geo in
+            SpotifyIcon(name: name)
+                .fill(style: FillStyle(eoFill: true))
+                .frame(width: geo.size.width, height: geo.size.height * 20.2 / 24)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    private var drawn: some View {
         Canvas { context, size in
             let w = size.width, h = size.height
             let line = StrokeStyle(lineWidth: max(1.4, w * 0.075), lineCap: .round, lineJoin: .round)

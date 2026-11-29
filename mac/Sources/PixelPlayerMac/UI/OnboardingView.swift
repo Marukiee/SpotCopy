@@ -163,7 +163,7 @@ struct OnboardingView: View {
                             Text("Pair it with this Mac, then on the phone: \(Text.path("PixelPlayer", "Settings", "Remote player", "Use this phone as remote player", size: 12)).")
                                 .font(.mix(12)).foregroundStyle(.secondary)
                         }
-                    } icon: { Image(systemName: "iphone") }
+                    } icon: { DeviceIcon(kind: .phone).frame(width: 16, height: 16) }
                 }
                 LabeledContent {
                     Text("Later").foregroundStyle(.secondary)
