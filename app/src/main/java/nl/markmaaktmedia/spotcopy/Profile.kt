@@ -78,7 +78,8 @@ private fun PageTop(title: String, onBack: () -> Unit) {
 /** What you opened and played last, newest first, under a heading per day as on Spotify: Today, Yesterday, then dates. */
 @Composable
 fun RecentsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
-    val list = Store.recents.mapNotNull(Lib::find)
+    // Once each: the Liked Songs tile from Search and Liked Songs itself are the same page.
+    val list = Store.recents.mapNotNull(Lib::find).distinctBy { it.ref }
     val days = list.groupBy { dayOf(Store.openedAt[it.ref.code()]) }
     Column(Modifier.fillMaxSize().background(C.bg)) {
         PageTop("Recents", onBack)

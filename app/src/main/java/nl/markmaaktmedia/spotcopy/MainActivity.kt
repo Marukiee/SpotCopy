@@ -265,7 +265,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     // Tapping a tab: another tab opens; the one you are on goes back to its start first, then scrolls to the top.
     fun onTab(t: Int) {
         when {
-            t != tab -> tab = t
+            // Back to Search with only the search open: a new, empty search with the keyboard up (Spotify).
+            t != tab -> { if (t == 1 && stacks[1].lastOrNull() == Dest.Find) query = ""; tab = t }
             stacks[tab].isNotEmpty() -> stacks[tab] = emptyList()
             t == 2 && LibSearch.on -> LibSearch.close()
             else -> TabTaps.tap(t)
