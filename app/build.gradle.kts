@@ -39,4 +39,6 @@ dependencies {
     implementation("androidx.appcompat:appcompat-resources:1.7.1")
     implementation("androidx.lifecycle:lifecycle-service:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
+    // Unit tests of the plain Kotlin parts (chord sheets), run on the computer with ./gradlew testDebugUnitTest.
+    testImplementation("junit:junit:4.13.2")
 }

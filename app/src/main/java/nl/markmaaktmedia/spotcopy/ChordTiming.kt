@@ -40,36 +40,47 @@ data class ChordTimeline(val rows: List<Row>, val synced: Boolean, val matched: 
                 lineFor[p.b] = sheetIndex[p.a]
                 if (p.bCount == 2) sharesPrevious += p.b + 1
             }
+            // A sung line without a place in order may still be in the sheet elsewhere: a chorus written once, or a part the
+            // sheet puts in another order. Those sheet lines are shown where they are sung, not also in their own place.
+            val elsewhere = HashMap<Int, Int>()
+            for (j in b.indices) {
+                if (lineFor.containsKey(j) || j in sharesPrevious) continue
+                val best = a.indices.maxByOrNull { likeness(b[j], a[it]) } ?: continue
+                if (likeness(b[j], a[best]) >= THRESHOLD) elsewhere[j] = sheetIndex[best]
+            }
+            val shownElsewhere = elsewhere.values.toSet() - lineFor.values.toSet()
+            // Too little fits (a sheet of another song or version): the sheet as it is, untimed, rather than mixed with the lyrics.
+            val fits = lineFor.size + sharesPrevious.size + elsewhere.size
+            if (fits < 2 || fits < sung.size * 0.25) return untimed(sheet).copy(matched = fits, sung = sung.size)
+
             val rows = mutableListOf<Row>()
             var next = 0
-            var matched = 0
+            fun catchUp(end: Int) {
+                for (k in next until maxOf(next, end)) if (k !in shownElsewhere) rows += Row(sheet.lines[k])
+            }
             for ((j, entry) in sung.withIndex()) {
-                if (j in sharesPrevious) { matched++; continue }
+                if (j in sharesPrevious) continue
                 val s = lineFor[j]
+                val source = elsewhere[j]
                 if (s != null && s >= next) {
-                    for (k in next until s) rows += Row(sheet.lines[k])
+                    catchUp(s)
                     rows += Row(sheet.lines[s], entry.ms)
                     next = s + 1
-                    matched++
-                    continue
-                }
-                val best = a.indices.maxByOrNull { likeness(b[j], a[it]) }
-                if (best != null && likeness(b[j], a[best]) >= THRESHOLD) {
-                    // Sung again (a chorus written once): the same line of the sheet, under its part's name when it starts the part.
-                    val source = sheetIndex[best]
+                } else if (source != null) {
+                    // Under its part's name when it is the part's first line.
                     val head = (source - 1 downTo 0).firstOrNull { sheet.lines[it].kind != ChordKind.Blank }
                     if (head != null && sheet.lines[head].kind == ChordKind.Section && rows.lastOrNull()?.line != sheet.lines[head]) {
                         if (rows.isNotEmpty() && rows.last().line.kind != ChordKind.Blank) rows += Row(ChordLine.blank)
                         rows += Row(sheet.lines[head])
                     }
                     rows += Row(sheet.lines[source], entry.ms)
-                    matched++
                 } else {
+                    // Only in the lyrics (an ad-lib, a part the sheet leaves out): the words at their time, without chords.
                     rows += Row(ChordLine.words(ChordPart(text = entry.text)), entry.ms)
                 }
             }
-            for (k in next until sheet.lines.size) rows += Row(sheet.lines[k])
-            return ChordTimeline(estimate(rows, durationMs), synced = true, matched = matched, sung = sung.size)
+            catchUp(sheet.lines.size)
+            return ChordTimeline(estimate(rows, durationMs), synced = true, matched = fits, sung = sung.size)
         }
 
         /** Lines of chords and words that got no time get one between their timed neighbours, spread evenly. */
@@ -92,14 +103,39 @@ data class ChordTimeline(val rows: List<Row>, val synced: Boolean, val matched: 
             return rows
         }
 
-        /** How alike two lines are: the words they share, counted both ways, of all their words. */
+        /**
+         * How alike two lines are: the words they share, counted both ways, of all their words. A word spelt a little
+         * differently (colour and color, mornin and morning) counts as shared.
+         */
         fun likeness(a: List<String>, b: List<String>): Double {
             if (a.isEmpty() || b.isEmpty()) return 0.0
             val counts = HashMap<String, Int>()
             for (w in a) counts[w] = (counts[w] ?: 0) + 1
             var shared = 0
-            for (w in b) { val c = counts[w] ?: 0; if (c > 0) { shared++; counts[w] = c - 1 } }
+            val left = mutableListOf<String>()
+            for (w in b) { val c = counts[w] ?: 0; if (c > 0) { shared++; counts[w] = c - 1 } else left += w }
+            val rest = counts.flatMap { (w, c) -> List(c) { w } }.toMutableList()
+            for (w in left) {
+                if (w.length < 4) continue
+                val k = rest.indexOfFirst { near(it, w) }
+                if (k >= 0) { shared++; rest.removeAt(k) }
+            }
             return 2.0 * shared / (a.size + b.size)
+        }
+
+        /** One letter different, added or left out (two for long words). */
+        fun near(a: String, b: String): Boolean {
+            val limit = if (minOf(a.length, b.length) >= 8) 2 else 1
+            if (kotlin.math.abs(a.length - b.length) > limit || minOf(a.length, b.length) < 4) return false
+            var previous = IntArray(b.length + 1) { it }
+            for (i in 1..a.length) {
+                val current = IntArray(b.length + 1)
+                current[0] = i
+                for (j in 1..b.length) current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+                if (current.min() > limit) return false
+                previous = current
+            }
+            return previous[b.length] <= limit
         }
 
         private data class Match(val a: Int, val b: Int, val aCount: Int = 1, val bCount: Int = 1)
@@ -120,13 +156,15 @@ data class ChordTimeline(val rows: List<Row>, val synced: Boolean, val matched: 
                 if (best[i][j + 1] > score) { score = best[i][j + 1]; step = 2 }
                 val one = likeness(a[i], b[j])
                 if (one >= THRESHOLD && one * 2 + best[i + 1][j + 1] > score) { score = one * 2 + best[i + 1][j + 1]; step = 3 }
+                // One line for two only when the pair fits better than either line alone: an ad-lib before a line must not
+                // be taken into it.
                 if (j + 1 < m) {
                     val two = likeness(a[i], b[j] + b[j + 1])
-                    if (two >= THRESHOLD && two > one && two * 3 + best[i + 1][j + 2] > score) { score = two * 3 + best[i + 1][j + 2]; step = 4 }
+                    if (two >= THRESHOLD && two > one && two > likeness(a[i], b[j + 1]) && two * 3 + best[i + 1][j + 2] > score) { score = two * 3 + best[i + 1][j + 2]; step = 4 }
                 }
                 if (i + 1 < n) {
                     val two = likeness(a[i] + a[i + 1], b[j])
-                    if (two >= THRESHOLD && two > one && two * 3 + best[i + 2][j + 1] > score) { score = two * 3 + best[i + 2][j + 1]; step = 5 }
+                    if (two >= THRESHOLD && two > one && two > likeness(a[i + 1], b[j]) && two * 3 + best[i + 2][j + 1] > score) { score = two * 3 + best[i + 2][j + 1]; step = 5 }
                 }
                 best[i][j] = score
                 move[i][j] = step
