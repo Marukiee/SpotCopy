@@ -15,6 +15,7 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import kotlin.random.asKotlinRandom
 
 /**
  * A Navidrome (or any Subsonic) server: log in, read the whole library, stream, covers and lyrics, and keep your
@@ -99,7 +100,7 @@ object Navidrome {
     /** Log in; gives back what went wrong in words, or null when it worked. */
     suspend fun login(address: String, username: String, password: String): String? {
         val base = normalise(address) ?: return "That doesn't look like a web address."
-        val s = List(12) { "0123456789abcdef".random() }.joinToString("")
+        val s = List(12) { "0123456789abcdef".random(secure) }.joinToString("")
         val t = md5(password + s)
         val answer = withContext(Dispatchers.IO) { runCatching { get(base, username, t, s, "ping") } }
         val failure = answer.exceptionOrNull()
@@ -483,6 +484,9 @@ object Navidrome {
             return runCatching { JSONObject(text).optJSONObject("subsonic-response") }.getOrNull()
         }
     }
+
+    // The salt of the login token comes from the system's secure random source, not from a guessable generator.
+    private val secure = java.security.SecureRandom().asKotlinRandom()
 
     private fun md5(s: String) = MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 }
