@@ -129,7 +129,7 @@ fun PlayerScreen(
                         Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp).press(0.97f) { from?.let { open(it.ref) } },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Txt(if (from == null) "Playing" else "Playing from ${from.kind.name.lowercase().replaceFirstChar { it.uppercase() }}", 11f, align = TextAlign.Center)
+                        Txt(if (from == null) "Playing" else if (from.ref is Ref.Search) "Playing from search" else "Playing from ${from.kind.name.lowercase().replaceFirstChar { it.uppercase() }}", 11f, align = TextAlign.Center)
                         Txt(from?.title ?: album.title, 12.5f, weight = Bold, align = TextAlign.Center)
                     }
                     Box(
@@ -236,11 +236,12 @@ fun PlayerScreen(
         }
         // The compact bar once the controls have scrolled away.
         androidx.compose.animation.AnimatedVisibility(compact, enter = androidx.compose.animation.fadeIn(Motion.fadeIn), exit = androidx.compose.animation.fadeOut(Motion.fadeOut)) {
-        Box(Modifier.fillMaxWidth().background(tint).padding(top = top).height(64.dp)) {
+        // Measured on ref/22-player-3: 71.6 dp under the status bar with the line, title regular 16 sp, artist 14 sp white 70 %.
+        Box(Modifier.fillMaxWidth().background(tint).padding(top = top).height(71.6.dp)) {
             Row(Modifier.fillMaxSize().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Marquee(item.track.title, 15f, weight = Bold)
-                    Marquee(item.track.artistLine(), 12.5f, color = Color.White.copy(alpha = 0.7f))
+                    Marquee(item.track.title, 16f)
+                    Marquee(item.track.artistLine(), 14f, color = Color.White.copy(alpha = 0.7f))
                 }
                 LikeButton(item, 22.5.dp, tint, box = 44.dp)
                 Box(Modifier.size(44.dp).label(if (Now.playing) "Pause" else "Play").press(0.9f) { Now.toggle() }, contentAlignment = Alignment.Center) {

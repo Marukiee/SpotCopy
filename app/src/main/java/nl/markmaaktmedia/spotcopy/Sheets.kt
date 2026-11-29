@@ -452,6 +452,8 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             // Spotify's last row: a radio made from this song (only for a song the library knows, else its page is empty).
             if (Lib.item(item.key) != null) MenuRow(G.Radio, "Go to song radio") { done(); open(Ref.Radio(item.key, song = true)) }
         } else if (list != null) {
+            // Pin or unpin in Your Library, as Spotify's menu (pinned items stay on top with a green pin).
+            if (canPin(list)) MenuRow(G.Pin, pinLabel(list), tint = if (Store.pinned(list.ref)) C.green else C.sub) { togglePin(list); done() }
             if (list.kind == Kind.Album) MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(list.owner)) }
             if (list.kind == Kind.Artist) MenuRow(G.Radio, "Go to artist radio") { done(); open(Ref.Radio(list.title, song = false)) }
             if (list.items.isNotEmpty() && list.kind != Kind.Artist) {
