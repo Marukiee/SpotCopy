@@ -117,4 +117,21 @@ func chordLibraryChecks() {
     check(all.first.flatMap { try? String(contentsOf: $0.file, encoding: .utf8) } == "text 109", "the newest stay")
     check(ChordVersions.name(for: start).hasSuffix(".cho") && ChordVersions.date(of: ChordVersions.name(for: start)) == start, "the name is the date and time, read back the same")
     check(kept.versions.files().map(\.lastPathComponent) == ["Odile Brandt Trio, Blue Hour.cho"], "the files that have versions, also a removed one")
+
+    // Capo and transposition shared between devices: each writes its own file, the newest change per song wins.
+    let shared = FileManager.default.temporaryDirectory.appendingPathComponent("chord-play-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: shared) }
+    let night = PlayStates.key(artist: "Kestrel Bay", title: "Night Signal")
+    check(night == "kestrel bay|night signal", "a song's key is its folded artist and title")
+    check(PlayStates.fileName(device: "Maruks MacBook Pro", id: "3f2a9c") == "speelstand-Maruks-MacBook-Pro-3f2a9c.json", "the file is named after the device")
+    try? PlayStates.write([night: .init(capo: 2, transpose: 0, changed: 1000)], device: "Mac", id: "aaaaaa", folder: shared)
+    try? PlayStates.write([night: .init(capo: 0, transpose: -2, changed: 2000)], device: "Phone", id: "bbbbbb", folder: shared)
+    check(PlayStates.read(folder: shared)[night] == .init(capo: 0, transpose: -2, changed: 2000), "the newest change of any device wins")
+    try? PlayStates.write([night: .init(capo: 3, transpose: 1, changed: 3000)], device: "Mac", id: "aaaaaa", folder: shared)
+    check(PlayStates.read(folder: shared)[night]?.capo == 3, "a newer change on the first device wins again")
+    let files = (try? FileManager.default.contentsOfDirectory(atPath: shared.appendingPathComponent(".spotcopy").path)) ?? []
+    check(files.count == 2, "one file per device, in .spotcopy")
+    check(ChordLibrary(folder: shared).load().isEmpty, "the reader of the chords folder passes them by")
+    let roundTrip = PlayStates.decode(PlayStates.encode(["a|b": .init(capo: nil, transpose: 4, changed: 5)], device: "X"))
+    check(roundTrip["a|b"] == .init(capo: nil, transpose: 4, changed: 5), "a song without its own capo keeps none")
 }

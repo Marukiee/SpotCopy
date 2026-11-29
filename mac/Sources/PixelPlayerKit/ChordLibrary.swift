@@ -409,3 +409,85 @@ public struct ChordVersions: Sendable {
             .sorted { $0.date != $1.date ? $0.date > $1.date : Self.number($0.file) > Self.number($1.file) }
     }
 }
+
+/// Your own capo and transposition per song, the same on every device: each device writes its own file
+/// `.spotcopy/speelstand-<device>.json` in the chords folder and reads those of the others; per song the newest change
+/// wins. One file per device, so Syncthing never has two devices writing the same file (no conflict copies). The folder
+/// starts with a dot, so readers of the chords folder pass it by.
+public enum PlayStates {
+    public struct State: Equatable, Sendable {
+        /// The capo you play with; nil is the sheet's own.
+        public var capo: Int?
+        public var transpose: Int
+        /// When it was changed, in milliseconds since 1970.
+        public var changed: Int64
+
+        public init(capo: Int?, transpose: Int, changed: Int64) {
+            self.capo = capo
+            self.transpose = transpose
+            self.changed = changed
+        }
+    }
+
+    public static let folderName = ".spotcopy"
+    public static let prefix = "speelstand-"
+
+    /// The key of a song: folded artist and title, "kestrel bay|night signal".
+    public static func key(artist: String, title: String) -> String { TextMatch.fold(artist) + "|" + TextMatch.fold(title) }
+
+    /// "speelstand-Maruks-MacBook-Pro-3f2a9c.json": the device's name (only letters, digits and hyphens) and its own id.
+    public static func fileName(device: String, id: String) -> String {
+        let name = device.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
+            .split(separator: "-").joined(separator: "-")
+        return prefix + (name.isEmpty ? "device" : String(name.prefix(40))) + "-" + id + ".json"
+    }
+
+    /// {"device": "...", "songs": {"artist|title": {"capo": 2, "transpose": -1, "changed": 1764500000000}}}
+    public static func encode(_ states: [String: State], device: String) -> Data {
+        var songs: [String: Any] = [:]
+        for (key, state) in states {
+            var entry: [String: Any] = ["transpose": state.transpose, "changed": state.changed]
+            if let capo = state.capo { entry["capo"] = capo }
+            songs[key] = entry
+        }
+        return (try? JSONSerialization.data(withJSONObject: ["device": device, "songs": songs], options: [.sortedKeys, .prettyPrinted])) ?? Data()
+    }
+
+    public static func decode(_ data: Data) -> [String: State] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let songs = object["songs"] as? [String: Any] else { return [:] }
+        var out: [String: State] = [:]
+        for (key, value) in songs {
+            guard let entry = value as? [String: Any] else { continue }
+            let changed = (entry["changed"] as? NSNumber)?.int64Value ?? 0
+            out[key] = State(capo: (entry["capo"] as? NSNumber)?.intValue, transpose: (entry["transpose"] as? NSNumber)?.intValue ?? 0, changed: changed)
+        }
+        return out
+    }
+
+    /// Per song the newest change of all devices; on the same moment, the one listed first.
+    public static func merge(_ all: [[String: State]]) -> [String: State] {
+        var out: [String: State] = [:]
+        for states in all {
+            for (key, state) in states where state.changed > (out[key]?.changed ?? Int64.min) { out[key] = state }
+        }
+        return out
+    }
+
+    /// Every device's file in the chords folder: the newest change per song of all of them.
+    public static func read(folder: URL) -> [String: State] {
+        let dir = folder.appendingPathComponent(folderName)
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasPrefix(prefix) && $0.hasSuffix(".json") }.sorted()
+        return merge(names.compactMap { try? Data(contentsOf: dir.appendingPathComponent($0)) }.map(decode))
+    }
+
+    /// Writes this device's own file, only when it says something new.
+    public static func write(_ states: [String: State], device: String, id: String, folder: URL) throws {
+        let dir = folder.appendingPathComponent(folderName)
+        let file = dir.appendingPathComponent(fileName(device: device, id: id))
+        if let old = try? Data(contentsOf: file), decode(old) == states { return }
+        // Nothing set on this device yet: no file needed.
+        if states.isEmpty, !FileManager.default.fileExists(atPath: file.path) { return }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try encode(states, device: device).write(to: file, options: .atomic)
+    }
+}

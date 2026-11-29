@@ -16,8 +16,10 @@ final class ChordsModel {
     private(set) var chosenFolder: URL?
     private(set) var entries: [ChordLibrary.Entry] = []
     /// Per song (by artist and title), remembered on this Mac.
-    private var capos: [String: Int]
-    private var transposes: [String: Int]
+    /// Your own capo and transposition per song as set on this Mac (with when), and as set on any device (from the
+    /// speelstand files in the chords folder). The newest per song counts.
+    private var plays: [String: PlayStates.State]
+    private var sharedPlays: [String: PlayStates.State] = [:]
     /// Which way of playing each chord was picked last, as its shape ("x32010"), remembered on this Mac. The shape
     /// rather than its place in the list, so a change in how the list is worked out never moves a choice.
     private var variants: [String: String]
@@ -38,8 +40,18 @@ final class ChordsModel {
         let defaults = UserDefaults.standard
         on = Debug.active ? false : defaults.bool(forKey: "chords.on")
         allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
-        capos = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.capo") as? [String: Int] ?? [:])
-        transposes = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.transpose") as? [String: Int] ?? [:])
+        if Debug.active {
+            plays = [:]
+        } else if let data = defaults.data(forKey: "chords.play") {
+            plays = PlayStates.decode(data)
+        } else {
+            // From before sharing: the capo and transposition kept on this Mac, as an old change (any newer one elsewhere wins).
+            let capos = defaults.dictionary(forKey: "chords.capo") as? [String: Int] ?? [:]
+            let transposes = defaults.dictionary(forKey: "chords.transpose") as? [String: Int] ?? [:]
+            var moved: [String: PlayStates.State] = [:]
+            for key in Set(capos.keys).union(transposes.keys) { moved[key] = PlayStates.State(capo: capos[key], transpose: transposes[key] ?? 0, changed: 1) }
+            plays = moved
+        }
         variants = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.shapes") as? [String: String] ?? [:])
         if let path = Self.env["PP_CHORDS_FOLDER"] { chosenFolder = URL(fileURLWithPath: path) }
         else if !Debug.active, let path = defaults.string(forKey: "chords.folder") { chosenFolder = URL(fileURLWithPath: path) }
@@ -71,17 +83,56 @@ final class ChordsModel {
         let library = self.library, known = cache
         reading += 1
         let turn = reading
+        let sharing = chosenFolder
         Task.detached(priority: .userInitiated) {
             let read = library.load(cache: known)
+            // Capo and transposition of all devices, only from a chosen (shared) folder.
+            let others = sharing.map { PlayStates.read(folder: $0) } ?? [:]
             await MainActor.run {
                 // Only the newest reading counts (the folder may have been changed in between).
                 guard turn == self.reading else { return }
                 self.cache = read.cache
                 self.entries = read.entries
+                self.sharedPlays = others
                 self.found.removeAll()
                 self.timelines.removeAll()
+                // This Mac's own file, also the first time a folder is chosen (it takes along what was set before).
+                self.writePlays()
             }
         }
+    }
+
+    /// The device's name and its own id (made once, then kept), for its speelstand file.
+    private static let device: (name: String, id: String) = {
+        let defaults = UserDefaults.standard
+        var id = defaults.string(forKey: "chords.deviceID") ?? ""
+        if id.isEmpty {
+            id = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(6)).lowercased()
+            if !Debug.active { defaults.set(id, forKey: "chords.deviceID") }
+        }
+        return (Host.current().localizedName ?? "Mac", id)
+    }()
+
+    /// Keeps this Mac's capo and transposition: in its settings, and in its own file in a chosen chords folder.
+    private func writePlays() {
+        guard !Debug.active || Self.env["PP_CHORDS_FOLDER"] != nil else { return }
+        if !Debug.active { UserDefaults.standard.set(PlayStates.encode(plays, device: Self.device.name), forKey: "chords.play") }
+        guard let folder = chosenFolder else { return }
+        let states = plays, device = Self.device
+        Task.detached(priority: .utility) { try? PlayStates.write(states, device: device.name, id: device.id, folder: folder) }
+    }
+
+    /// The newest capo and transposition for a song, of this Mac and the other devices.
+    private func play(for song: Song) -> PlayStates.State? {
+        let key = Self.songKey(song)
+        return PlayStates.merge([plays[key].map { [key: $0] } ?? [:], sharedPlays[key].map { [key: $0] } ?? [:]])[key]
+    }
+
+    private func setPlay(_ song: Song, capo: Int?, transpose: Int) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        plays[Self.songKey(song)] = PlayStates.State(capo: capo, transpose: transpose, changed: max(now, (play(for: song)?.changed ?? 0) + 1))
+        timelines.removeAll()
+        writePlays()
     }
 
     private var found: [String: ChordLibrary.Entry?] = [:]
@@ -161,17 +212,15 @@ final class ChordsModel {
         reload()
     }
 
-    private static func songKey(_ song: Song) -> String { TextMatch.fold(song.artist) + "|" + TextMatch.fold(song.title) }
+    private static func songKey(_ song: Song) -> String { PlayStates.key(artist: song.artist, title: song.title) }
 
-    func capo(for song: Song, sheet: ChordSheet) -> Int { capos[Self.songKey(song)] ?? sheet.capo }
-    func transpose(for song: Song) -> Int { transposes[Self.songKey(song)] ?? 0 }
+    func capo(for song: Song, sheet: ChordSheet) -> Int { play(for: song)?.capo ?? sheet.capo }
+    func transpose(for song: Song) -> Int { play(for: song)?.transpose ?? 0 }
     func setCapo(_ value: Int, for song: Song) {
-        capos[Self.songKey(song)] = min(max(value, 0), 11)
-        if !Debug.active { UserDefaults.standard.set(capos, forKey: "chords.capo") }
+        setPlay(song, capo: min(max(value, 0), 11), transpose: transpose(for: song))
     }
     func setTranspose(_ value: Int, for song: Song) {
-        transposes[Self.songKey(song)] = min(max(value, -11), 11)
-        if !Debug.active { UserDefaults.standard.set(transposes, forKey: "chords.transpose") }
+        setPlay(song, capo: play(for: song)?.capo, transpose: min(max(value, -11), 11))
     }
 
     func variant(for chord: String) -> Int {

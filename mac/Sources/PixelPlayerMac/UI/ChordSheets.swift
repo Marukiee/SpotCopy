@@ -40,6 +40,14 @@ struct AddChordsSheet: View {
             HStack(spacing: 10) {
                 status(sheet: sheet, timeline: timeline)
                 Spacer()
+                // Chords that were removed can come back from their history instead of being pasted again.
+                if ChordsModel.shared.entry(for: song) == nil, !ChordsModel.shared.versions(for: song).isEmpty {
+                    Button("Earlier versions") {
+                        onClose()
+                        DispatchQueue.main.async { ChordsModel.shared.history = song }
+                    }
+                    .buttonStyle(.plain).font(.mix(14, .bold)).foregroundStyle(PP.subdued).padding(.horizontal, 12)
+                }
                 Button("Cancel", action: onClose)
                     .buttonStyle(.plain).font(.mix(14, .bold)).foregroundStyle(PP.subdued)
                     .padding(.horizontal, 12)

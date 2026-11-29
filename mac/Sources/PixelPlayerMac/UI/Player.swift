@@ -244,6 +244,7 @@ struct NowPlayingView: View {
                 .lineLimit(1)
                 Spacer(minLength: 16)
                 ChordControls(song: model.current)
+                LyricsMore(song: model.current)
             }
             .padding(.bottom, ChordsModel.shared.on && chordStrip != nil ? 16 : 28)
             .onAppear { ChordsModel.shared.reload() }
@@ -403,8 +404,11 @@ struct FullScreenPlayer: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 10) {
-                // Chords over the lyrics, as in the lyrics view.
-                if lyricsShown { ChordControls(song: model.current).transition(.opacity) }
+                // Chords over the lyrics, as in the lyrics view, and the lyrics' own menu.
+                if lyricsShown {
+                    ChordControls(song: model.current).transition(.opacity)
+                    LyricsMore(song: model.current).transition(.opacity)
+                }
                 // Lyrics on or off, in the accent while they show, like the lyrics button in the player.
                 Button { withAnimation(Motion.morph) { self.showLyrics.toggle() } } label: {
                     PlayerIconImage(symbol: lyricsSymbol, size: 15, weight: .semibold)
@@ -834,7 +838,7 @@ enum SongMenu {
     /// Mark's order, the same as SpotCopy's on Android: Liked Songs, a playlist, the queue, the album, the artist, Share
     /// and the sleep timer. Song Info, which only the Mac has, comes last, then Remove from Queue in the queue. Spotify's
     /// letters on the right.
-    static func entries(for song: Song, remove: (() -> Void)? = nil) -> [MenuEntry] {
+    static func entries(for song: Song, remove: (() -> Void)? = nil, lyrics: Bool = false) -> [MenuEntry] {
         let model = PlayerModel.shared
         let liked = model.likedIDs.contains(song.id)
         let onServer = song.source.serverID != nil && Library.shared.client != nil
@@ -861,19 +865,21 @@ enum SongMenu {
             .item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) },
             SleepTimerMenu.entry,
             .divider,
-            // Chords from Ultimate Guitar or ChordPro, kept in the chords folder; shown over the lyrics.
-            .item(ChordsModel.shared.sheet(for: song) == nil ? "Add chords" : "Edit chords", icon: .svg(ChordsModel.shared.sheet(for: song) == nil ? "plus" : "add")) {
-                ChordsModel.shared.edit(song)
-            },
         ]
-        if ChordsModel.shared.entry(for: song) != nil {
-            entries.append(.item("Remove chords", icon: .svg("trash")) { ChordsModel.shared.remove(for: song) })
-        }
-        // Older versions of the chords, also of removed ones.
-        if !ChordsModel.shared.versions(for: song).isEmpty {
-            entries.append(.item("Chord history", icon: .custom(AnyView(Image(systemName: "clock.arrow.circlepath").font(.system(size: 13, weight: .medium))))) {
-                ChordsModel.shared.history = song
-            })
+        // Chords only in the menu of the lyrics (Mark, 2026-11-30), and one of two: a song without chords has Add chords;
+        // a song with chords has Edit chords, its history and Remove chords.
+        if lyrics {
+            if ChordsModel.shared.entry(for: song) != nil {
+                entries.append(.item("Edit chords", icon: .svg("add")) { ChordsModel.shared.edit(song) })
+                if !ChordsModel.shared.versions(for: song).isEmpty {
+                    entries.append(.item("Chord history", icon: .custom(AnyView(Image(systemName: "clock.arrow.circlepath").font(.system(size: 13, weight: .medium))))) {
+                        ChordsModel.shared.history = song
+                    })
+                }
+                entries.append(.item("Remove chords", icon: .svg("trash")) { ChordsModel.shared.remove(for: song) })
+            } else {
+                entries.append(.item("Add chords", icon: .svg("plus")) { ChordsModel.shared.edit(song) })
+            }
         }
         entries += [
             .divider,
@@ -1065,5 +1071,21 @@ struct BarMenu: View {
         .onHover { hovering = $0 && !Debug.active }
         .animation(Motion.fade, value: hovering)
         .help(label)
+    }
+}
+
+/// The three dots of the lyrics: the song's menu with the chords in it (Add chords, or Edit chords, Chord history and
+/// Remove chords), as the lyrics page on the phone has it. Glass, as the buttons beside it.
+struct LyricsMore: View {
+    let song: Song
+
+    var body: some View {
+        MenuButton(owner: "lyrics:" + song.id, entries: { song.id.isEmpty ? [] : SongMenu.entries(for: song, lyrics: true) }) {
+            PlayerIconImage(symbol: "ellipsis", size: 15, weight: .semibold)
+                .foregroundStyle(.primary)
+                .frame(width: 40, height: 40).contentShape(Circle())
+        }
+        .glassEffect(.regular.interactive(), in: Circle())
+        .help("More options for \(song.title)")
     }
 }
