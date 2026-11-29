@@ -216,7 +216,8 @@ public struct SubsonicClient: Sendable {
         self.session = session
     }
 
-    /// The salt is new for every request, so a captured URL cannot be replayed with another one.
+    /// md5(password + salt), as the Subsonic API wants it. With a saved token (the app keeps no password) the same salt
+    /// and token go along with every request, so a captured URL logs in as the user until the password changes.
     public static func token(password: String, salt: String) -> String {
         Insecure.MD5.hash(data: Data((password + salt).utf8)).map { String(format: "%02x", $0) }.joined()
     }
