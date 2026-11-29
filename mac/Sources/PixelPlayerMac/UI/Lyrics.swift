@@ -34,7 +34,9 @@ enum LyricsLoader {
             found = await fromServer(client, id: id, artist: song.artist, title: song.title)
         }
         if found == nil, let online { found = Lyrics(lrclib: online) }
-        known[song.id] = .some(found)
+        // A lookup cut off halfway (skipping on while it reads) finds nothing; that is not kept as "no lyrics", or the
+        // song would show none for the rest of the session.
+        if !Task.isCancelled { known[song.id] = .some(found) }
         return found
     }
 
