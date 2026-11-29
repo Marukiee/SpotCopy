@@ -135,9 +135,19 @@ final class ChordsModel {
     /// The song whose old versions show, while History is open.
     var history: Song?
 
-    /// The file a song's chords are (or were) in: its own file, or the name it gets when saved.
+    /// The file a song's chords are (or were) in: its own file; for a song whose file is gone, the name it gets when saved,
+    /// or else the file whose newest version is this song's (a removed file that had another name).
     func historyFile(for song: Song) -> URL {
-        entry(for: song)?.file ?? folder.appendingPathComponent(ChordLibrary.fileName(title: song.title, artist: song.artist))
+        if let file = entry(for: song)?.file { return file }
+        let usual = folder.appendingPathComponent(ChordLibrary.fileName(title: song.title, artist: song.artist))
+        let versions = library.versions
+        if !versions.list(for: usual).isEmpty { return usual }
+        for file in versions.files() {
+            guard let newest = versions.list(for: file).first, let text = try? String(contentsOf: newest.file, encoding: .utf8) else { continue }
+            let sheet = ChordPro.parse(text)
+            if ChordMatch.rank(title: sheet.title ?? "", artist: sheet.artist ?? "", song: song.chordKey) != nil { return file }
+        }
+        return usual
     }
 
     /// The song's old versions, newest first.

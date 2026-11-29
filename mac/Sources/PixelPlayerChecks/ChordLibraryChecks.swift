@@ -116,4 +116,5 @@ func chordLibraryChecks() {
     check(all.count == ChordVersions.limit, "at most \(ChordVersions.limit) versions per song")
     check(all.first.flatMap { try? String(contentsOf: $0.file, encoding: .utf8) } == "text 109", "the newest stay")
     check(ChordVersions.name(for: start).hasSuffix(".cho") && ChordVersions.date(of: ChordVersions.name(for: start)) == start, "the name is the date and time, read back the same")
+    check(kept.versions.files().map(\.lastPathComponent) == ["Odile Brandt Trio, Blue Hour.cho"], "the files that have versions, also a removed one")
 }

@@ -168,7 +168,7 @@ public enum ChordMatch {
 
     /// 0 the same title, 1 the same without brackets and feat., 2 a letter or so different; nil not this song. The
     /// artist must match too (one inside the other, as "Odile Brandt" and "Odile Brandt Trio"), unless the sheet has none.
-    static func rank(title: String, artist: String, song: TrackKey) -> Int? {
+    public static func rank(title: String, artist: String, song: TrackKey) -> Int? {
         let artistOK = artist.isEmpty
             || TextMatch.contains(TextMatch.fold(artist), TextMatch.fold(song.artist))
             || TextMatch.contains(TextMatch.loose(artist), TextMatch.loose(song.artist))
@@ -394,6 +394,13 @@ public struct ChordVersions: Sendable {
 
     /// The versions of a file, newest first.
     public func list(for file: URL) -> [Version] { list(folder(for: file)) }
+
+    /// Every chord file that has versions, also ones that are gone (as the file they were in).
+    public func files() -> [URL] {
+        let root = folder.appendingPathComponent(Self.folderName)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return names.filter { !$0.hasPrefix(".") }.sorted().map { folder.appendingPathComponent($0 + ".cho") }
+    }
 
     func list(_ dir: URL) -> [Version] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
