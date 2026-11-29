@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
@@ -386,7 +387,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             ProfilePanel { d -> drawer = false; push(d) }
         }
         OnboardingScreen(starts)
-        Toaster(Modifier.align(Alignment.BottomCenter))
+        // Above every sheet, as Spotify's messages always are.
+        Toaster(Modifier.align(Alignment.BottomCenter).zIndex(1f))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }
     }
