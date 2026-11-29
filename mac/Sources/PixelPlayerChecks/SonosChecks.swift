@@ -85,6 +85,11 @@ private func sonosPureChecks() {
     check(SonosSoapClient.hmsToMs("0:03:41") == 221_000, "sonos: hms to ms")
     check(SonosSoapClient.hmsToMs("1:02:03.500") == 3_723_000, "sonos: hms with fraction")
     check(SonosSoapClient.hmsToMs("NOT_IMPLEMENTED") == 0 && SonosSoapClient.hmsToMs("") == 0 && SonosSoapClient.hmsToMs(nil) == 0, "sonos: bad hms is 0")
+    check(SonosSoapClient.hmsToMs("99999999999999:00:00") == 0 && SonosSoapClient.hmsToMs("0:0:9223372036854775807") == 0, "sonos: absurd hms is 0, not a crash")
+    check(SonosSoapClient.hmsToMs("-0:00:05") == 5_000 && SonosSoapClient.hmsToMs("10:00:00") == 36_000_000, "sonos: normal hms unchanged")
+    check(SonosSoapClient.trackIndex("3") == 2 && SonosSoapClient.trackIndex(nil) == -1 && SonosSoapClient.trackIndex("NOT") == -1, "sonos: track number to index")
+    check(SonosSoapClient.trackIndex("-9223372036854775808") == -1 && SonosSoapClient.trackIndex("0") == -1, "sonos: absurd track number gives -1")
+    check(SonosSoapClient.volume("37") == 37 && SonosSoapClient.volume("") == nil && SonosSoapClient.volume("9223372036854775807") == 100 && SonosSoapClient.volume("-4") == 0, "sonos: volume kept to 0...100")
     check(SonosSoapClient.msToHms(221_999) == "0:03:41" && SonosSoapClient.msToHms(3_723_000) == "1:02:03" && SonosSoapClient.msToHms(-5) == "0:00:00", "sonos: ms to hms")
 
     // Responses and faults

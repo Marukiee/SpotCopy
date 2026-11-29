@@ -23,6 +23,10 @@ func remoteChecks() {
     if case .state(let s) = RemoteMessage.parse("{\"t\":\"state\",\"qid\":2,\"id\":null}") { check(s.id == nil, "a state with id null has no id") } else { check(false, "a state with id null is read") }
     check(RemoteMessage.parse("{\"t\":\"queued\",\"qid\":2,\"missing\":[\"a\"],\"found\":3}") == .queued(qid: 2, missing: ["a"], found: 3), "queued is read")
     check(RemoteMessage.parse("not json") == nil && RemoteMessage.parse("{\"x\":1}") == nil, "unreadable lines are ignored")
+    if case .state(let s) = RemoteMessage.parse("{\"t\":\"state\",\"qid\":1,\"id\":\"a\",\"pos\":9223372036854775807,\"dur\":-9223372036854775807,\"vol\":1000}") {
+        check(s.positionMs == Int(Int32.max) && s.durationMs == -Int(Int32.max) && s.volume == 100, "absurd numbers from a phone are kept in bounds")
+        check(s.positionMs + 40 > 0, "a bounded position can still be moved on")
+    } else { check(false, "a state with absurd numbers is read") }
 
     let queue = RemoteMessage.queue(qid: 7, items: [RemoteTrack(id: "local:A/B/c.flac", path: "A/B/c.flac", title: "C", artist: "A", album: "B", durationMs: 1000)],
                                     index: 0, positionMs: 1500, play: true, repeatMode: 2)

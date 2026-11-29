@@ -645,13 +645,13 @@ public actor SonosController {
         if now() - lastVolumeChangeAt < SonosTiming.volumeRefreshQuiet { return }
         let host = s.group.coordinator.host
         do {
-            let group = Int(try await soap.call(host, .groupRenderingControl, "GetGroupVolume", [("InstanceID", "0")])["CurrentVolume"] ?? "")
+            let group = SonosSoapClient.volume(try await soap.call(host, .groupRenderingControl, "GetGroupVolume", [("InstanceID", "0")])["CurrentVolume"])
             let muted = (try? await soap.call(host, .groupRenderingControl, "GetGroupMute", [("InstanceID", "0")]))?["CurrentMute"] == "1"
             var speakers: [String: Int] = [:]
             if s.group.members.count > 1 {
                 for speaker in s.group.members {
                     let answer = try await soap.call(speaker.host, .renderingControl, "GetVolume", [("InstanceID", "0"), ("Channel", "Master")])
-                    speakers[speaker.uuid] = Int(answer["CurrentVolume"] ?? "") ?? 0
+                    speakers[speaker.uuid] = SonosSoapClient.volume(answer["CurrentVolume"]) ?? 0
                 }
             }
             // Drop the answer if the user moved a volume while it was on its way.
@@ -721,7 +721,7 @@ public actor SonosController {
         if !forceReset && !s.queue.isEmpty {
             let media = try await avt(s, "GetMediaInfo")["CurrentURI"] ?? ""
             let position = try await avt(s, "GetPositionInfo")
-            var index = (Int(position["Track"] ?? "") ?? 0) - 1
+            var index = SonosSoapClient.trackIndex(position["Track"])
             if media == s.group.queueURI && s.queue.indices.contains(index) {
                 if s.queue[index].mediaID != current.mediaID {
                     let found = Self.nearestIndex(of: current.mediaID, in: s.queue.map(\.mediaID), around: index)
@@ -964,7 +964,7 @@ public actor SonosController {
         let position = try await avt(s, "GetPositionInfo")
         // Read right away: every further call to the speaker would make the comparison less exact.
         let localAtSample = await local.sonosSnapshot()?.positionMs ?? 0
-        let index = (Int(position["Track"] ?? "") ?? 0) - 1
+        let index = SonosSoapClient.trackIndex(position["Track"])
         let trackURI = position["TrackURI"] ?? ""
         let relMs = SonosSoapClient.hmsToMs(position["RelTime"])
         if var state = session {
