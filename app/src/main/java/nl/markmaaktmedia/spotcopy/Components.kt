@@ -47,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -173,53 +175,27 @@ fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier,
     }
 }
 
-/** The player above the tabs: in the colour of the cover, a thin line for the position along its bottom. Swipe for the next song. */
+/**
+ * The player above the tabs: in the colour of the cover, a thin line for the position along its bottom. Swipe the song
+ * sideways for the next one or the one before, as Spotify's carousel. The bar doesn't dim when touched, as Spotify's.
+ */
 @Composable
 fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Unit = {}, onRelease: (Float) -> Unit = {}, fade: () -> Float = { 0f }) {
     val item = Now.item ?: return
     val back by animateColorAsState(tintColor(item.album.tint, 0.3f, 0.5f), tween(400), label = "mini")
-    val slide = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    // Long titles only run while the bar can be seen, not under the open player.
+    val fadeNow by androidx.compose.runtime.rememberUpdatedState(fade)
+    val seen by remember { androidx.compose.runtime.derivedStateOf { fadeNow() < 0.4f } }
     Box(
         Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(56.dp)
             .graphicsLayer { alpha = (1f - fade() * 2.5f).coerceIn(0f, 1f) }
             .clip(RoundedCornerShape(6.dp))
-            .background(back).label("Now playing").press(0.98f, onOpen)
+            .background(back).label("Now playing").tap(onOpen)
             // Up opens the player and it follows the finger, as on Spotify.
-            .draggable(rememberDraggableState { onPull(it) }, Orientation.Vertical, onDragStopped = { onRelease(it) })
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        scope.launch {
-                            val v = slide.value
-                            if (v < -120f) Now.next() else if (v > 120f) Now.previous()
-                            slide.animateTo(0f, tween(200))
-                        }
-                    },
-                ) { _, dx -> scope.launch { slide.snapTo(slide.value + dx) } }
-            },
+            .draggable(rememberDraggableState { onPull(it) }, Orientation.Vertical, onDragStopped = { onRelease(it) }),
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 9.5.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(item.album.cover, 38.dp, 4.dp)
-            Column(
-                Modifier.weight(1f).padding(start = 12.7.dp, end = 8.dp)
-                    .offset { IntOffset(slide.value.roundToInt(), 0) }
-                    .graphicsLayer { alpha = 1f - (kotlin.math.abs(slide.value) / 400f).coerceAtMost(0.8f) },
-            ) {
-                if (Now.onPhone) {
-                    Txt(item.track.title, 13.5f, weight = Bold)
-                    Txt(item.track.artistLine(), 13f, color = C.sub)
-                } else {
-                    // Spotify while it plays on another device (measured on the Oppo): song and, lighter, artist on one line
-                    // that fades out; under it a green "plays on" mark with the device's name, regular.
-                    TxtPair(item.track.title, item.track.artistLine(), 13.5f, Modifier.fillMaxWidth())
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PlaysOn(11.8.dp, C.green)
-                        Spacer(Modifier.width(5.7.dp))
-                        Txt(Now.device, 12f, color = C.green)
-                    }
-                }
-            }
+        Row(Modifier.fillMaxSize().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            MiniSongs(item, seen, Modifier.weight(1f).fillMaxHeight())
             // The Connect button becomes the green icon of the device that plays.
             Box(Modifier.size(40.dp).label("Devices").press(0.9f, onDevices), contentAlignment = Alignment.Center) {
                 if (Now.onPhone) Icon(G.Connect, 20.2.dp, C.text) else Icon(deviceGlyph(), 19.8.dp, C.green)
@@ -231,6 +207,102 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
         }
         Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
         Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth(Now.position.coerceIn(0.01f, 1f)).height(2.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+/**
+ * The song in the mini player as Spotify's carousel: the whole song (cover and text) follows the finger, with the next
+ * song (or the one before) right beside it. Let go past a quarter of the way, or flick, and that song slides into place
+ * and plays; else it springs back. Where there is no song on that side it only gives a little. Nothing slides under the
+ * buttons, and there is no moment without a song.
+ */
+@Composable
+private fun MiniSongs(item: Item, seen: Boolean, modifier: Modifier) {
+    val prev = Now.queue.getOrNull(Now.prevIndex)
+    val next = Now.upNext.firstOrNull()?.let { Now.queue.getOrNull(it) }
+    val hasPrev by androidx.compose.runtime.rememberUpdatedState(prev != null)
+    val hasNext by androidx.compose.runtime.rememberUpdatedState(next != null)
+    val scope = rememberCoroutineScope()
+    var dx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var job by remember { androidx.compose.runtime.mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var w by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    val flick = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
+    // The song the offset belongs to: once the next song plays, it stands in the middle in that same frame (no jump back).
+    var owner by remember { androidx.compose.runtime.mutableStateOf(item.key) }
+    val shift = if (owner == item.key) dx else 0f
+    androidx.compose.runtime.LaunchedEffect(item.key) { job?.cancel(); dx = 0f; owner = item.key }
+    fun settle(v: Float) {
+        job?.cancel()
+        job = scope.launch {
+            val slide = tween<Float>(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            val back = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 500f)
+            when {
+                (dx < -w * 0.25f || (v < -flick && dx < 0f)) && hasNext -> {
+                    androidx.compose.animation.core.animate(dx, -w.toFloat(), animationSpec = slide) { a, _ -> dx = a }
+                    Now.next()
+                    // Should the player not move on, the song comes back (a new song cancels this first).
+                    kotlinx.coroutines.delay(1500)
+                    androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
+                }
+                // Always the song before (not the start of this one), as the cover in the player.
+                (dx > w * 0.25f || (v > flick && dx > 0f)) && hasPrev -> {
+                    androidx.compose.animation.core.animate(dx, w.toFloat(), animationSpec = slide) { a, _ -> dx = a }
+                    Now.previousTrack()
+                    kotlinx.coroutines.delay(1500)
+                    androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
+                }
+                else -> androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
+            }
+        }
+    }
+    val drag = rememberDraggableState { d ->
+        job?.cancel()
+        owner = Now.item?.key ?: owner
+        val toward = dx + d
+        dx += if ((toward < 0 && hasNext) || (toward > 0 && hasPrev)) d else d * 0.3f
+    }
+    Box(
+        modifier.clipToBounds().onSizeChanged { w = it.width.coerceAtLeast(1) }
+            .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> settle(v) }),
+    ) {
+        if (shift > 0f) MiniSong(prev, shift - w, running = false)
+        if (shift < 0f) MiniSong(next, shift + w, running = false)
+        MiniSong(item, shift, running = seen)
+    }
+}
+
+/** One song in the mini player: its cover and its title and artist (or, playing elsewhere, the device). */
+@Composable
+private fun MiniSong(i: Item?, at: Float, running: Boolean) {
+    if (i == null) return
+    androidx.compose.runtime.key(i.key) {
+        Row(Modifier.fillMaxSize().graphicsLayer { translationX = at }.padding(start = 9.5.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Each song keeps its own cover as it slides in, without the crossfade of a fresh load.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(4.dp)).background(C.tile), contentAlignment = Alignment.Center) {
+                if (i.album.cover == null) Icon(G.Note, 38.dp * 0.36f, C.dim)
+                else coil.compose.AsyncImage(
+                    remember(i.album.cover) { coil.request.ImageRequest.Builder(context).data(i.album.cover).crossfade(false).build() }, null,
+                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                )
+            }
+            Column(Modifier.weight(1f).padding(start = 12.7.dp, end = 8.dp)) {
+                if (Now.onPhone) {
+                    // Too long for the line, they run sideways as on Spotify instead of ending in dots.
+                    Marquee(i.track.title, 13.5f, weight = Bold, running = running)
+                    Marquee(i.track.artistLine(), 13f, color = C.sub, running = running)
+                } else {
+                    // Spotify while it plays on another device (measured on the Oppo): song and, lighter, artist on one line
+                    // that fades out; under it a green "plays on" mark with the device's name, regular.
+                    TxtPair(i.track.title, i.track.artistLine(), 13.5f, Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PlaysOn(11.8.dp, C.green)
+                        Spacer(Modifier.width(5.7.dp))
+                        Txt(Now.device, 12f, color = C.green)
+                    }
+                }
+            }
+        }
     }
 }
 

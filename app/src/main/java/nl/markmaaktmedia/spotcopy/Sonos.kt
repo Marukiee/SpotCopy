@@ -34,8 +34,11 @@ import java.net.Socket
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** One room, and the rooms it plays together with (its group). */
-data class Speaker(val uuid: String, val name: String, val host: String, val coordinator: String, val group: List<String>, val model: String = "")
+/**
+ * One room, and the rooms it plays together with (its group). [paired]: the room itself is a set of speakers, a stereo
+ * pair or a home theatre with surrounds or a sub, which Spotify shows with its two-speaker icon.
+ */
+data class Speaker(val uuid: String, val name: String, val host: String, val coordinator: String, val group: List<String>, val model: String = "", val paired: Boolean = false)
 
 /**
  * Sonos, the way PixelPlayer does it: found with SSDP (and any address added by hand), rooms and groups from the
@@ -128,10 +131,12 @@ object Sonos {
                 if (attr("Invisible") == "1") return@mapNotNull null
                 val uuid = attr("UUID") ?: return@mapNotNull null
                 val location = attr("Location") ?: return@mapNotNull null
-                Triple(uuid, attr("ZoneName") ?: "Sonos", Regex("http://([^/]+)/").find(location)?.groupValues?.get(1) ?: return@mapNotNull null)
+                val host = Regex("http://([^/]+)/").find(location)?.groupValues?.get(1) ?: return@mapNotNull null
+                // A stereo pair carries ChannelMapSet, a home theatre with surrounds or a sub HTSatChanMapSet.
+                Speaker(uuid, attr("ZoneName") ?: "Sonos", host, coordinator, emptyList(), paired = attr("ChannelMapSet") != null || attr("HTSatChanMapSet") != null)
             }.toList()
-            val names = members.map { it.second }
-            members.forEach { (uuid, name, h) -> out += Speaker(uuid, name, h, coordinator, names) }
+            val names = members.map { it.name }
+            members.forEach { out += it.copy(group = names) }
         }
         return out
     }

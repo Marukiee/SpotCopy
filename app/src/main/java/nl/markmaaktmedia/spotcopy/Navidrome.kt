@@ -383,6 +383,12 @@ object Navidrome {
         }.getOrNull()
     }
 
+    /** A song as the server describes it (OpenSubsonic artists and contributors, for the credits in the player). Reads only. */
+    suspend fun song(item: Item): JSONObject? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching { get(base, user, token, salt, "getSong", "id" to item.key.removePrefix("nd:"))?.optJSONObject("song") }.getOrNull()
+    }
+
     /** Lyrics the server keeps for a song: synced (OpenSubsonic) when it has them, else plain. */
     suspend fun lyrics(item: Item): String? = withContext(Dispatchers.IO) {
         val base = server ?: return@withContext null

@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
@@ -101,7 +102,6 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
     val state = Lyrics.of(item)
     val back by animateColorAsState(if (state is Lyrics.State.Looking) Color(0xFF343434) else tintColor(item.album.tint, 0.45f, 0.5f), tween(350), label = "lyrics")
     val dim = shade(back, 0.86f)
-    val context = androidx.compose.ui.platform.LocalContext.current
     // On a phone with buttons at the bottom, everything at the bottom moves up out of their way.
     val lift = (nav - 28.dp).coerceAtLeast(0.dp)
     // Share, as Spotify's: pick the lines first ("Select Lyrics"), then a sheet with the card and where to send it.
@@ -198,7 +198,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
                 }
                 Box(
                     Modifier.align(Alignment.CenterEnd).padding(end = 16.5.dp).size(48.dp).label("Share")
-                        .press(0.9f) { if (state is Lyrics.State.Found) picking = true else share(context, "${item.track.title} by ${item.track.artistLine()}") },
+                        .press(0.9f) { if (state is Lyrics.State.Found) picking = true else Ask.open = Ask.Kind.Share(key = item.key) },
                     contentAlignment = Alignment.Center,
                 ) { Icon(G.Share, 19.8.dp) }
             }
@@ -319,13 +319,13 @@ fun LyricsCard(item: Item, color: Color, open: () -> Unit) {
         Modifier.fillMaxWidth().padding(bottom = 16.dp).onGloballyPositioned { bounds = it.boundsInRoot() }
             .clip(RoundedCornerShape(12.dp)).background(color).press(0.98f, onOpen).padding(16.dp),
     ) {
-        // As Spotify's card: share and full screen on two dark rounds of 32 dp, 48 dp apart.
-        val context = androidx.compose.ui.platform.LocalContext.current
+        // As Spotify's card: share and full screen on two dark rounds of 32 dp, 48 dp apart. Share opens the share panel
+        // with the card's lines on a lyrics card.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt("Lyrics", 16f, Modifier.weight(1f), weight = Bold)
             Box(
                 Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.29f)).label("Share lyrics")
-                    .press(0.9f) { share(context, item.track.title + " by " + item.track.artistLine() + "\n\n" + words.lines.drop(at.coerceAtLeast(0)).take(4).joinToString("\n") { it.text }) },
+                    .press(0.9f) { Ask.open = Ask.Kind.Share(key = item.key, lines = words.lines.drop(at.coerceAtLeast(0)).map { it.text }.filter { it.isNotBlank() }.take(4)) },
                 contentAlignment = Alignment.Center,
             ) { Icon(G.Share, 15.2.dp) }
             Spacer(Modifier.width(16.dp))
@@ -424,6 +424,12 @@ object Ask {
         data object Quality : Kind
         data object LogOut : Kind
         data object PhoneQuality : Kind
+        /** Spotify's share panel for a song ([key]) or a list ([ref]); [lines] when it comes from the lyrics card. */
+        data class Share(val key: String? = null, val ref: Ref? = null, val lines: List<String> = emptyList()) : Kind
+        /** Which artist to go to, for a song with more than one. */
+        data class Artists(val key: String) : Kind
+        /** All of a song's credits. */
+        data class Credits(val key: String) : Kind
     }
     var open by mutableStateOf<Kind?>(null)
 }
@@ -431,12 +437,25 @@ object Ask {
 @Composable
 fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
     val done = { Ask.open = null }
+    // Naming a new playlist is a whole screen, as Spotify's, not a sheet.
+    if (kind is Ask.Kind.NewPlaylist) {
+        NewPlaylistScreen { name ->
+            done()
+            Lists.create(name, kind.songs.mapNotNull(Lib::item)) { id -> open(Ref.Playlist(id)) }
+        }
+        return
+    }
     Sheet(Modifier.padding(bottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding())) {
         when (kind) {
-            is Ask.Kind.NewPlaylist -> NameField("Give your playlist a name", "My playlist #${Lists.yours().size + 1}", "Create") { name ->
-                done()
-                Lists.create(name, kind.songs.mapNotNull(Lib::item)) { id -> open(Ref.Playlist(id)) }
+            is Ask.Kind.NewPlaylist -> {}
+            is Ask.Kind.Share -> {
+                val what = kind.ref?.let { ShareWhat.of(Lib.open(it)) }
+                    ?: kind.key?.let { k -> (Lib.item(k) ?: Now.queue.firstOrNull { it.key == k })?.let { ShareWhat.of(it) } }
+                    ?: return@Sheet
+                ShareSheet(what, kind.lines, done)
             }
+            is Ask.Kind.Artists -> ArtistsSheet(kind.key, open, done)
+            is Ask.Kind.Credits -> CreditsSheet(kind.key, open, done)
             is Ask.Kind.Rename -> {
                 val name = Lists.yours().firstOrNull { it.first == kind.id }?.second ?: return@Sheet
                 NameField("Rename playlist", name, "Save", start = name) { Lists.rename(kind.id, it); done() }
@@ -538,6 +557,48 @@ private fun NameField(title: String, hint: String, action: String, start: String
         Spacer(Modifier.height(28.dp))
         Box(Modifier.height(48.dp).clip(CircleShape).background(C.green).press(0.96f) { onDone(text.text) }.padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
             Txt(action, 15f, color = Color.Black, weight = Bold)
+        }
+    }
+}
+
+/**
+ * Naming a new playlist on a whole screen, as Spotify's: on a dark grey fade, "Give your playlist a name", the name big
+ * and bold over a line (the suggestion selected, so typing replaces it) and a green Create. Back leaves without one.
+ * A blank name becomes the suggestion. Sizes and colours are from knowledge of the app, not measured.
+ */
+@Composable
+private fun NewPlaylistScreen(onCreate: (String) -> Unit) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val suggestion = remember { "My playlist #${Lists.yours().size + 1}" }
+    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(suggestion, androidx.compose.ui.text.TextRange(0, suggestion.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val create = { onCreate(text.text.trim().ifBlank { suggestion }) }
+    Column(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color(0xFF535353), 0.7f to C.bg)).tap()
+            // A drag stays here: the screen doesn't slide away as a sheet does.
+            .pointerInput(Unit) { detectVerticalDragGestures { change, _ -> change.consume() } }
+            .padding(top = top, bottom = keyboard).padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Txt("Give your playlist a name", 24f, weight = Bold, align = TextAlign.Center, lines = 2)
+        Spacer(Modifier.height(40.dp))
+        BasicTextField(
+            text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+            textStyle = TextStyle(
+                color = C.text, fontSize = 36.sp, fontFamily = Sans, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                textGeometricTransform = narrow, letterSpacing = (-0.019f * 36).sp,
+            ),
+            cursorBrush = SolidColor(C.green),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { create() }),
+        )
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(C.sub))
+        Spacer(Modifier.height(40.dp))
+        Box(Modifier.height(48.dp).clip(CircleShape).background(C.green).label("Create").press(0.96f) { create() }.padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+            Txt("Create", 16f, color = Color.Black, weight = Bold)
         }
     }
 }

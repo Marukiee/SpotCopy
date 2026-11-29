@@ -110,7 +110,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                 if (Remote.reconnecting) Txt("Reconnecting", 13f, Modifier.padding(top = 4.dp), color = C.sub)
                             }
                             Box(Modifier.padding(start = 12.dp, end = 26.dp, bottom = 6.dp)) {
-                                Icon(if (active == null) G.DevicePhone else if (grouped) G.DeviceGroup else G.DeviceSpeaker, 40.4.dp, C.green, back = Card)
+                                Icon(if (active == null) G.DevicePhone else if (grouped || active.paired) G.DeviceGroup else G.DeviceSpeaker, 40.4.dp, C.green, back = Card)
                             }
                         }
                         // A speaker's volume (the whole group's, every room in proportion); the phone uses its own buttons.
@@ -141,7 +141,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                         val inGroup = members.any { it.uuid == room.uuid }
                         Column {
                             DeviceRow(
-                                G.DeviceSpeaker, room.name, on = inGroup, more = { onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
+                                if (isSet(room)) G.DeviceGroup else G.DeviceSpeaker, room.name, on = inGroup, more = { onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
                             ) {
                                 when {
                                     active == null -> Sonos.choose(room)
@@ -260,9 +260,16 @@ fun qualityTag(): String {
 /** The icon of the device that plays when it isn't this phone, as Spotify shows it in Connect and under the player. */
 fun deviceGlyph(): G = when {
     Remote.active != null -> G.DevicePhone
-    Sonos.members.size > 1 -> G.DeviceGroup
+    Sonos.members.size > 1 || Sonos.active?.paired == true -> G.DeviceGroup
     else -> G.DeviceSpeaker
 }
+
+/**
+ * A room shown as a set of speakers, with Spotify's two-speaker icon (as "Marks kamer 2 + 1" and "Bar" in Spotify's
+ * Connect): it plays in a group with other rooms (counted by coordinator, which grouping here keeps up to date), or it
+ * is a stereo pair or home theatre itself.
+ */
+private fun isSet(room: Speaker) = room.paired || Sonos.speakers.count { it.coordinator == room.coordinator } > 1
 
 fun size(bytes: Long) = if (bytes >= 1_000_000_000) "%.2f GB".format(java.util.Locale.US, bytes / 1e9) else "%.1f MB".format(java.util.Locale.US, bytes / 1e6)
 
@@ -400,14 +407,14 @@ fun share(context: android.content.Context, text: String) {
 
 @Composable
 fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val item = menu.item
     val list = menu.list
     Sheet {
-        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        // As measured on Spotify's song menu (ref/menu1): the 48 dp cover 16.4 dp from the left, the title regular, not bold.
+        Row(Modifier.padding(start = 16.4.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (item != null) Cover(item.album.cover, 48.dp, 3.dp) else if (list != null) ArtView(list.art, 48.dp, if (list.kind == Kind.Artist) 24.dp else 3.dp)
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                Txt(item?.track?.title ?: list?.title.orEmpty(), 16f, weight = Bold)
+                Txt(item?.track?.title ?: list?.title.orEmpty(), 16f)
                 Txt(item?.track?.artistLine() ?: list?.subtitle.orEmpty(), 13.5f, color = C.sub)
             }
         }
@@ -426,8 +433,13 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             if (mine != null && Lists.canChange(mine.id)) MenuRow(G.Close, "Remove from this playlist") { Lists.remove(mine.id, item); done() }
             MenuRow(G.AddQueue, "Add to queue") { Now.addToQueue(listOf(item)); done(); Toast.show("Added to queue") }
             MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumOf(item.album.id)) }
-            MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(item.album.artist)) }
-            MenuRow(G.Share, "Share") { done(); share(context, "${item.track.title} by ${item.track.artistLine()}") }
+            // A song with more artists (with a page here) asks which, as Spotify's.
+            MenuRow(G.Person, "Go to artist") {
+                done()
+                val who = songArtists(item)
+                if (who.size > 1) Ask.open = Ask.Kind.Artists(item.key) else open(Ref.Artist(who.firstOrNull() ?: item.album.artist))
+            }
+            MenuRow(G.Share, "Share") { done(); Ask.open = Ask.Kind.Share(key = item.key) }
             // As in Spotify's player menu: the line of lyrics under the cover, on or off.
             if (menu.player && (Lyrics.of(item) as? Lyrics.State.Found)?.words?.synced == true) {
                 val on = LyricLine.on
@@ -437,6 +449,8 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 }
             }
             SleepRow { done(); Ask.open = Ask.Kind.Sleep }
+            // Spotify's last row: a radio made from this song (only for a song the library knows, else its page is empty).
+            if (Lib.item(item.key) != null) MenuRow(G.Radio, "Go to song radio") { done(); open(Ref.Radio(item.key, song = true)) }
         } else if (list != null) {
             if (list.kind == Kind.Album) MenuRow(G.Person, "Go to artist") { done(); open(Ref.Artist(list.owner)) }
             if (list.kind == Kind.Artist) MenuRow(G.Radio, "Go to artist radio") { done(); open(Ref.Radio(list.title, song = false)) }
@@ -448,7 +462,7 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 MenuRow(G.Note, "Rename") { done(); Ask.open = Ask.Kind.Rename(r.id) }
                 MenuRow(G.Close, "Delete playlist") { done(); Ask.open = Ask.Kind.Delete(r.id) }
             }
-            MenuRow(G.Share, "Share") { done(); share(context, if (list.kind == Kind.Album) "${list.title} by ${list.owner}" else list.title) }
+            MenuRow(G.Share, "Share") { done(); Ask.open = Ask.Kind.Share(ref = list.ref) }
         }
     }
 }
