@@ -33,13 +33,13 @@ object Lists {
      * Saves an edited playlist, once, when you tap Save: the new name and the songs (taken out or moved), each only when
      * it changed. On the server the songs are replaced in one go, then the name, one after the other so neither undoes the other.
      */
-    fun saveEdit(id: String, name: String?, keys: List<String>?) {
+    fun saveEdit(id: String, name: String?, keys: List<String>?, was: List<String>) {
         if (!server(id)) { keys?.let { Store.setPlaylistSongs(id, it) }; name?.let { Store.renamePlaylist(id, it) }; return }
         if (name == null && keys == null) return
         scope.launch {
             val nd = id.removePrefix("nd:")
             var problem: String? = null
-            if (keys != null) problem = Navidrome.replacePlaylistSongs(nd, keys)
+            if (keys != null) problem = Navidrome.replacePlaylistSongs(nd, keys, was)
             if (problem == null && name != null) problem = Navidrome.renamePlaylist(nd, name)
             problem?.let(Toast::show)
         }

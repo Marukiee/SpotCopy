@@ -23,7 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -46,14 +46,11 @@ object Downloads {
     /** Lists that just finished, until the phone's music has been read again (a moment later). */
     private val finished = mutableStateMapOf<String, Long>()
     private val jobs = HashMap<String, Job>()
-    /** What SpotCopy saved itself: the server song's key to the file's id in Android's music index. */
-    private val saved = mutableStateMapOf<String, Long>()
-    private var loaded = false
-
-    private fun load() {
-        if (loaded) return
-        loaded = true
-        runCatching { JSONObject(Store.text("downloads").ifBlank { "{}" }).let { o -> o.keys().forEach { saved[it] = o.getLong(it) } } }
+    /** What SpotCopy saved itself: the server song's key to the file's id in Android's music index (read once, when first needed). */
+    private val saved by lazy {
+        mutableStateMapOf<String, Long>().apply {
+            runCatching { JSONObject(Store.text("downloads").ifBlank { "{}" }).let { o -> o.keys().forEach { put(it, o.getLong(it)) } } }
+        }
     }
 
     private fun keep() = Store.setText("downloads", JSONObject(saved.toMap() as Map<*, *>).toString())
@@ -64,7 +61,6 @@ object Downloads {
 
     /** The file id of a song on the phone when SpotCopy saved it, else null. */
     private fun ours(item: Item): Long? {
-        load()
         val id = item.key.removePrefix("local:").toLongOrNull() ?: return saved[item.key]
         return id.takeIf { it in saved.values }
     }
@@ -72,42 +68,65 @@ object Downloads {
     /** Whether some of the list's songs are copies SpotCopy saved (so removing them is offered). */
     fun hasOurs(c: Collection) = c.items.any { ours(it) != null || Lib.onServer(it)?.key?.let { k -> saved[k] } != null }
 
+    /** Whether every server song in the list has a copy SpotCopy saved, also when the phone files them as another album. */
+    fun allSaved(c: Collection): Boolean {
+        return c.items.isNotEmpty() && c.items.all { it.album.local || Lib.onServer(it)?.key?.let { k -> k in saved } == true }
+    }
+
     fun start(context: Context, c: Collection) {
-        load()
         if (Prefs.offline) { Toast.show("You're offline. Downloads need your Navidrome server."); return }
         if (!Navidrome.connected) { Toast.show("Connect Navidrome to download."); return }
-        // Songs without a copy on the phone (a list shows the phone's copy where there is one).
-        val todo = c.items.filter { !it.album.local }.mapNotNull { Lib.onServer(it) }.distinctBy { it.key }
+        // Songs without a copy on the phone (a list shows the phone's copy where there is one), and not saved before.
+        val todo = c.items.filter { !it.album.local }.mapNotNull { Lib.onServer(it) }.distinctBy { it.key }.filter { it.key !in saved }
         if (todo.isEmpty()) { Toast.show("Everything here is on this phone."); return }
         val code = c.ref.code()
         val app = context.applicationContext
         progress[code] = 0f
         jobs[code] = scope.launch {
+            // Every file stays "pending" (unseen by the phone's music) until the whole list is in, so the library never
+            // shows half an album; stopped or failed, they are all deleted again.
+            val made = mutableListOf<Pair<String, android.net.Uri>>()
             var problem: String? = null
-            for ((i, item) in todo.withIndex()) {
-                if (!isActive) break
-                var last = -1f
-                problem = withContext(Dispatchers.IO) {
-                    saveOne(app, item) { part ->
-                        val v = (i + part) / todo.size
-                        // Not every few bytes: about a hundred steps in all.
-                        if (v - last >= 0.01f) { last = v; scope.launch { if (code in progress) progress[code] = v } }
+            var whole = false
+            try {
+                for ((i, item) in todo.withIndex()) {
+                    ensureActive()
+                    var last = -1f
+                    problem = withContext(Dispatchers.IO) {
+                        saveOne(app, item, made) { part ->
+                            val v = (i + part) / todo.size
+                            // Not every few bytes: about a hundred steps in all.
+                            if (v - last >= 0.01f) { last = v; scope.launch { if (code in progress) progress[code] = v } }
+                        }
                     }
+                    if (problem != null) break
+                    progress[code] = (i + 1f) / todo.size
                 }
-                if (problem != null) break
-                progress[code] = (i + 1f) / todo.size
-            }
-            jobs.remove(code)
-            if (progress.remove(code) != null) {
-                if (problem == null) { finished[code] = System.currentTimeMillis(); Toast.show("Downloaded") } else Toast.show(problem)
+                ensureActive()
+                if (problem == null) {
+                    withContext(Dispatchers.IO) {
+                        // Clearing "pending" makes Android read the files' tags, and the library picks them up in one go.
+                        made.forEach { (_, uri) -> app.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) }
+                    }
+                    made.forEach { (key, uri) -> saved[key] = ContentUris.parseId(uri) }
+                    keep()
+                    whole = true
+                }
+            } finally {
+                if (!whole) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { made.forEach { (_, uri) -> runCatching { app.contentResolver.delete(uri, null, null) } } }
+                jobs.remove(code)
+                if (progress.remove(code) != null) {
+                    if (whole) { finished[code] = System.currentTimeMillis(); Toast.show("Downloaded") } else problem?.let(Toast::show)
+                }
             }
         }
     }
 
-    /** Copies one song's file into the phone's music; gives back what went wrong in words, or null. */
-    private suspend fun saveOne(context: Context, item: Item, step: (Float) -> Unit): String? {
+    /** Copies one song's file into the phone's music, still pending (added to [made]); gives back what went wrong in words, or null. */
+    private suspend fun saveOne(context: Context, item: Item, made: MutableList<Pair<String, android.net.Uri>>, step: (Float) -> Unit): String? {
         val url = Navidrome.downloadUrl(item.key.removePrefix("nd:")) ?: return "Not connected to Navidrome."
         val resolver = context.contentResolver
+        val running = kotlin.coroutines.coroutineContext
         return runCatching {
             http.newCall(Request.Builder().url(url).build()).execute().use { r ->
                 val type = r.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
@@ -137,6 +156,8 @@ object Downloads {
                         val buf = ByteArray(64 * 1024)
                         var done = 0L
                         while (true) {
+                            // Stop at once when the download is stopped, not at the end of this song.
+                            running.ensureActive()
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
@@ -144,29 +165,26 @@ object Downloads {
                             if (total > 0) step(done.toFloat() / total)
                         }
                     }
-                    // Clearing "pending" makes Android read the file's tags, and the library picks it up.
-                    resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-                    val id = ContentUris.parseId(uri)
-                    withContext(Dispatchers.Main) { saved[item.key] = id; keep() }
+                    made += item.key to uri
                     null
                 } catch (e: Exception) {
                     runCatching { resolver.delete(uri, null, null) }
                     throw e
                 }
             }
-        }.getOrElse { "The download stopped: check the connection to your server." }
+        }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) throw e else "The download stopped: check the connection to your server." }
     }
 
     /** Stops a download and removes the copies SpotCopy saved for this list; your own music on the phone stays. */
     fun remove(context: Context, ref: Ref) {
-        load()
         val code = ref.code()
-        jobs.remove(code)?.cancel()
+        // A download that is running stops; its files were still pending and go with it.
+        val stopped = jobs.remove(code)?.also { it.cancel() } != null
         progress.remove(code)
         finished.remove(code)
         val c = Lib.open(ref)
         val ids = c.items.mapNotNull { ours(it) ?: Lib.onServer(it)?.key?.let { k -> saved[k] } }.distinct()
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) { if (stopped) Toast.show("Download stopped"); return }
         val resolver = context.applicationContext.contentResolver
         val me = context.packageName
         scope.launch {
@@ -210,7 +228,7 @@ object Downloads {
 fun DownloadButton(c: Collection, box: Dp = 48.4.dp, icon: Dp = 22.5.dp, back: Color = C.bg) {
     val context = LocalContext.current
     val p = Downloads.progress(c.ref)
-    val done = c.local || Downloads.justDone(c.ref)
+    val done = c.local || Downloads.justDone(c.ref) || Downloads.allSaved(c)
     Box(
         Modifier.size(box).label(if (p != null) "Downloading" else if (done) "Downloaded" else "Download").press(0.9f) {
             when {

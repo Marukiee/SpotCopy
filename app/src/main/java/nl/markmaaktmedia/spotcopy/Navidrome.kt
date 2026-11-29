@@ -309,10 +309,27 @@ object Navidrome {
      * An edited playlist (songs moved or taken out), saved when you tap Save: createPlaylist with the playlist's id puts
      * these songs in, in this order, and keeps its name, comment and who can see it.
      */
-    suspend fun replacePlaylistSongs(id: String, keys: List<String>): String? {
+    suspend fun replacePlaylistSongs(id: String, keys: List<String>, was: List<String>): String? {
+        // Only when the playlist is still as the edit started: changed meanwhile (on the Mac, in PixelPlayer), it isn't overwritten.
+        val now = playlistSongs(id) ?: return "Can't reach your Navidrome server right now."
+        if (now != was) {
+            playlists = playlists.map { if (it.id == id) it.copy(songs = now) else it }
+            return "This playlist changed on Navidrome meanwhile. Open Edit again to see it."
+        }
         val problem = write("createPlaylist", "playlistId" to id, *ids(keys).map { "songId" to it }.toTypedArray())
         if (problem == null) playlists = playlists.map { if (it.id == id) it.copy(songs = keys.filter { k -> k.startsWith("nd:") }) else it }
         return problem
+    }
+
+    /** A playlist's songs as the server has them right now, or null when it can't be asked. Reads only. */
+    private suspend fun playlistSongs(id: String): List<String>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            val answer = get(base, user, token, salt, "getPlaylist", "id" to id)
+            if (answer?.optString("status") != "ok") return@runCatching null
+            val entries = answer.optJSONObject("playlist")?.optJSONArray("entry")
+            if (entries == null) emptyList() else List(entries.length()) { "nd:" + entries.getJSONObject(it).getString("id") }
+        }.getOrNull()
     }
 
     /** Forget the copy of the library saved on this phone (Developer options); the next read starts from nothing. */

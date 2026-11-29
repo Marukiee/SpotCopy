@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -280,13 +279,12 @@ private fun FindInList(c: Collection, view: Collection, top: Dp, query: String, 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     BackHandler(enabled = Menus.open == null && Ask.open == null && Layer.sheet == null && Layer.page == null) { onDone() }
-    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Row(Modifier.padding(top = top).fillMaxWidth().height(60.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             FindField(query, onQuery, if (c.ref == Ref.Liked || c.ref is Ref.LikedBy) "Find in Liked Songs" else "Find in playlist", Modifier.weight(1f), focus)
             Txt("Cancel", 15f, Modifier.press(0.95f, onDone).padding(horizontal = 16.dp, vertical = 10.dp), weight = Bold)
         }
-        LazyColumn(contentPadding = PaddingValues(bottom = 190.dp + ime)) {
+        LazyColumn(contentPadding = keyboardPadding(190.dp)) {
             if (query.isNotBlank() && view.items.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 48.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Txt("Couldn't find “$query”", 18f, weight = Bold, align = TextAlign.Center, lines = 2)

@@ -46,9 +46,29 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+
+/**
+ * Room at the bottom of a list for [bottom] plus the keyboard (or the navigation bar when there is no keyboard). The
+ * keyboard's height is read while laying out, not composing, so its slide doesn't redo the whole page each frame.
+ */
+@Composable
+fun keyboardPadding(bottom: Dp, top: Dp = 0.dp): PaddingValues {
+    val ime = WindowInsets.ime.asPaddingValues()
+    val nav = WindowInsets.navigationBars.asPaddingValues()
+    return remember(ime, nav, bottom, top) {
+        object : PaddingValues {
+            override fun calculateTopPadding() = top
+            override fun calculateBottomPadding() = bottom + maxOf(ime.calculateBottomPadding(), nav.calculateBottomPadding())
+            override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
+            override fun calculateRightPadding(layoutDirection: LayoutDirection) = 0.dp
+        }
+    }
+}
 
 /** The bar at the top of a page over a list: a cross on the left, the title in the middle, and maybe a word on the right. */
 @Composable
@@ -99,11 +119,10 @@ fun AddSongsPage(ref: Ref, onClose: () -> Unit) {
     fun inIt(item: Item) = if (liked) Lib.isLiked(item) else Lib.here(item).key in has || Lib.onServer(item)?.key in has
     // Worked out per search, not per added song: what you just added stays in the list with its tick.
     val found = remember(query, Lib.albums) { if (query.isBlank()) suggestions(c) else searchSongs(query) }
-    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     Column(Modifier.fillMaxSize().background(C.bg)) {
         PageBar("Add to this playlist", onClose)
         FindField(query, { query = it }, "Search", Modifier.padding(horizontal = 16.dp).fillMaxWidth())
-        LazyColumn(contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + maxOf(ime, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))) {
+        LazyColumn(contentPadding = keyboardPadding(24.dp, top = 12.dp)) {
             item { Txt(if (query.isBlank()) "Suggested" else "Songs", 18f, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), weight = Bold) }
             if (found.isEmpty()) item { Txt(if (query.isBlank()) "Nothing to suggest yet." else "Nothing found for “$query”", 14f, Modifier.padding(16.dp), color = C.sub, lines = 2) }
             items(found, key = { it.key }) { item ->
@@ -179,13 +198,13 @@ fun EditPlaylistPage(id: String, onClose: () -> Unit) {
             stored.forEach { k -> if (Lib.item(k) == null) out += k else if (o < rows.size) out += rows[o++].key }
             out
         }
-        Lists.saveEdit(id, name.trim().takeIf { it.isNotEmpty() && it != start }, result.takeIf { it != stored })
+        Lists.saveEdit(id, name.trim().takeIf { it.isNotEmpty() && it != start }, result.takeIf { it != stored }, stored)
         onClose()
     }
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
         PageBar("Edit playlist", onClose, "Save", ::save)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+        LazyColumn(Modifier.weight(1f), contentPadding = keyboardPadding(24.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     ArtView(Lib.open(Ref.Playlist(id)).art, 140.dp)
