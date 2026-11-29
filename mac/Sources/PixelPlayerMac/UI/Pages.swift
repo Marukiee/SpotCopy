@@ -1016,7 +1016,10 @@ enum TrackSelection {
         self.context = context.isEmpty ? [song] : context
         guard keys == nil else { return }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let used = MainActor.assumeIsolated { TrackSelection.key(event.keyCode) }
+            // With Command, Option or Control the keys belong to the menus: Command arrow down turns the volume down, also
+            // while a song is selected (Mark, 2026-11-29).
+            let plain = event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+            let used = plain && MainActor.assumeIsolated { TrackSelection.key(event.keyCode) }
             return used ? nil : event
         }
     }

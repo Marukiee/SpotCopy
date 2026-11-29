@@ -272,6 +272,9 @@ enum Debug {
                 NSApp.postEvent(event, atStart: false)
             }
             try? await Task.sleep(for: .seconds(0.3))
+        case "select":
+            // `select:<title>` selects that song in the library, as a click on its row does.
+            if let song = Library.shared.songs.first(where: { $0.title == value }) { TrackSelection.select(song, in: Library.shared.songs) }
         case "searchfocus":
             // Puts the typing cursor in the search field, as ⌘L does.
             model.searchRequest += 1
