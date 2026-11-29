@@ -235,17 +235,23 @@ private fun MiniSongs(item: Item, seen: Boolean, modifier: Modifier) {
         job?.cancel()
         job = scope.launch {
             val slide = tween<Float>(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            val back = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 500f)
             when {
                 (dx < -w * 0.25f || (v < -flick && dx < 0f)) && hasNext -> {
                     androidx.compose.animation.core.animate(dx, -w.toFloat(), animationSpec = slide) { a, _ -> dx = a }
                     Now.next()
+                    // Should the player not move on, the song comes back (a new song cancels this first).
+                    kotlinx.coroutines.delay(1500)
+                    androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
                 }
                 // Always the song before (not the start of this one), as the cover in the player.
                 (dx > w * 0.25f || (v > flick && dx > 0f)) && hasPrev -> {
                     androidx.compose.animation.core.animate(dx, w.toFloat(), animationSpec = slide) { a, _ -> dx = a }
                     Now.previousTrack()
+                    kotlinx.coroutines.delay(1500)
+                    androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
                 }
-                else -> androidx.compose.animation.core.animate(dx, 0f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) { a, _ -> dx = a }
+                else -> androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
             }
         }
     }
