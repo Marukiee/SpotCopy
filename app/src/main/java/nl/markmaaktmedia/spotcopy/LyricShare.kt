@@ -1,7 +1,6 @@
 package nl.markmaaktmedia.spotcopy
 
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -116,10 +115,10 @@ fun ShareSheet(what: ShareWhat, lines: List<String>, done: () -> Unit) {
 }
 
 /** What is shared: a song or a list, with what its card shows, and the text that goes with it. */
-class ShareWhat(val title: String, val line: String, val cover: Any?, val art: Art?, val color: Color, val text: String) {
+class ShareWhat(val title: String, val line: String, val cover: Any?, val art: Art?, val color: Color, val text: String, val items: List<Item> = emptyList()) {
     companion object {
         fun of(item: Item, color: Color = tintColor(item.album.tint, 0.45f, 0.5f)) =
-            ShareWhat(item.track.title, item.track.artistLine(), item.album.cover, null, color, item.track.title + " by " + item.track.artistLine())
+            ShareWhat(item.track.title, item.track.artistLine(), item.album.cover, null, color, item.track.title + " by " + item.track.artistLine(), listOf(item))
 
         fun of(list: Collection): ShareWhat {
             val cover = when (val a = list.art) {
@@ -132,6 +131,7 @@ class ShareWhat(val title: String, val line: String, val cover: Any?, val art: A
             return ShareWhat(
                 list.title, list.subtitle, cover, list.art, tintColor(list.tint, 0.45f, 0.5f),
                 if (list.kind == Kind.Album) "${list.title} by ${list.owner}" else list.title,
+                list.items,
             )
         }
     }
@@ -183,8 +183,9 @@ private fun SongOrLyrics(lyricsCard: Boolean, onPick: (Boolean) -> Unit) {
 }
 
 /**
- * Where to, as Spotify's row: copy first (the lyrics, or the song's name and artist: SpotCopy has no link to copy), then
- * WhatsApp, Instagram and Messages when they are on this phone (the card goes as a picture), and More for any other app.
+ * Where to, as Spotify's row. First the music itself where Spotify has Copy link (SpotCopy has no link, and Mark wanted the
+ * file rather than text): the song's file, or the files of a list that are on this phone; a song only on Navidrome is
+ * fetched first. Then WhatsApp, Instagram and Messages when they are on this phone (the card goes as a picture), and More.
  */
 @Composable
 private fun ShareTargets(what: ShareWhat, lines: List<String>, lyricsCard: Boolean, done: () -> Unit) {
@@ -195,10 +196,20 @@ private fun ShareTargets(what: ShareWhat, lines: List<String>, lyricsCard: Boole
     val sms = remember { android.provider.Telephony.Sms.getDefaultSmsPackage(context) }
     val withLines = lyricsCard && lines.isNotEmpty()
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        Target(label = if (withLines) "Copy lyrics" else "Copy text", icon = { Icon(G.Link, 21.dp, Color.White, back = Color(0xFF2A2A2A)) }) {
-            val clip = context.getSystemService(ClipboardManager::class.java)
-            clip?.setPrimaryClip(ClipData.newPlainText(if (withLines) "Lyrics" else what.title, if (withLines) lines.joinToString("\n") + "\n\n" + what.text else what.text))
-            Toast.show(if (withLines) "Lyrics copied" else "Copied"); done()
+        val files = what.items
+        val here = files.any { it.album.local }
+        val fetch = files.size == 1 && files[0].key.startsWith("nd:")
+        val why = when {
+            files.isEmpty() -> "There's no music to send here"
+            here -> null
+            fetch && (!Navidrome.connected || Prefs.offline) -> "Not connected to Navidrome"
+            fetch -> null
+            else -> "Download it first to send the files"
+        }
+        // What can't be sent is grey and says why when tapped.
+        Target(label = if (files.size > 1) "Song files" else "Song file", icon = { Icon(G.Note, 21.dp, if (why == null) Color.White else C.sub, back = Color(0xFF2A2A2A)) }) {
+            if (why != null) { Toast.show(why); return@Target }
+            scope.launch { if (shareFiles(context, files)) done() }
         }
         listOfNotNull(
             "com.whatsapp".takeIf(::installed)?.let { it to "WhatsApp" },
@@ -234,6 +245,28 @@ private fun AppIcon(pkg: String) {
         }.getOrNull()
     }
     if (bitmap != null) Image(bitmap, null, Modifier.size(52.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+}
+
+/**
+ * Sends the music itself through Android's share sheet: the files on this phone as they are, or (for one song only on
+ * Navidrome) a copy fetched from the server. True once the sheet is open.
+ */
+private suspend fun shareFiles(context: Context, items: List<Item>): Boolean {
+    val here = items.filter { it.album.local }.mapNotNull { runCatching { android.net.Uri.parse(it.track.uri) }.getOrNull() }
+        .map { it to (runCatching { context.contentResolver.getType(it) }.getOrNull() ?: "audio/*") }
+    val files = here.ifEmpty {
+        Toast.show("Getting the file from Navidrome")
+        listOfNotNull(Downloads.shareCopy(context, items.first()))
+    }
+    if (files.isEmpty()) { Toast.show("Couldn't get the file"); return false }
+    val send = if (files.size == 1) Intent(Intent.ACTION_SEND).setType(files[0].second).putExtra(Intent.EXTRA_STREAM, files[0].first)
+    else Intent(Intent.ACTION_SEND_MULTIPLE).setType(if (files.all { it.second == files[0].second }) files[0].second else "audio/*")
+        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files.map { it.first }))
+    // The grant has to cover every file, which it does through the clip.
+    send.clipData = ClipData.newRawUri("", files[0].first).apply { files.drop(1).forEach { addItem(ClipData.Item(it.first)) } }
+    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+        .onFailure { Toast.show("Couldn't open the share sheet") }.isSuccess
 }
 
 /** Draws the card as a picture and hands it to [pkg] (or Android's share sheet). */

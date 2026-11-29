@@ -419,7 +419,7 @@ object Ask {
         data object SonosHost : Kind
         data object Sleep : Kind
         data object Sort : Kind
-        data class Room(val uuid: String) : Kind
+        data class Room(val uuid: String, val group: Boolean = false) : Kind
         data class SavedIn(val key: String) : Kind
         data object Quality : Kind
         data object LogOut : Kind
@@ -462,7 +462,7 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
             }
             Ask.Kind.Name -> NameField("What should we call you?", "Your name", "Save", start = Store.name.ifBlank { Navidrome.user.replaceFirstChar { it.uppercase() } }) { Store.rename(it); done() }
             Ask.Kind.Sleep -> SleepSheet(done)
-            is Ask.Kind.Room -> RoomSheet(kind.uuid, done)
+            is Ask.Kind.Room -> RoomSheet(kind.uuid, kind.group, done)
             Ask.Kind.PhoneQuality -> PhoneQualitySheet(done)
             is Ask.Kind.SavedIn -> SavedInSheet(kind.key, done)
             Ask.Kind.Sort -> {

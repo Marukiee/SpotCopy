@@ -85,7 +85,9 @@ object Sonos {
                 found += groups
                 break
             }
-            if (found.isEmpty()) hosts.forEach { h -> runCatching { single(h) }.getOrNull()?.let(found::add) }
+            // No speaker told how the rooms are grouped (Sonos was slow to answer): keep the last good list rather than one
+            // row per box, which would list each part of a stereo pair or home theatre on its own and lose the groups.
+            if (found.isEmpty() && speakers.isEmpty()) hosts.forEach { h -> runCatching { single(h) }.getOrNull()?.let(found::add) }
             if (found.isNotEmpty() || speakers.isEmpty()) {
                 speakers.clear(); speakers.addAll(found.distinctBy { it.uuid }.sortedBy { it.name })
                 Store.saveSpeakers(speakers)
@@ -166,6 +168,38 @@ object Sonos {
         readVolumes()
         scope.launch { runCatching { volume = call(active!!.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() ?: volume } }
     }
+
+    /**
+     * Play on this one room alone. A room in a Sonos group comes out of it first (or, when it leads the group, the others
+     * go), so the rooms it was grouped with don't play along; what played before on another speaker stops.
+     */
+    fun playOnly(room: Speaker) {
+        val others = speakers.filter { it.coordinator == room.coordinator && it.uuid != room.uuid }
+        val before = active
+        if (others.isEmpty() && before?.uuid == room.uuid) return
+        scope.launch {
+            if (others.isNotEmpty()) {
+                if (room.uuid == room.coordinator) others.forEach { o -> runCatching { call(o.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") } }
+                else runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }
+                val out = if (room.uuid == room.coordinator) others.map { it.uuid }.toSet() else setOf(room.uuid)
+                speakers.replaceAll { if (it.uuid in out) it.copy(coordinator = it.uuid) else it }
+            }
+            if (before != null && before.uuid != room.uuid) stopHere()
+            choose(speakers.firstOrNull { it.uuid == room.uuid } ?: room)
+            discover()
+        }
+    }
+
+    /** Play on a whole Sonos group as it is (its lead takes the commands); what played before on another speaker stops. */
+    fun playGroup(lead: Speaker) {
+        val before = active
+        if (before?.uuid == lead.uuid) return
+        if (before != null) stopHere()
+        choose(lead)
+    }
+
+    /** Take a Sonos group apart: every room but the lead leaves; the lead plays on if it played. */
+    fun ungroup(lead: Speaker) = speakers.filter { it.coordinator == lead.uuid && it.uuid != lead.uuid }.forEach(::leave)
 
     /** Stop on the speaker and let go of it (the phone takes over). */
     fun stopHere() {

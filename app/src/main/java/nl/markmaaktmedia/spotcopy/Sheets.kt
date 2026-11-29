@@ -135,23 +135,47 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                         else DeviceRow(G.DevicePhone, phone.name, on = Remote.active?.key == phone.key) { Remote.choose(phone) }
                     }
                 }
-                val rooms = Sonos.speakers.sortedWith(compareByDescending<Speaker> { it.uuid in favs }.thenBy { it.name })
-                rooms.forEach { room ->
-                    item(key = room.uuid) {
-                        val inGroup = members.any { it.uuid == room.uuid }
-                        Column {
-                            DeviceRow(
-                                if (isSet(room)) G.DeviceGroup else G.DeviceSpeaker, room.name, on = inGroup, more = { onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
-                            ) {
-                                when {
-                                    active == null -> Sonos.choose(room)
-                                    !inGroup -> Sonos.join(room)
-                                    grouped && room.uuid != active.uuid -> Sonos.leave(room)
-                                    grouped -> Toast.show("Take the other rooms out first, or choose Play here on one of them")
-                                }
+                // Rooms that Sonos already plays together: one row for the group as Spotify's ("Marks kamer 2 + 1", two
+                // speakers), then its rooms under it, each saying what it is grouped with. Tapping the group plays on all of
+                // them; tapping one room plays there alone (it comes out of the group first, so the others don't play along).
+                val blocks = Sonos.speakers.groupBy { it.coordinator }.values
+                    .map { g -> g.sortedWith(compareByDescending<Speaker> { it.uuid == it.coordinator }.thenBy { it.name }) }
+                    .sortedWith(compareByDescending<List<Speaker>> { g -> g.any { it.uuid in favs } }.thenBy { it.first().name })
+                blocks.forEach { block ->
+                    val lead = block.first()
+                    if (block.size > 1) item(key = "group:" + lead.uuid) {
+                        val playingHere = active?.uuid == lead.uuid
+                        DeviceRow(
+                            G.DeviceGroup, "${lead.name} + ${block.size - 1}", on = playingHere, sub = block.joinToString(", ") { it.name },
+                            more = { onClose(); Ask.open = Ask.Kind.Room(lead.uuid, group = true) },
+                        ) {
+                            when {
+                                active == null -> Sonos.playGroup(lead)
+                                playingHere -> Toast.show("Playing on ${lead.name} + ${block.size - 1}")
+                                else -> block.forEach(Sonos::join)
                             }
-                            if (inGroup && grouped) VolumeBar((Sonos.volumes[room.uuid] ?: Sonos.volume) / 100f, Modifier.padding(start = 56.4.dp, end = 20.dp, bottom = 6.dp)) {
-                                Sonos.setRoomVolume(room, (it * 100).toInt())
+                        }
+                    }
+                    block.forEach { room ->
+                        item(key = room.uuid) {
+                            val inGroup = members.any { it.uuid == room.uuid }
+                            val with = block.filter { it.uuid != room.uuid }.joinToString(", ") { it.name }
+                            Column {
+                                DeviceRow(
+                                    if (room.paired) G.DeviceGroup else G.DeviceSpeaker, room.name, on = inGroup,
+                                    sub = if (block.size > 1) "Grouped with $with" else null,
+                                    more = { onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
+                                ) {
+                                    when {
+                                        active == null -> Sonos.playOnly(room)
+                                        !inGroup -> Sonos.join(room)
+                                        grouped && room.uuid != active.uuid -> Sonos.leave(room)
+                                        grouped -> Toast.show("Take the other rooms out first, or choose Play here on one of them")
+                                    }
+                                }
+                                if (inGroup && grouped) VolumeBar((Sonos.volumes[room.uuid] ?: Sonos.volume) / 100f, Modifier.padding(start = 56.4.dp, end = 20.dp, bottom = 6.dp)) {
+                                    Sonos.setRoomVolume(room, (it * 100).toInt())
+                                }
                             }
                         }
                     }
@@ -211,17 +235,26 @@ private fun VolumeBar(value: Float, modifier: Modifier = Modifier, onChange: (Fl
 
 /** The dots next to a room, as Spotify's small speaker sheet: back to Connect, the room's name, and what you can do. */
 @Composable
-fun RoomSheet(uuid: String, done: () -> Unit) {
+fun RoomSheet(uuid: String, group: Boolean = false, done: () -> Unit) {
     val room = Sonos.speakers.firstOrNull { it.uuid == uuid } ?: return
     val fav = uuid in Store.sonosFavs()
     val back = { done(); Connect.open = true }
     androidx.activity.compose.BackHandler { back() }
+    val rooms = Sonos.speakers.filter { it.coordinator == room.uuid }
     Box(Modifier.fillMaxWidth().height(56.dp)) {
         Box(Modifier.align(Alignment.CenterStart).size(48.dp).label("Back").press(0.9f) { back() }, contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
-        Txt(room.name, 18f, Modifier.align(Alignment.Center), weight = Bold)
+        Txt(if (group) "${room.name} + ${rooms.size - 1}" else room.name, 18f, Modifier.align(Alignment.Center), weight = Bold)
     }
     Spacer(Modifier.height(8.dp))
-    RoomRow("Play here") { done(); Sonos.choose(room); if (Sonos.members.size > 1) Sonos.members.filter { it.uuid != room.uuid }.forEach(Sonos::leave) }
+    // The group's row: play on all its rooms, or take them apart.
+    if (group) {
+        RoomRow("Play here") { done(); Sonos.playGroup(room) }
+        if (rooms.size > 1) RoomRow("Ungroup") { done(); Sonos.ungroup(room) }
+        Spacer(Modifier.height(8.dp))
+        return
+    }
+    // On this room alone: out of its group first, so the rooms it was grouped with don't play along.
+    RoomRow("Play here") { done(); Sonos.playOnly(room) }
     if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { done(); Sonos.join(room) }
     if (Sonos.members.size > 1 && Sonos.members.any { it.uuid == uuid } && Sonos.active?.uuid != uuid) RoomRow("Take out of the group") { done(); Sonos.leave(room) }
     RoomRow(if (fav) "Remove from favourites" else "Add to favourites") { done(); Store.toggleSonosFav(uuid) }
@@ -269,7 +302,6 @@ fun deviceGlyph(): G = when {
  * Connect): it plays in a group with other rooms (counted by coordinator, which grouping here keeps up to date), or it
  * is a stereo pair or home theatre itself.
  */
-private fun isSet(room: Speaker) = room.paired || Sonos.speakers.count { it.coordinator == room.coordinator } > 1
 
 fun size(bytes: Long) = if (bytes >= 1_000_000_000) "%.2f GB".format(java.util.Locale.US, bytes / 1e9) else "%.1f MB".format(java.util.Locale.US, bytes / 1e6)
 
@@ -354,7 +386,7 @@ fun PhoneQualitySheet(done: () -> Unit) {
 
 /** A device in Connect: Spotify's grey icon, the name, a green tick where it plays, and the dots for its menu. */
 @Composable
-private fun DeviceRow(icon: G, name: String, on: Boolean, more: (() -> Unit)? = null, note: String? = null, onClick: () -> Unit) {
+private fun DeviceRow(icon: G, name: String, on: Boolean, more: (() -> Unit)? = null, note: String? = null, sub: String? = null, onClick: () -> Unit) {
     // A device that can't be reached now ([note]): the whole row dimmed with the reason under the name, as Spotify's.
     Row(
         Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).then(if (note != null) Modifier.graphicsLayer { alpha = 0.35f } else Modifier).padding(start = 20.dp, end = 8.dp),
@@ -364,6 +396,7 @@ private fun DeviceRow(icon: G, name: String, on: Boolean, more: (() -> Unit)? = 
         Column(Modifier.padding(start = 12.4.dp).weight(1f)) {
             Txt(name, 16f)
             if (note != null) Txt(note, 13f, color = C.sub)
+            if (sub != null) Txt(sub, 13f, color = C.sub)
         }
         if (on) Icon(G.Tick, 14.dp, C.green, Modifier.padding(end = 6.dp))
         if (more != null) Box(Modifier.size(48.dp).label("More for $name").press(0.9f, more), contentAlignment = Alignment.Center) { Icon(G.Dots, 3.4.dp, back = Color(0xFF1F1F1F)) }

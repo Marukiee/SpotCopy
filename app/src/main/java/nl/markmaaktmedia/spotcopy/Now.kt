@@ -48,7 +48,8 @@ object Now {
     private var counted: String? = null
 
     val onPhone get() = Sonos.active == null && Remote.active == null
-    val device: String get() = Remote.active?.name ?: Sonos.active?.let { s -> s.group.takeIf { it.size > 1 }?.joinToString(" + ") ?: s.name } ?: PHONE
+    // A Sonos group as Spotify names it: the lead room and how many play along ("Marks kamer 2 + 1").
+    val device: String get() = Remote.active?.name ?: Sonos.active?.let { s -> Sonos.members.size.takeIf { it > 1 }?.let { "${s.name} + ${it - 1}" } ?: s.name } ?: PHONE
     /** The player here, for [Remote], which moves it along with the phone that plays. */
     val player: Player? get() = controller
 

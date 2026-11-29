@@ -122,6 +122,28 @@ object Downloads {
         }
     }
 
+    /**
+     * A copy of a server song's own file in the app's cache, to send to another app from the share panel ("Artist - Title.ext").
+     * Reads only. Null when it couldn't be had; the cache folder is emptied each time, so copies don't pile up.
+     */
+    suspend fun shareCopy(context: Context, item: Item): Pair<android.net.Uri, String>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val url = Navidrome.downloadUrl(item.key.removePrefix("nd:")) ?: return@withContext null
+        runCatching {
+            http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                val type = r.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
+                if (!r.isSuccessful || type.contains("json") || type.contains("xml")) return@use null
+                val disposition = r.header("Content-Disposition").orEmpty()
+                val fromName = Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(disposition)?.groupValues?.get(1)?.substringAfterLast('.', "")
+                val ext = (fromName?.takeIf { it.length in 2..5 } ?: EXT[type] ?: "flac").lowercase()
+                val mime = if (type.startsWith("audio/")) type else MIME[ext] ?: "audio/*"
+                val dir = java.io.File(context.cacheDir, "share/files").apply { deleteRecursively(); mkdirs() }
+                val file = java.io.File(dir, safe(item.track.artistLine()) + " - " + safe(item.track.title) + "." + ext)
+                file.outputStream().use { out -> r.body.byteStream().copyTo(out, 64 * 1024) }
+                androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file) to mime
+            }
+        }.getOrNull()
+    }
+
     /** Copies one song's file into the phone's music, still pending (added to [made]); gives back what went wrong in words, or null. */
     private suspend fun saveOne(context: Context, item: Item, made: MutableList<Pair<String, android.net.Uri>>, step: (Float) -> Unit): String? {
         val url = Navidrome.downloadUrl(item.key.removePrefix("nd:")) ?: return "Not connected to Navidrome."
