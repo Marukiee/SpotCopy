@@ -13,7 +13,7 @@ final class SpotifyAccount {
 
     /// The beta switch in Settings, off until Mark turns it on.
     var enabled = UserDefaults.standard.bool(forKey: "spotify.enabled") {
-        didSet { UserDefaults.standard.set(enabled, forKey: "spotify.enabled") }
+        didSet { if !Debug.active { UserDefaults.standard.set(enabled, forKey: "spotify.enabled") } }
     }
     /// The Client ID of Mark's own Spotify app: the one in this build when there is one, otherwise the one pasted in
     /// Settings (the same as on the phone). It never goes into the repository, which is public.

@@ -496,6 +496,8 @@ final class PlayerModel {
     }
 
     func go(_ route: Route) {
+        // A Spotify song's album is not in the library: nothing to open.
+        if case .album(let id) = route, id.hasPrefix("spotify-album:") { return }
         searchText = ""
         fullPlayer = false
         selectedSong = nil

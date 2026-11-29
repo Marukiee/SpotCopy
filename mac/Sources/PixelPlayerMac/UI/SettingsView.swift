@@ -121,6 +121,7 @@ private struct SourcesPane: View {
                 Text("\(Text.path("Navidrome", "Settings", "Users")). Only a login token is kept, not the password itself.")
                     .foregroundStyle(.secondary)
             }
+            SpotifySettings()
             Section {
                 TextField("Over the network", text: $remoteHosts, prompt: Text("192.168.1.20:47123 Pixel"))
                     .onChange(of: remoteHosts) { UserDefaults.standard.set(remoteHosts, forKey: "remote.hosts") }
@@ -144,7 +145,6 @@ private struct SourcesPane: View {
                 Text("Speakers: addresses of speakers the search misses. Home address: how the speakers reach Navidrome, when this Mac uses another address (such as Tailscale). Songs above 48 kHz play as FLAC 48 kHz: Navidrome converts them.")
                     .foregroundStyle(.secondary)
             }
-            SpotifySettings()
         }
         .formStyle(.grouped)
         .frame(height: 640)

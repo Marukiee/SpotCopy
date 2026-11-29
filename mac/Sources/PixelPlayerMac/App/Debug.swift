@@ -161,6 +161,9 @@ enum Debug {
             sonos.connectShown(true)
             for _ in 0..<40 where !sonos.rooms.contains(where: { $0.name == value }) { try? await Task.sleep(for: .milliseconds(250)) }
             if let room = sonos.rooms.first(where: { $0.name == value }) { sonos.setRoom(room, on: parts[0] == "sonos") }
+        case "notice":
+            // `notice:<text>` shows the toast at the bottom of the window.
+            model.notice = value
         case "sonosmac":
             SonosOutput.shared.backToMac()
         case "groupvolume":

@@ -9,8 +9,36 @@ import PixelPlayerKit
 func sonosChecks() async {
     sonosPureChecks()
     if ProcessInfo.processInfo.environment["PP_FAKE_SONOS"] != nil {
-        await sonosLiveChecks()
+        // A fake on other ports (PP_FAKE_SONOS_BASE) runs only the Spotify part: the rest expects 1400.
+        if fakeBase == 1400 { await sonosLiveChecks() }
+        await sonosSpotifyLiveChecks()
     }
+}
+
+/// A Spotify song between two of the server's, as on the phone: the speaker gets it as a Spotify item in the same queue.
+private func sonosSpotifyLiveChecks() async {
+    let soap = SonosSoapClient()
+    let hosts = (0..<3).map { "127.0.0.1:\(fakeBase + $0)" }
+    let discovery = SonosDiscovery(manualHosts: hosts, allowSSDP: false, soap: soap)
+    let player = SonosVirtualPlayer()
+    let settings = SonosAddressSettings(loginAddress: "http://127.0.0.1:4533")
+    let controller = SonosController(local: player, discovery: discovery, settings: settings, soap: soap)
+    func song(_ i: Int) -> SonosTrackInput {
+        SonosTrackInput(id: "local-\(i)", title: "Own \(i)", artist: "A", album: "B", durationMs: 185_000,
+                        streamURL: URL(string: "http://127.0.0.1:4533/rest/stream?u=test&t=abc&s=def&id=s\(i)"), mimeType: "audio/flac")
+    }
+    let spotify = SonosTrackInput(id: "spotify:track:4uLU6hMCjMI75M1A2tKUQC", title: "From Spotify", artist: "C", album: "D",
+                                  durationMs: 213_000, streamURL: nil, spotifyURI: "spotify:track:4uLU6hMCjMI75M1A2tKUQC")
+    await player.sonosReplaceQueue([song(1), spotify, song(2)], startAt: 0, positionMs: 0, playing: false)
+    guard let kitchen = await controller.refresh().first(where: { $0.coordinator.name == "Kitchen" }) else {
+        check(false, "sonos spotify: Kitchen found")
+        return
+    }
+    let connected = await controller.connect(groupID: kitchen.id)
+    check(connected, "sonos spotify: connect with a Spotify song in the queue")
+    let mixed = await waitForFake(base: fakeBase) { $0["Kitchen"]?.queue == ["Own 1", "Spotify song", "Own 2"] }
+    check(mixed, "sonos spotify: own, Spotify, own in one speaker queue (\(await fakeState(base: fakeBase)?["Kitchen"]?.queue ?? []))")
+    await controller.switchToLocal()
 }
 
 // MARK: Pure
@@ -237,9 +265,10 @@ private final class SonosEventLog: @unchecked Sendable {
 }
 
 private let fakeHosts = ["127.0.0.1:1400", "127.0.0.1:1401", "127.0.0.1:1402"]
+private let fakeBase = Int(ProcessInfo.processInfo.environment["PP_FAKE_SONOS_BASE"] ?? "") ?? 1400
 
-private func fakeState() async -> [String: FakeSpeaker]? {
-    guard let url = URL(string: "http://127.0.0.1:1400/debug/state"),
+private func fakeState(base: Int = 1400) async -> [String: FakeSpeaker]? {
+    guard let url = URL(string: "http://127.0.0.1:\(base)/debug/state"),
           let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
     return try? JSONDecoder().decode([String: FakeSpeaker].self, from: data)
 }
@@ -254,8 +283,8 @@ private func waitFor(_ timeoutMs: Int = 6_000, _ condition: () async -> Bool) as
     return await condition()
 }
 
-private func waitForFake(_ timeoutMs: Int = 6_000, _ condition: @escaping ([String: FakeSpeaker]) -> Bool) async -> Bool {
-    await waitFor(timeoutMs) { await fakeState().map(condition) ?? false }
+private func waitForFake(_ timeoutMs: Int = 6_000, base: Int = 1400, _ condition: @escaping ([String: FakeSpeaker]) -> Bool) async -> Bool {
+    await waitFor(timeoutMs) { await fakeState(base: base).map(condition) ?? false }
 }
 
 private func sonosLiveChecks() async {
