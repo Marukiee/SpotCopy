@@ -110,8 +110,8 @@ fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter) {
 }
 
 @Composable
-fun Chip(label: String, selected: Boolean = false, onClick: () -> Unit = {}) {
-    val back by animateColorAsState(if (selected) C.green else C.chip, tween(150, easing = Motion.tap), label = "chip")
+fun Chip(label: String, selected: Boolean = false, rest: Color = C.chip, onClick: () -> Unit = {}) {
+    val back by animateColorAsState(if (selected) C.green else rest, tween(150, easing = Motion.tap), label = "chip")
     Box(
         Modifier.height(32.dp).clip(CircleShape).background(back).press(0.95f, onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -120,8 +120,8 @@ fun Chip(label: String, selected: Boolean = false, onClick: () -> Unit = {}) {
 
 /** The round cross in front of a chosen chip that takes the choice away again. */
 @Composable
-fun ClearChip(onClick: () -> Unit) {
-    Box(Modifier.size(32.dp).clip(CircleShape).background(C.chip).label("Clear filter").press(0.95f, onClick), contentAlignment = Alignment.Center) {
+fun ClearChip(back: Color = C.chip, onClick: () -> Unit) {
+    Box(Modifier.size(32.dp).clip(CircleShape).background(back).label("Clear filter").press(0.95f, onClick), contentAlignment = Alignment.Center) {
         Icon(G.Close, 12.dp, C.text)
     }
 }

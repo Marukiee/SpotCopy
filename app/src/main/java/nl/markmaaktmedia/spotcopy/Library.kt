@@ -123,6 +123,8 @@ object Lib {
         is Ref.Artist -> albumsBy(ref.name).isNotEmpty()
         is Ref.Tile -> (startTiles + genres).any { it.title == ref.title }
         is Ref.Radio -> if (ref.song) item(ref.seed) != null else albumsBy(ref.seed).isNotEmpty()
+        // Not a page of its own: kept out of the shortcuts, the Recents row and Your Library.
+        is Ref.Search -> false
     }
 
     private fun playlistExists(id: String) = Store.playlists.any { it.id == id } || Navidrome.playlists.any { "nd:" + it.id == id }
@@ -140,14 +142,15 @@ object Lib {
             .distinct().filter(::exists).take(8)
     }
 
-    /** Your Library: Liked Songs and your playlists pinned on top, then everything else, the last opened first. */
+    /** Your Library: Liked Songs and your playlists on top, then everything else, the last opened first; what you pinned above all. */
     val shelf: List<ShelfPick> by derivedStateOf {
         val you = Store.name.ifBlank { "You" }
         val lists = Store.playlists.map { ShelfPick(Ref.Playlist(it.id), kind = Kind.Playlist, title = it.name, owner = you, added = it.created / 1000) } +
             Navidrome.playlists.filterNot(MixSync::isMix).map { ShelfPick(Ref.Playlist("nd:" + it.id), kind = Kind.Playlist, title = it.name, owner = it.owner, added = it.changed) }
         val pinned = listOf(ShelfPick(Ref.Liked, pinned = true, kind = Kind.Playlist, title = "Liked Songs", owner = you, added = Long.MAX_VALUE)) + lists
+        // Opening a genre or another tile from Search doesn't save it, as on Spotify: only what you keep is in Your Library.
         val rest = (Store.recents + newest.map { Ref.AlbumOf(it.id) } + artists.map { Ref.Artist(it) })
-            .distinct().filter { r -> pinned.none { it.ref == r } && exists(r) }
+            .distinct().filter { r -> pinned.none { it.ref == r } && r !is Ref.Tile && exists(r) }
             .map { r ->
                 when (r) {
                     is Ref.AlbumOf -> album(r.id).let { a -> ShelfPick(r, kind = Kind.Album, local = a?.local == true, title = a?.title.orEmpty(), owner = a?.artist.orEmpty(), added = a?.added ?: 0) }
@@ -155,7 +158,17 @@ object Lib {
                     else -> ShelfPick(r, kind = Kind.Playlist, title = r.code())
                 }
             }
-        pinned + rest
+        // Pins (Liked Songs until you unpin it) carry the green pin and go on top in the order you pinned them.
+        val pins = Store.pins.toList()
+        (pinned + rest).map { it.copy(pinned = it.ref.code() in pins) }
+            .sortedBy { p -> pins.indexOf(p.ref.code()).let { if (it < 0) Int.MAX_VALUE else it } }
+    }
+
+    /** Your playlists and the server's (not the mixes), for search: where each leads, its name and who made it. */
+    val searchLists: List<Triple<Ref, String, String>> by derivedStateOf {
+        val you = Store.name.ifBlank { "You" }
+        Store.playlists.map { Triple<Ref, String, String>(Ref.Playlist(it.id), it.name, you) } +
+            Navidrome.playlists.filterNot(MixSync::isMix).map { Triple(Ref.Playlist("nd:" + it.id), it.name, it.owner) }
     }
 
     private val palette = listOf(0xFFE1118C, 0xFF7D4B32, 0xFF8D67AB, 0xFF0D72EA, 0xFFD84000, 0xFFBA5D07, 0xFF148A08, 0xFF503750, 0xFF608108, 0xFF1E3264, 0xFFAF2896, 0xFF27856A)
@@ -182,12 +195,19 @@ object Lib {
         is Ref.Tile -> if ((startTiles + genres).any { it.title == ref.title }) open(ref) else null
         Ref.Liked -> open(ref)
         is Ref.Radio -> if (if (ref.song) item(ref.seed) != null else albumsBy(ref.seed).isNotEmpty()) open(ref) else null
+        // The player's "Playing from search" reads this, also after a restart when the results are gone.
+        is Ref.Search -> open(ref)
     }
 
     fun open(ref: Ref): Collection = when (ref) {
         Ref.Liked -> {
             val items = liked
-            Collection(ref, Kind.Playlist, "Liked Songs", "Playlist • ${songs(items.size)}", Store.name.ifBlank { "You" }, Art.Liked, 0xFF5038E0, items)
+            // As Spotify's Your Library: "Playlist • <your name>".
+            Collection(ref, Kind.Playlist, "Liked Songs", "Playlist • $me", Store.name.ifBlank { "You" }, Art.Liked, 0xFF5038E0, items)
+        }
+        is Ref.Search -> {
+            val items = Searched.songs(ref.query)
+            Collection(ref, Kind.Playlist, ref.query, "Search", me, Art.One(items.firstOrNull()?.album?.cover), items.firstOrNull()?.album?.tint ?: 0xFF535353, items)
         }
         is Ref.Mix -> {
             val m = mixes.firstOrNull { it.n == ref.n }

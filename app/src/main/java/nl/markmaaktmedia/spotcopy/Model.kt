@@ -61,6 +61,8 @@ sealed interface Ref {
     data class Tile(val title: String) : Ref
     /** A radio: endless-feeling play from a song or an artist, made from your own library. */
     data class Radio(val seed: String, val song: Boolean) : Ref
+    /** Songs played from search results: Spotify's "Playing from search", the term typed as its name. */
+    data class Search(val query: String) : Ref
 
     /** As text, to keep in the app's storage. */
     fun code(): String = when (this) {
@@ -71,6 +73,7 @@ sealed interface Ref {
         is Artist -> "artist:$name"
         is Tile -> "tile:$title"
         is Radio -> (if (song) "songradio:" else "radio:") + seed
+        is Search -> "search:$query"
     }
 
     companion object {
@@ -85,6 +88,7 @@ sealed interface Ref {
                 "tile" -> Tile(arg)
                 "radio" -> Radio(arg, false)
                 "songradio" -> Radio(arg, true)
+                "search" -> Search(arg)
                 else -> null
             }
         }

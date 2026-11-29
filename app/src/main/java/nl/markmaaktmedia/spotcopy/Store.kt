@@ -27,6 +27,10 @@ object Store {
     val playlists = mutableStateListOf<Mine>()
     /** What was opened or played last, newest first. */
     val recents = mutableStateListOf<Ref>()
+    /** When each of [recents] was opened (seconds, by code), for Recents by day. Older entries have no time. */
+    val openedAt = mutableStateMapOf<String, Long>()
+    /** Pinned in Your Library (codes), in the order pinned; Liked Songs is pinned until you unpin it. */
+    val pins = mutableStateListOf<String>()
     /** What you opened from a search, newest first ("song:…", "album:…", "artist:…"). */
     val searches = mutableStateListOf<String>()
     val plays = mutableStateMapOf<String, Int>()
@@ -45,6 +49,8 @@ object Store {
         unliked.addAll(strings("unliked"))
         searches.addAll(strings("searches"))
         recents.addAll(strings("recents").mapNotNull(Ref::parse))
+        JSONObject(prefs.getString("openedAt", "{}") ?: "{}").let { o -> o.keys().forEach { openedAt[it] = o.getLong(it) } }
+        pins.addAll(if (prefs.contains("pins")) strings("pins") else listOf(Ref.Liked.code()))
         name = prefs.getString("name", "") ?: ""
         sort = prefs.getInt("sort", 0)
         lastFrom = prefs.getString("lastFrom", null)?.let(Ref::parse)
@@ -76,10 +82,30 @@ object Store {
 
     fun opened(ref: Ref) {
         if (Prefs.privateOn) return
+        // Playing from search results isn't a page you opened.
+        if (ref is Ref.Search) return
         recents.remove(ref)
         recents.add(0, ref)
         while (recents.size > 30) recents.removeAt(recents.lastIndex)
         put("recents", recents.map { it.code() })
+        val codes = recents.map { it.code() }.toSet()
+        openedAt[ref.code()] = System.currentTimeMillis() / 1000
+        openedAt.keys.filter { it !in codes }.forEach { openedAt.remove(it) }
+        prefs.edit().putString("openedAt", JSONObject(openedAt.toMap()).toString()).apply()
+    }
+
+    fun pinned(ref: Ref) = ref.code() in pins
+
+    /** Pin or unpin in Your Library. As on Spotify at most four pins besides Liked Songs; false when that is full. */
+    fun pin(ref: Ref, on: Boolean): Boolean {
+        val code = ref.code()
+        if (on && code !in pins) {
+            if (ref != Ref.Liked && pins.count { it != Ref.Liked.code() } >= 4) return false
+            pins.add(code)
+        }
+        if (!on) pins.remove(code)
+        put("pins", pins)
+        return true
     }
 
     fun played(from: Ref?) {
