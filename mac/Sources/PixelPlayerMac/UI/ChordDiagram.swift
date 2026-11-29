@@ -7,6 +7,8 @@ struct ChordName: View {
     let name: String
     let font: Font
     let style: AnyShapeStyle
+    /// Only the row of the song's chords opens for a scripted picture.
+    var debugOpen = false
     @LocalState private var over = false
     @LocalState private var overCard = false
     @LocalState private var shown = false
@@ -25,13 +27,12 @@ struct ChordName: View {
             .popover(isPresented: $shown, arrowEdge: .bottom) {
                 ChordCard(name: name)
                     .onHover { inside in overCard = inside; settle() }
+                    // Solid, as Spotify's menus: the lyrics behind it shouldn't show through the diagram.
+                    .presentationBackground(PP.menu)
             }
-            .onAppear {
-                // A scripted run can open one card for its picture: PP_CHORD_CARD=<chord name>.
-                if Debug.active, ProcessInfo.processInfo.environment["PP_CHORD_CARD"] == name, !ChordCard.debugShown {
-                    ChordCard.debugShown = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { shown = true }
-                }
+            // A scripted run opens the card of one chord in the row of the song's chords: `chordcard:<name>`.
+            .onChange(of: ChordsModel.shared.debugCard) { _, card in
+                if debugOpen { shown = card == name }
             }
     }
 
@@ -48,7 +49,6 @@ struct ChordName: View {
 /// The card: the chord's name, its diagram, and which of its ways this is, with arrows.
 struct ChordCard: View {
     let name: String
-    static var debugShown = false
 
     var body: some View {
         let shapes = ChordShapes.voicings(for: name)
@@ -116,7 +116,7 @@ struct ChordDiagram: View {
             if let barre = voicing.barre {
                 let y = top + (CGFloat(barre.fret - start) + 0.5) * row
                 let rect = CGRect(x: left + CGFloat(barre.from) * gap - dot / 2, y: y - dot / 2, width: CGFloat(barre.to - barre.from) * gap + dot, height: dot)
-                context.fill(Path(roundedRect: rect, cornerRadius: dot / 2), with: .color(.primary))
+                context.fill(Path(roundedRect: rect, cornerRadius: dot / 2), with: .color(PP.primary))
             }
             for (s, fret) in voicing.frets.enumerated() {
                 let x = left + CGFloat(s) * gap

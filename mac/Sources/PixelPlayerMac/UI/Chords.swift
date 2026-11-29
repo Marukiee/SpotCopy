@@ -24,6 +24,8 @@ final class ChordsModel {
     var adding: Song?
     /// What Add chords opens with: the song's chords when it has them, or a made-up page in a scripted run.
     var pasteText = ""
+    /// The chord whose card a scripted run opens.
+    var debugCard: String?
     /// What the last import found, while its list shows.
     var imported: [ChordImportSheet.Item]?
 
@@ -528,7 +530,7 @@ struct ChordStrip: View {
     var body: some View {
         HStack(spacing: 8) {
             ForEach(chords, id: \.self) { chord in
-                ChordName(name: chord, font: .mix(13, .bold), style: AnyShapeStyle(.primary))
+                ChordName(name: chord, font: .mix(13, .bold), style: AnyShapeStyle(.primary), debugOpen: true)
                     .padding(.horizontal, 12).frame(height: 28)
                     .background(Capsule().fill(Color.primary.opacity(0.1)))
             }

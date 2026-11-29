@@ -402,6 +402,12 @@ enum Debug {
         case "chordimport":
             // `chordimport:<folder>` imports the chord files in that folder and shows the list, `chordimport:0` closes it.
             if value == "0" { ChordsModel.shared.imported = nil } else { ChordsModel.shared.importFiles([URL(fileURLWithPath: value)]) }
+        case "chordcard":
+            // `chordcard:<name>` opens that chord's card in the row of the song's chords, `chordcard:0` closes it;
+            // `chordvariant:<n>` shows its n-th way of playing.
+            ChordsModel.shared.debugCard = value == "0" ? nil : value
+        case "chordvariant":
+            if let card = ChordsModel.shared.debugCard, let n = Int(value) { ChordsModel.shared.setVariant(n, for: card) }
         case "chordedit":
             // `chordedit:1` opens Edit chords (or Add chords) for the song that plays, as its menu does.
             if value == "1" { ChordsModel.shared.edit(model.current) } else { ChordsModel.shared.adding = nil }
