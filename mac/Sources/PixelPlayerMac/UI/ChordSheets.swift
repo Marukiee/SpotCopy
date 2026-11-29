@@ -92,6 +92,8 @@ struct ChordImportSheet: View {
         let file: String
         let song: String?
         let problem: String?
+        /// The file holds chords but no song by its name was found: picking the song by hand helps.
+        var choose = false
     }
 
     let items: [Item]
@@ -138,7 +140,7 @@ struct ChordImportSheet: View {
                 Text(item.problem ?? item.song ?? "").font(.mix(12)).foregroundStyle(PP.subdued).lineLimit(1)
             }
             Spacer()
-            if item.problem != nil {
+            if item.choose {
                 Button {} label: {
                     Text("Choose song").font(.mix(13, .bold))
                         .padding(.horizontal, 14).frame(height: 32)
@@ -191,7 +193,7 @@ enum ChordSamples {
     static let imported: [ChordImportSheet.Item] = [
         .init(file: "Blue Hour.txt", song: "Blue Hour \u{2022} Odile Brandt Trio", problem: nil),
         .init(file: "Night Signal (Chords).txt", song: "Night Signal \u{2022} Kestrel Bay", problem: nil),
-        .init(file: "Paper Boats.txt", song: nil, problem: "No song called \u{201C}Paper Boats\u{201D} by Juniper Vale in your library"),
+        .init(file: "Paper Boats.txt", song: nil, problem: "No song called \u{201C}Paper Boats\u{201D} by Juniper Vale in your library", choose: true),
         .init(file: "Low Sun.json", song: "Low Sun \u{2022} Ferro & June", problem: nil),
         .init(file: "Harbour Lights tab.txt", song: nil, problem: "Only tablature, no chords"),
         .init(file: "Wildflower Morning.txt", song: "Wildflower Morning \u{2022} Juniper Vale", problem: nil),
