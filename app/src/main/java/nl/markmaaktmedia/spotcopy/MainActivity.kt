@@ -1,5 +1,6 @@
 package nl.markmaaktmedia.spotcopy
 
+import kotlinx.coroutines.flow.first
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -337,7 +338,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         when (r) {
             "player" -> openPlayer()
             "queue" -> { openPlayer(); queue = true }
-            "lyrics" -> { openPlayer(); lyrics = true }
+            "lyrics" -> { openPlayer(); LyricsOpen.ready = false; lyrics = true }
             "devices" -> devices = true
             "home", "search", "library" -> { tab = listOf("home", "search", "library").indexOf(r); stacks[tab] = emptyList() }
             else -> startDest(r)?.let { closePlayer(); push(it) }
@@ -418,7 +419,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         // Only the drawing moves, not where touches land: a finger dragging the player down keeps its full distance.
         if (sheetUp.value > 0f && Now.item != null) Box(Modifier.fillMaxSize().drawWithContent { translate(top = (1f - sheetUp.value) * size.height) { this@drawWithContent.drawContent() } }) {
             PlayerScreen(
-                onClose = ::closePlayer, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { lyrics = true },
+                onClose = ::closePlayer, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { LyricsOpen.ready = false; lyrics = true },
                 pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = openOrSearch,
             )
         }
@@ -430,8 +431,16 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         // The lyrics page grows out of the lyrics card in the player and shrinks back into it (Mark prefers that to
         // Spotify's page that is simply there).
         val grow = remember { Animatable(0f) }
-        LaunchedEffect(lyrics) { grow.animateTo(if (lyrics) 1f else 0f, androidx.compose.animation.core.tween(if (lyrics) 380 else 300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
-        if ((lyrics || grow.value > 0f) && Now.item != null) Grow(grow.value, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = grow.value) }
+        LaunchedEffect(lyrics) {
+            if (lyrics) {
+                // The page is built first, out of sight, and stands at the line being sung; then it grows, so no frame is lost.
+                kotlinx.coroutines.withTimeoutOrNull(600) { androidx.compose.runtime.snapshotFlow { LyricsOpen.ready }.first { it } }
+                grow.animateTo(1f, androidx.compose.animation.core.tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            } else grow.animateTo(0f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+        // Read through a lambda and a derived state, so the app isn't built again on every frame of the animation.
+        val lyricsShown by remember { androidx.compose.runtime.derivedStateOf { lyrics || grow.value > 0f } }
+        if (lyricsShown && Now.item != null) Grow({ grow.value }, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = { grow.value }) }
         Chords.adding?.let { AddChordsPage(it) { Chords.adding = null } }
         Chords.imported?.let { ChordImportPage(it) { Chords.imported = null } }
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
@@ -464,11 +473,14 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
 
 /** Shows [content] clipped to a rounded box that grows from [from] (or the lower part of the screen) to the whole screen. */
 @Composable
-private fun Grow(progress: Float, from: androidx.compose.ui.geometry.Rect?, content: @Composable () -> Unit) {
+private fun Grow(progressOf: () -> Float, from: androidx.compose.ui.geometry.Rect?, content: @Composable () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val corner = with(density) { 12.dp.toPx() }
     Box(
         Modifier.fillMaxSize().drawWithContent {
+            val progress = progressOf()
+            // Still being built (it hasn't started growing): nothing over the card yet.
+            if (progress <= 0f) return@drawWithContent
             val full = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
             val start = from ?: androidx.compose.ui.geometry.Rect(0f, size.height * 0.6f, size.width, size.height)
             fun mix(a: Float, b: Float) = a + (b - a) * progress

@@ -327,7 +327,13 @@ object Sonos {
         }
     }
 
+    /** One room set by hand: the next group change works from the rooms as they are then, as PixelPlayer does. */
     fun setRoomVolume(room: Speaker, v: Int) {
+        shares = null
+        sendRoomVolume(room, v)
+    }
+
+    private fun sendRoomVolume(room: Speaker, v: Int) {
         volumes[room.uuid] = v.coerceIn(0, 100)
         scope.launch { runCatching { call(room.host, RC, "SetVolume", "InstanceID" to "0", "Channel" to "Master", "DesiredVolume" to volumes[room.uuid].toString()) } }
     }
@@ -336,8 +342,10 @@ object Sonos {
     val groupVolume: Int get() = members.mapNotNull { volumes[it.uuid] }.takeIf { it.isNotEmpty() }?.average()?.toInt() ?: volume
 
     /**
-     * Set the group volume as PixelPlayer does: every room moves in proportion to where it was when the gesture
-     * began, so a quiet room does not hit 0 long before a loud one; a room at 100 stops there and the rest go on.
+     * Set the group volume so every room arrives at 0 and at 100 together (Mark: "dat ze dan tegelijk bij de 0 en de 100
+     * komen"): below where the rooms were, each goes down in proportion to its volume; above it, each goes up in
+     * proportion to the room it has left. Rooms at 50 and 25 meet at 0 and at 100; the slider stays their average.
+     * Each gesture works from where the rooms were when it began.
      */
     fun setGroupVolume(v: Int) {
         val rooms = members
@@ -346,17 +354,19 @@ object Sonos {
         val base = shares?.takeIf { now - sharesAt < 1500 && it.keys == rooms.map { r -> r.uuid }.toSet() }
             ?: rooms.associate { it.uuid to (volumes[it.uuid] ?: volume) }
         shares = base; sharesAt = now
-        groupTargets(base, v).forEach { (uuid, t) -> rooms.firstOrNull { it.uuid == uuid }?.let { setRoomVolume(it, t) } }
+        groupTargets(base, v).forEach { (uuid, t) -> rooms.firstOrNull { it.uuid == uuid }?.let { sendRoomVolume(it, t) } }
     }
 
+    /** Where each room goes for this group volume: down towards 0 or up towards 100 in step with the others, so they arrive together. */
     fun groupTargets(base: Map<String, Int>, groupVolume: Int): Map<String, Int> {
         val target = groupVolume.coerceIn(0, 100).toDouble()
-        val quietest = base.values.filter { it > 0 }.minOrNull() ?: return base.mapValues { target.toInt() }
-        fun spread(f: Double) = base.mapValues { (_, v) -> (v * f).coerceIn(0.0, 100.0) }
-        var low = 0.0
-        var high = 100.0 / quietest
-        repeat(40) { val mid = (low + high) / 2; if (spread(mid).values.average() < target) low = mid else high = mid }
-        return spread(high).mapValues { Math.round(it.value).toInt() }
+        val avg = base.values.average()
+        if (base.isEmpty() || avg <= 0.0) return base.mapValues { target.toInt() }
+        if (avg >= 100.0) return base.mapValues { 100 }
+        return base.mapValues { (_, v) ->
+            val to = if (target <= avg) v * target / avg else v + (100 - v) * (target - avg) / (100 - avg)
+            Math.round(to.coerceIn(0.0, 100.0)).toInt()
+        }
     }
 
     /** Put a room in the group that plays now, or take it out again. */
