@@ -342,10 +342,10 @@ object Sonos {
     val groupVolume: Int get() = members.mapNotNull { volumes[it.uuid] }.takeIf { it.isNotEmpty() }?.average()?.toInt() ?: volume
 
     /**
-     * Set the group volume: the rooms keep their differences, but the louder room no longer runs away from the quieter one
-     * as in PixelPlayer's pure proportions (Mark: "de snelheid van de 50 procent werd teveel uitvergroot"). Rooms at 50 and
-     * 25 move about 1.5 to 1 at the start instead of 2 to 1; they still meet at 100, and at 0 (the quieter a little sooner,
-     * near 2 %). Each gesture works from where the rooms were when it began.
+     * Set the group volume so every room arrives at 0 and at 100 together (Mark: "dat ze dan tegelijk bij de 0 en de 100
+     * komen"): below where the rooms were, each goes down in proportion to its volume; above it, each goes up in
+     * proportion to the room it has left. Rooms at 50 and 25 meet at 0 and at 100; the slider stays their average.
+     * Each gesture works from where the rooms were when it began.
      */
     fun setGroupVolume(v: Int) {
         val rooms = members
@@ -357,24 +357,17 @@ object Sonos {
         groupTargets(base, v).forEach { (uuid, t) -> rooms.firstOrNull { it.uuid == uuid }?.let { sendRoomVolume(it, t) } }
     }
 
-    /**
-     * Where each room goes for this group volume: the group volume plus the room's own difference from the old average,
-     * that difference scaled by (new / old average) to the power [SPREAD] (1 would be pure proportions, 0 equal steps),
-     * shifted so the rooms' average lands on the group volume when a room meets 0 or 100.
-     */
+    /** Where each room goes for this group volume: down towards 0 or up towards 100 in step with the others, so they arrive together. */
     fun groupTargets(base: Map<String, Int>, groupVolume: Int): Map<String, Int> {
         val target = groupVolume.coerceIn(0, 100).toDouble()
         val avg = base.values.average()
         if (base.isEmpty() || avg <= 0.0) return base.mapValues { target.toInt() }
-        val scale = if (target > 0) Math.pow(target / avg, SPREAD) else 0.0
-        fun at(shift: Double) = base.mapValues { (_, v) -> (target + shift + (v - avg) * scale).coerceIn(0.0, 100.0) }
-        var low = -100.0
-        var high = 100.0
-        repeat(40) { val mid = (low + high) / 2; if (at(mid).values.average() < target) low = mid else high = mid }
-        return at(high).mapValues { Math.round(it.value).toInt() }
+        if (avg >= 100.0) return base.mapValues { 100 }
+        return base.mapValues { (_, v) ->
+            val to = if (target <= avg) v * target / avg else v + (100 - v) * (target - avg) / (100 - avg)
+            Math.round(to.coerceIn(0.0, 100.0)).toInt()
+        }
     }
-
-    private const val SPREAD = 0.6
 
     /** Put a room in the group that plays now, or take it out again. */
     fun join(room: Speaker) {

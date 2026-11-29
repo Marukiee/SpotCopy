@@ -165,8 +165,11 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                             more = { Connect.keepPlace = true; onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
                             busy = room.uuid in Sonos.waiting, trouble = Sonos.trouble[room.uuid], indent = indent, back = back,
                         ) {
+                            // A room of a Sonos group (a branch of the tree) always plays on its own: out of the group, the
+                            // others stop. To play on the whole group you tap the group's row (Mark asked for exactly this).
+                            val ofAGroup = Sonos.speakers.count { it.coordinator == room.coordinator } > 1
                             when {
-                                active == null -> { Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
+                                active == null || ofAGroup -> { Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
                                 !inGroup -> { Sonos.expect(room.uuid, true); Sonos.join(room) }
                                 grouped && room.uuid != active.uuid -> { Sonos.expect(room.uuid, false); Sonos.leave(room) }
                                 grouped -> Toast.show("Take the other rooms out first, or choose Play here on one of them")
