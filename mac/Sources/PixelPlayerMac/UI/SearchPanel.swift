@@ -112,7 +112,9 @@ final class SearchPanel {
     private func installKeys() {
         guard keys == nil else { return }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let used = MainActor.assumeIsolated { SearchPanel.shared.arrow(event.keyCode) }
+            // With Command, Option or Control the arrows belong to the menus (Command arrow down is the volume, Mark 2026-11-29).
+            let plain = event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+            let used = plain && MainActor.assumeIsolated { SearchPanel.shared.arrow(event.keyCode) }
             return used ? nil : event
         }
         // Let go only after the row has had the click.
@@ -386,6 +388,10 @@ private struct SearchPanelRowView: View {
         .onTapGesture { SearchPanel.shared.open(row) }
         .onHover { hovering = $0 && !Debug.active }
         .animation(nil, value: hovering)
+        // A right click opens the song's menu, the same as its three dots: add to the queue and the rest.
+        .spotContextMenu(owner: "panelrow:" + row.id) {
+            if case .song(let song) = row { SongMenu.entries(for: song) } else { [] }
+        }
     }
 
     private var isSuggestion: Bool { if case .suggestion = row { true } else { false } }

@@ -259,10 +259,16 @@ enum Debug {
             try? await Task.sleep(for: .seconds(0.3))
         case "searchkey":
             // `searchkey:down` or `searchkey:up` moves along the panel's rows, `searchkey:enter` presses Enter.
+            // `searchkey:cmddown` and `searchkey:cmdup` press Command and the arrow, the volume keys of the menu.
+            let command = value.hasPrefix("cmd")
+            let up = value.hasSuffix("up")
+            let arrow = String(Character(UnicodeScalar(up ? NSUpArrowFunctionKey : NSDownArrowFunctionKey)!))
             if value == "enter" { SearchPanel.shared.submit() } else if let window = mainWindow(),
-               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
-                                            isARepeat: false, keyCode: value == "up" ? 126 : 125) {
+               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: command ? [.command, .numericPad, .function] : [],
+                                            timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: command ? arrow : "",
+                                            charactersIgnoringModifiers: command ? arrow : "",
+                                            isARepeat: false, keyCode: up ? 126 : 125) {
                 NSApp.postEvent(event, atStart: false)
             }
             try? await Task.sleep(for: .seconds(0.3))

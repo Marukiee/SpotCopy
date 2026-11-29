@@ -99,14 +99,19 @@ struct ConnectPanel: View {
             .buttonStyle(.plain)
             if details {
                 VStack(alignment: .leading, spacing: 14) {
-                    BarVolume().frame(height: 28)
+                    // No volume of the whole group here: it is in the player already (Mark, 2026-11-29). Each room's
+                    // own volume, with the player's volume icon in front, as Spotify's on the Mac.
                     if groupedRooms.count > 1 {
                         ForEach(groupedRooms) { room in
+                            let volume = Library.shared.isSample ? model.volumes[room.id] ?? 0 : sonos.volume(of: room)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(room.name).font(.mix(14))
-                                ThinSlider(value: Binding(get: { Library.shared.isSample ? model.volumes[room.id] ?? 0 : sonos.volume(of: room) },
-                                                          set: { Library.shared.isSample ? (model.volumes[room.id] = $0) : sonos.setVolume(of: room, $0) }))
-                                    .frame(height: 16)
+                                HStack(spacing: 8) {
+                                    VolumeIcon(volume: volume).frame(width: 16, height: 16).foregroundStyle(PP.subdued)
+                                    ThinSlider(value: Binding(get: { volume },
+                                                              set: { Library.shared.isSample ? (model.volumes[room.id] = $0) : sonos.setVolume(of: room, $0) }))
+                                        .frame(height: 16)
+                                }
                             }
                         }
                     }

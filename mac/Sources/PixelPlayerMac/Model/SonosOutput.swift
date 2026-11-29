@@ -350,10 +350,17 @@ final class SonosOutput {
         Task {
             await prepareConversions()
             await controller.setSettings(addressSettings)
-            let ok: Bool
+            var ok: Bool
             switch target {
             case .group(let id): ok = await controller.connect(groupID: id)
-            case .only(let uuid): ok = await controller.playFavorite(memberUUIDs: [uuid])
+            case .only(let uuid):
+                ok = await controller.playFavorite(memberUUIDs: [uuid])
+                // A room just taken out of its group may need a moment before it takes the queue: try twice more.
+                for _ in 0..<2 where !ok && session == nil {
+                    try? await Task.sleep(for: .seconds(1))
+                    _ = await controller.refresh()
+                    ok = await controller.playFavorite(memberUUIDs: [uuid])
+                }
             }
             SonosLog.write("connect result \(ok)")
             connecting = false
