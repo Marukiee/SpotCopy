@@ -1,0 +1,194 @@
+import Foundation
+
+/// A chord sheet laid along the song: its lines in the order they are sung, each with the moment it starts, borrowed
+/// from the synced lyrics by comparing the words. Nobody times anything by hand.
+///
+/// The sheet's own lines are shown (its chords sit at exact places in its own words); the lyrics only give the times.
+/// A part the sheet writes once and the song sings three times (a chorus) is shown each time it is sung. Lines without
+/// words (intro, solo) get a time between their neighbours. Without synced lyrics the sheet is shown as it is, untimed.
+public struct ChordTimeline: Equatable, Sendable {
+    public struct Row: Equatable, Sendable {
+        public var line: ChordSheet.Line
+        /// When the line starts; nil for part names, blank lines, and every line of an untimed sheet.
+        public var time: Double?
+        /// The time is guessed between two sung lines.
+        public var estimated: Bool
+
+        public init(line: ChordSheet.Line, time: Double? = nil, estimated: Bool = false) {
+            self.line = line
+            self.time = time
+            self.estimated = estimated
+        }
+    }
+
+    public var rows: [Row]
+    /// The lines follow the song.
+    public var synced: Bool
+    /// How many of the sung lines found their line in the sheet, of how many.
+    public var matched: Int
+    public var sung: Int
+
+    public init(rows: [Row], synced: Bool, matched: Int = 0, sung: Int = 0) {
+        self.rows = rows
+        self.synced = synced
+        self.matched = matched
+        self.sung = sung
+    }
+
+    /// The sheet as it is, without times.
+    public static func untimed(_ sheet: ChordSheet) -> ChordTimeline {
+        ChordTimeline(rows: sheet.lines.map { Row(line: $0) }, synced: false)
+    }
+
+    /// The row played at a moment: the last timed row that has started. Nil before the first and for an untimed sheet.
+    public func index(at seconds: Double) -> Int? {
+        var found: Int?
+        for (i, row) in rows.enumerated() {
+            guard let time = row.time else { continue }
+            if time <= seconds { found = i } else { break }
+        }
+        return found
+    }
+
+    /// Two lines are taken as the same from this likeness on (0 nothing alike, 1 the same words).
+    static let threshold = 0.55
+
+    public static func make(sheet: ChordSheet, lyrics: Lyrics?, duration: Double? = nil) -> ChordTimeline {
+        let sung = (lyrics?.isSynced == true ? lyrics!.lines : []).enumerated().filter { $0.element.time != nil && !words($0.element.text).isEmpty }
+        guard !sung.isEmpty else {
+            return ChordTimeline(rows: sheet.lines.map { Row(line: $0) }, synced: false, matched: 0, sung: 0)
+        }
+        let sheetIndex = sheet.lines.indices.filter { sheet.lines[$0].kind == .words && !words(sheet.lines[$0].text).isEmpty }
+        let a = sheetIndex.map { words(sheet.lines[$0].text) }
+        let b = sung.map { words($0.element.text) }
+        let pairs = align(a, b)
+        // Which sheet line each sung line belongs to; the second of two sung lines on one sheet line has none of its own.
+        var lineFor: [Int: Int] = [:]
+        var sharesPrevious = Set<Int>()
+        for pair in pairs {
+            lineFor[pair.b] = sheetIndex[pair.a]
+            if pair.bCount == 2 { sharesPrevious.insert(pair.b + 1) }
+        }
+
+        var rows: [Row] = []
+        var next = 0
+        var matched = 0
+        for (j, entry) in sung.enumerated() {
+            let time = entry.element.time!
+            if sharesPrevious.contains(j) { matched += 1; continue }
+            if let s = lineFor[j], s >= next {
+                for k in next..<s { rows.append(Row(line: sheet.lines[k])) }
+                rows.append(Row(line: sheet.lines[s], time: time))
+                next = s + 1
+                matched += 1
+            } else if let s = best(b[j], in: a), s.score >= threshold {
+                // Sung again (a chorus written once): the same line of the sheet once more, under its part's name
+                // when it is the part's first line.
+                let source = sheetIndex[s.index]
+                if let head = sheet.lines[..<source].lastIndex(where: { $0.kind != .blank }), sheet.lines[head].kind == .section,
+                   rows.last?.line != sheet.lines[head] {
+                    if let last = rows.last, last.line.kind != .blank { rows.append(Row(line: .blank)) }
+                    rows.append(Row(line: sheet.lines[head]))
+                }
+                rows.append(Row(line: sheet.lines[source], time: time))
+                matched += 1
+            } else {
+                rows.append(Row(line: .words([ChordSheet.Part(text: entry.element.text)]), time: time))
+            }
+        }
+        for k in next..<sheet.lines.count { rows.append(Row(line: sheet.lines[k])) }
+        estimate(&rows, end: duration)
+        return ChordTimeline(rows: rows, synced: true, matched: matched, sung: sung.count)
+    }
+
+    /// Lines of chords and words that got no time get one between their timed neighbours, spread evenly.
+    static func estimate(_ rows: inout [Row], end: Double?) {
+        let timed = rows.indices.filter { rows[$0].time != nil }
+        guard let first = timed.first, let last = timed.last else { return }
+        func spread(_ range: [Int], from start: Double, to stop: Double, includeStart: Bool) {
+            let open = range.filter { rows[$0].line.kind == .words || rows[$0].line.kind == .chords }
+            guard !open.isEmpty, stop > start else { return }
+            let steps = Double(open.count + (includeStart ? 0 : 1))
+            for (n, i) in open.enumerated() {
+                rows[i].time = start + (stop - start) * Double(n + (includeStart ? 0 : 1)) / steps
+                rows[i].estimated = true
+            }
+        }
+        spread(Array(0..<first), from: 0, to: rows[first].time!, includeStart: true)
+        for (p, q) in zip(timed, timed.dropFirst()) where q > p + 1 {
+            spread(Array((p + 1)..<q), from: rows[p].time!, to: rows[q].time!, includeStart: false)
+        }
+        if last + 1 < rows.count {
+            let stop = max(end ?? 0, rows[last].time! + 8)
+            spread(Array((last + 1)..<rows.count), from: rows[last].time!, to: stop, includeStart: false)
+        }
+    }
+
+    /// The words of a line, folded, for comparing.
+    static func words(_ text: String) -> [String] {
+        TextMatch.fold(text).split(separator: " ").map(String.init)
+    }
+
+    /// How alike two lines are: the words they share, counted both ways, of all their words.
+    static func likeness(_ a: [String], _ b: [String]) -> Double {
+        guard !a.isEmpty, !b.isEmpty else { return 0 }
+        var counts: [String: Int] = [:]
+        for word in a { counts[word, default: 0] += 1 }
+        var shared = 0
+        for word in b where (counts[word] ?? 0) > 0 { shared += 1; counts[word]! -= 1 }
+        return 2 * Double(shared) / Double(a.count + b.count)
+    }
+
+    static func best(_ line: [String], in sheet: [[String]]) -> (index: Int, score: Double)? {
+        sheet.indices.map { ($0, likeness(line, sheet[$0])) }.max { $0.1 < $1.1 }
+    }
+
+    struct Pair: Equatable {
+        var a: Int
+        var b: Int
+        /// One sheet line can hold two sung lines, or two sheet lines one sung line.
+        var aCount = 1
+        var bCount = 1
+    }
+
+    /// The sheet's lines matched to the sung lines in order, the best total likeness, where a line may go unmatched and
+    /// one line may stand for two on the other side (the sheet and the lyrics often break lines differently).
+    static func align(_ a: [[String]], _ b: [[String]]) -> [Pair] {
+        let n = a.count, m = b.count
+        guard n > 0, m > 0 else { return [] }
+        // best[i][j]: the best score for a[i...] and b[j...]. A match scores its likeness times the lines it covers.
+        var best = Array(repeating: Array(repeating: 0.0, count: m + 1), count: n + 1)
+        var move = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            for j in stride(from: m - 1, through: 0, by: -1) {
+                var score = best[i + 1][j], step = 1
+                if best[i][j + 1] > score { score = best[i][j + 1]; step = 2 }
+                let one = likeness(a[i], b[j])
+                if one >= threshold, one * 2 + best[i + 1][j + 1] > score { score = one * 2 + best[i + 1][j + 1]; step = 3 }
+                if j + 1 < m {
+                    let two = likeness(a[i], b[j] + b[j + 1])
+                    if two >= threshold, two > one, two * 3 + best[i + 1][j + 2] > score { score = two * 3 + best[i + 1][j + 2]; step = 4 }
+                }
+                if i + 1 < n {
+                    let two = likeness(a[i] + a[i + 1], b[j])
+                    if two >= threshold, two > one, two * 3 + best[i + 2][j + 1] > score { score = two * 3 + best[i + 2][j + 1]; step = 5 }
+                }
+                best[i][j] = score
+                move[i][j] = step
+            }
+        }
+        var pairs: [Pair] = []
+        var i = 0, j = 0
+        while i < n, j < m {
+            switch move[i][j] {
+            case 1: i += 1
+            case 2: j += 1
+            case 3: pairs.append(Pair(a: i, b: j)); i += 1; j += 1
+            case 4: pairs.append(Pair(a: i, b: j, bCount: 2)); i += 1; j += 2
+            case 5: pairs.append(Pair(a: i, b: j, aCount: 2)); i += 2; j += 1
+            default: i += 1
+            }
+        }
+        return pairs
+    }
+}

@@ -103,6 +103,11 @@ enum Debug {
             model.showDevices = value == "1"
         case "full":
             model.setFullPlayer(value == "1")
+        case "chords":
+            // `chords:1` shows the chords over the lyrics, `chords:capo=0`, `chords:transpose=2` set them for the song.
+            if value.hasPrefix("capo=") { ChordsModel.shared.setCapo(Int(value.dropFirst(5)) ?? 0, for: model.current) }
+            else if value.hasPrefix("transpose=") { ChordsModel.shared.setTranspose(Int(value.dropFirst(10)) ?? 0, for: model.current) }
+            else { ChordsModel.shared.on = value == "1" }
         case "playsong":
             // `playsong:<title>` starts that song with the whole library after it.
             if let song = Library.shared.songs.first(where: { $0.title == value }) { model.play(song, in: Library.shared.songs) }
@@ -383,6 +388,16 @@ enum Debug {
             try? await Task.sleep(for: .seconds(Double(value) ?? 1))
         case "shot":
             await shot(value) { mainWindow() }
+        case "sheetshot":
+            // `sheetshot:<name>`: the window with its open sheet laid over it at its place (two captures of the app's own
+            // windows, put together).
+            await sheetShot(value)
+        case "chordpaste":
+            // `chordpaste:1` opens Add chords for the song that plays, with a made-up page from Ultimate Guitar pasted in.
+            ChordsModel.shared.pasteText = value == "1" ? ChordSamples.pasted : ""
+            ChordsModel.shared.adding = value == "0" ? nil : model.current
+        case "chordimport":
+            ChordsModel.shared.importing = value == "1"
         case "render":
             // `render:<name>[:sheet]` draws the window (or its sheet) into a picture without the screen, so it also works
             // while the screen is locked. Glass and materials come out flat; for checking content, not looks.
@@ -507,6 +522,34 @@ enum Debug {
         }
         // An open popover is a child window of this one: screencapture -l takes it along, glass and all,
         // also where it reaches past the window's edge.
+    }
+
+    private static func sheetShot(_ name: String) async {
+        guard let window = mainWindow(), let sheet = window.attachedSheet ?? window.sheets.first else { await shot(name) { mainWindow() }; return }
+        let base = file("\(name)-window.png"), top = file("\(name)-sheet.png")
+        await capture(window.windowNumber, to: base)
+        await capture(sheet.windowNumber, to: top)
+        guard let back = NSImage(contentsOf: base), let front = NSImage(contentsOf: top),
+              let backRep = back.representations.first, let frontRep = front.representations.first else { return }
+        // Pixels per point, from the capture of the window (shadow included, so measured on the sheet's own width).
+        let scale = CGFloat(frontRep.pixelsWide) / max(1, front.size.width)
+        let width = CGFloat(backRep.pixelsWide), height = CGFloat(backRep.pixelsHigh)
+        guard let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width), pixelsHigh: Int(height), bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: out) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        back.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+        // Window capture includes its shadow: line the two up by their centres across, and the sheet's top under the title.
+        let frontW = CGFloat(frontRep.pixelsWide), frontH = CGFloat(frontRep.pixelsHigh)
+        let x = (width - frontW) / 2
+        let dy = (window.frame.maxY - sheet.frame.maxY) * scale
+        let y = height - frontH - dy + (frontH - sheet.frame.height * scale) / 2 - (height - window.frame.height * scale) / 2
+        front.draw(in: NSRect(x: x, y: y, width: frontW, height: frontH))
+        NSGraphicsContext.restoreGraphicsState()
+        try? out.representation(using: .png, properties: [:])?.write(to: file("\(name).png"))
+        try? FileManager.default.removeItem(at: base)
+        try? FileManager.default.removeItem(at: top)
     }
 
     private static func bringToFront() {

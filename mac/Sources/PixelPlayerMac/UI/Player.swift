@@ -223,6 +223,9 @@ struct NowPlayingView: View {
     /// With the sidebar gone the view starts under the traffic lights, so it keeps more room at the top and side.
     @AppStorage("lyrics.hideSidebar") private var sidebarHidden = true
 
+    /// The song's chords as they are played now, for the row under the title.
+    private var chordStrip: [String]? { ChordsModel.shared.shapes(for: model.current)?.chords }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
@@ -239,8 +242,13 @@ struct NowPlayingView: View {
                     Text(model.current.artist).font(.mix(12)).foregroundStyle(PP.subdued)
                 }
                 .lineLimit(1)
+                Spacer(minLength: 16)
+                ChordControls(song: model.current)
             }
-            .padding(.bottom, 28)
+            .padding(.bottom, ChordsModel.shared.on && chordStrip != nil ? 16 : 28)
+            if ChordsModel.shared.on, let chordStrip {
+                ChordStrip(chords: chordStrip).padding(.bottom, 20).transition(.opacity)
+            }
             ScrollView {
                 LyricsLines(size: 40)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -263,6 +271,15 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(.container, edges: .top)
         .background { CoverBackdrop(album: model.current.album).ignoresSafeArea(.all, edges: [.top, .bottom]) }
+        .sheet(isPresented: Binding(get: { ChordsModel.shared.adding != nil }, set: { if !$0 { ChordsModel.shared.adding = nil } })) {
+            if let song = ChordsModel.shared.adding {
+                AddChordsSheet(song: song, text: ChordsModel.shared.pasteText,
+                               lyrics: Library.shared.isSample ? sampleTimedLyrics : nil) { ChordsModel.shared.adding = nil }
+            }
+        }
+        .sheet(isPresented: Binding(get: { ChordsModel.shared.importing }, set: { ChordsModel.shared.importing = $0 })) {
+            ChordImportSheet(items: ChordSamples.imported) { ChordsModel.shared.importing = false }
+        }
     }
 }
 
@@ -394,6 +411,8 @@ struct FullScreenPlayer: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 10) {
+                // Chords over the lyrics, as in the lyrics view.
+                if lyricsShown { ChordControls(song: model.current).transition(.opacity) }
                 // Lyrics on or off, in the accent while they show, like the lyrics button in the player.
                 Button { withAnimation(Motion.morph) { self.showLyrics.toggle() } } label: {
                     PlayerIconImage(symbol: lyricsSymbol, size: 15, weight: .semibold)
