@@ -10,7 +10,7 @@ struct RouteContent: View {
 
     var body: some View {
         if !Library.shared.hasMusic {
-            ConnectPage()
+            if Library.shared.starting { Color.clear } else { ConnectPage() }
         } else if !model.searchText.isEmpty {
             SearchPage(term: model.searchText)
         } else {

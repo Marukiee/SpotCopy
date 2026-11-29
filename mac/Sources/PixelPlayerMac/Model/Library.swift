@@ -381,6 +381,9 @@ final class Library {
     var isSample: Bool { status == .sample }
     /// True once there is music to show.
     var hasMusic: Bool { !songs.isEmpty }
+    /// True at launch with a saved login, until the server's list from last time has been read from disk: the window
+    /// then shows nothing for that moment instead of "Connect your music" (Mark saw it at every launch, 2026-11-29).
+    private(set) var starting = ServerSettings.saved != nil && !Debug.active
     /// How many songs the server gave, for the status line in Settings.
     var serverSongCount: Int { serverSongs.count }
 
@@ -609,6 +612,7 @@ final class Library {
 
     /// Only for the same server and account; read off the main thread.
     private func loadServerCache(account: String) async {
+        defer { starting = false }
         guard serverSongs.isEmpty else { return }
         let url = Self.serverCacheURL
         let cache = await Task.detached { () -> ServerCache? in
@@ -620,6 +624,9 @@ final class Library {
         serverSongs = cache.songs
         serverPlaylists = cache.playlists
         serverRecent = cache.recent
+        // The library is there at once, not only after the music folder was read or the server answered.
+        rebuild()
+        if status == .notConnected || status == .loading("Loading your library") || status == .loading("Connecting") { status = .ready }
         SonosLog.write("library from disk: \(cache.songs.count) server songs")
     }
 
