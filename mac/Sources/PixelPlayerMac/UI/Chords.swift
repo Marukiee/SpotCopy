@@ -574,9 +574,9 @@ struct ChordControls: View {
                 if chords.on {
                     let capo = chords.capo(for: song, sheet: sheet)
                     let shift = chords.transpose(for: song)
-                    ChordStepper(label: shift == 0 ? "Transpose" : "Transpose \(shift > 0 ? "+" : "")\(shift)",
+                    ChordStepper(label: "Transpose", value: shift == 0 ? nil : "\(shift > 0 ? "+" : "")\(shift)",
                                  minus: { chords.setTranspose(shift - 1, for: song) }, plus: { chords.setTranspose(shift + 1, for: song) })
-                    ChordStepper(label: capo == 0 ? "No capo" : "Capo \(capo)",
+                    ChordStepper(label: capo == 0 ? "No capo" : "Capo", value: capo == 0 ? nil : "\(capo)",
                                  minus: { chords.setCapo(capo - 1, for: song) }, plus: { chords.setCapo(capo + 1, for: song) })
                         .transition(.opacity)
                 }
@@ -600,13 +600,19 @@ struct ChordControls: View {
 /// A label between a minus and a plus, as one glass capsule.
 private struct ChordStepper: View {
     let label: String
+    /// The number, set apart from the word with room between them (Mark, 2026-11-30: "Capo 2" sat too close).
+    var value: String? = nil
     let minus: () -> Void
     let plus: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
             step("minus", action: minus)
-            Text(label).font(.mix(14, .bold)).monospacedDigit().frame(minWidth: 76)
+            HStack(spacing: 8) {
+                Text(label).font(.mix(14, .bold))
+                if let value { Text(value).font(.mix(14, .bold)).monospacedDigit() }
+            }
+            .frame(minWidth: 76)
             step("plus", action: plus)
         }
         .padding(.horizontal, 4).frame(height: 40)
