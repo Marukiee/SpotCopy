@@ -167,7 +167,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
             }
             if (!picking) Box(
                 Modifier.align(Alignment.TopEnd).padding(end = 15.6.dp, top = 15.4.dp).size(42.dp).label("More")
-                    .press(0.9f) { Menus.open = Menu(item = item, from = Now.from, player = true) },
+                    .press(0.9f) { Menus.open = Menu(item = item, from = Now.from, player = true, lyrics = true) },
                 contentAlignment = Alignment.Center,
             ) { Icon(G.MoreVert, 17.9.dp) }
         }

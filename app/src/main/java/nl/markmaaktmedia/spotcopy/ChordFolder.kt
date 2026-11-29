@@ -190,4 +190,32 @@ object ChordFolder {
             runCatching { if (old.ref.startsWith("content:")) DocumentsContract.deleteDocument(context.contentResolver, old.ref.toUri()) else File(old.ref).delete() }
         }
     }
+
+    /** Capo and transposition of every device, from the speelstand files in a picked folder (none in the app's own). */
+    fun readPlays(context: Context): Map<String, PlayStates.State> = runCatching {
+        val folder = tree ?: return emptyMap()
+        val root = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+        val dir = child(context, folder, root, PlayStates.FOLDER, false) ?: return emptyMap()
+        val files = filesIn(context, Dir.Doc(dir)).filter { it.name.startsWith(PlayStates.PREFIX) && it.name.endsWith(".json") }.sortedBy { it.name }
+        PlayStates.merge(files.mapNotNull { read(context, it.ref) }.map(PlayStates::decode))
+    }.getOrDefault(emptyMap())
+
+    /** Writes this device's own speelstand file in a picked folder, only when it says something new. */
+    fun writePlays(context: Context, states: Map<String, PlayStates.State>, device: String, id: String) {
+        runCatching {
+            val folder = tree ?: return
+            val root = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+            val name = PlayStates.fileName(device, id)
+            val existingDir = child(context, folder, root, PlayStates.FOLDER, false)
+            val existing = existingDir?.let { d -> filesIn(context, Dir.Doc(d)).firstOrNull { it.name == name } }
+            if (existing != null && PlayStates.decode(read(context, existing.ref).orEmpty()) == states) return
+            if (existing == null && states.isEmpty()) return
+            val bytes = PlayStates.encode(states, device).toByteArray(Charsets.UTF_8)
+            val ref = existing?.ref?.toUri() ?: run {
+                val dir = existingDir ?: child(context, folder, root, PlayStates.FOLDER, true) ?: return
+                DocumentsContract.createDocument(context.contentResolver, dir, "application/octet-stream", name) ?: return
+            }
+            context.contentResolver.openOutputStream(ref, "wt")?.use { it.write(bytes) }
+        }
+    }
 }

@@ -222,3 +222,47 @@ object ChordVersions {
     /** The versions folder of a chord file: its name without the extension. */
     fun stem(fileName: String) = fileName.substringBeforeLast('.')
 }
+
+/**
+ * Your own capo and transposition per song, the same on every device: each device writes its own file
+ * `.spotcopy/speelstand-<device>.json` in the chords folder and reads those of the others; per song the newest change wins.
+ * One file per device, so Syncthing never has two devices writing the same file. The same as the Mac (PlayStates).
+ */
+object PlayStates {
+    /** [capo]: the capo you play with, null for the sheet's own; [changed]: when, in milliseconds since 1970. */
+    data class State(val capo: Int?, val transpose: Int, val changed: Long)
+
+    const val FOLDER = ".spotcopy"
+    const val PREFIX = "speelstand-"
+
+    /** The key of a song: folded artist and title, "kestrel bay|night signal". */
+    fun key(artist: String, title: String) = Names.fold(artist) + "|" + Names.fold(title)
+
+    /** "speelstand-Pixel-7-3f2a9c.json": the device's name (only letters, digits and hyphens) and its own id. */
+    fun fileName(device: String, id: String): String {
+        val name = device.map { if (it.isLetterOrDigit()) it else '-' }.joinToString("").split('-').filter { it.isNotEmpty() }.joinToString("-")
+        return PREFIX + name.ifEmpty { "device" }.take(40) + "-" + id + ".json"
+    }
+
+    /** {"device": "...", "songs": {"artist|title": {"capo": 2, "transpose": -1, "changed": 1764500000000}}} */
+    fun encode(states: Map<String, State>, device: String): String {
+        val songs = org.json.JSONObject()
+        for ((key, s) in states.toSortedMap()) songs.put(key, org.json.JSONObject().apply { s.capo?.let { put("capo", it) }; put("transpose", s.transpose); put("changed", s.changed) })
+        return org.json.JSONObject().put("device", device).put("songs", songs).toString(2)
+    }
+
+    fun decode(text: String): Map<String, State> = runCatching {
+        val songs = org.json.JSONObject(text).optJSONObject("songs") ?: return emptyMap()
+        songs.keys().asSequence().mapNotNull { key ->
+            val e = songs.optJSONObject(key) ?: return@mapNotNull null
+            key to State(if (e.has("capo")) e.optInt("capo") else null, e.optInt("transpose", 0), e.optLong("changed", 0))
+        }.toMap()
+    }.getOrDefault(emptyMap())
+
+    /** Per song the newest change of all devices; on the same moment, the one listed first. */
+    fun merge(all: List<Map<String, State>>): Map<String, State> {
+        val out = HashMap<String, State>()
+        for (states in all) for ((key, s) in states) if (s.changed > (out[key]?.changed ?: Long.MIN_VALUE)) out[key] = s
+        return out
+    }
+}

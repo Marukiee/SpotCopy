@@ -120,4 +120,19 @@ class ChordLibraryTest {
         assertEquals(".versies", ChordVersions.FOLDER)
         assertEquals(100, ChordVersions.LIMIT)
     }
+
+    @Test fun sharedCapoAndTransposition() {
+        val key = PlayStates.key("Kestrel Bay", "Night Signal")
+        assertEquals("kestrel bay|night signal", key)
+        assertEquals("speelstand-Maruks-Telefoon-3f2a9c.json", PlayStates.fileName("Maruks Telefoon", "3f2a9c"))
+        val mac = mapOf(key to PlayStates.State(2, 0, 1000))
+        val phone = mapOf(key to PlayStates.State(0, -2, 2000))
+        assertEquals(PlayStates.State(0, -2, 2000), PlayStates.merge(listOf(mac, phone))[key])
+        assertEquals(PlayStates.State(0, -2, 2000), PlayStates.merge(listOf(phone, mac))[key])
+        val back = PlayStates.decode(PlayStates.encode(mapOf("a|b" to PlayStates.State(null, 4, 5)), "X"))
+        assertEquals(PlayStates.State(null, 4, 5), back["a|b"])
+        // The Mac's own file, as it writes it, reads the same here.
+        val fromMac = PlayStates.decode("""{"device" : "Maruks MacBook Pro", "songs" : {"odile brandt trio|blue hour" : {"capo" : 4, "changed" : 1795994777920, "transpose" : 2}}}""")
+        assertEquals(PlayStates.State(4, 2, 1795994777920), fromMac["odile brandt trio|blue hour"])
+    }
 }

@@ -78,8 +78,12 @@ object Chords {
     private var context: Context? = null
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
 
-    private val capos = mutableStateMapOf<String, Int>()
-    private val shifts = mutableStateMapOf<String, Int>()
+    /**
+     * Your own capo and transposition per song as set on this phone (with when), and as set on any device (from the
+     * speelstand files in a picked chords folder). The newest per song counts.
+     */
+    private val plays = mutableStateMapOf<String, PlayStates.State>()
+    private var sharedPlays by mutableStateOf<Map<String, PlayStates.State>>(emptyMap())
     /** The way of playing each chord picked last, as its shape ("x32010"), so a change in how the list is worked out never moves it. */
     private val variants = mutableStateMapOf<String, String>()
 
@@ -98,7 +102,14 @@ object Chords {
 
     fun init(context: Context) {
         this.context = context.applicationContext
-        readMap("chordCapo", capos); readMap("chordShift", shifts)
+        val saved = Store.text("chordPlay")
+        if (saved.isNotEmpty()) plays.putAll(PlayStates.decode(saved))
+        else {
+            // From before sharing: the capo and transposition kept on this phone, as an old change (a newer one elsewhere wins).
+            val capos = HashMap<String, Int>(); val shifts = HashMap<String, Int>()
+            readMap("chordCapo", capos); readMap("chordShift", shifts)
+            for (key in capos.keys + shifts.keys) plays[key] = PlayStates.State(capos[key], shifts[key] ?: 0, 1)
+        }
         runCatching { val o = org.json.JSONObject(Store.text("chordShapes").ifEmpty { "{}" }); o.keys().forEach { variants[it] = o.getString(it) } }
         reload()
     }
@@ -129,7 +140,41 @@ object Chords {
             cache = kept
             found.clear()
             entries = read
+            // Capo and transposition of all devices, and this phone's own file (also the first time a folder is picked).
+            sharedPlays = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.readPlays(ctx) }
+            writePlays()
         }
+    }
+
+    /** The phone's name and its own id (made once, then kept), for its speelstand file. */
+    private val device: Pair<String, String> by lazy {
+        val ctx = context
+        val name = ctx?.let { runCatching { android.provider.Settings.Global.getString(it.contentResolver, "device_name") }.getOrNull() } ?: android.os.Build.MODEL ?: "Phone"
+        var id = Store.text("chordDevice")
+        if (id.isEmpty()) { id = java.util.UUID.randomUUID().toString().replace("-", "").take(6); Store.setText("chordDevice", id) }
+        name to id
+    }
+
+    /** Keeps this phone's capo and transposition: in its settings, and in its own file in a picked chords folder. */
+    private fun writePlays() {
+        if (sample) return
+        val states = plays.toMap()
+        Store.setText("chordPlay", PlayStates.encode(states, device.first))
+        val ctx = context ?: return
+        if (ChordFolder.tree == null) return
+        val (name, id) = device
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.writePlays(ctx, states, name, id) }
+    }
+
+    /** The newest capo and transposition for a song, of this phone and the other devices. */
+    private fun play(item: Item): PlayStates.State? {
+        val key = songKey(item)
+        return PlayStates.merge(listOfNotNull(plays[key]?.let { mapOf(key to it) }, sharedPlays[key]?.let { mapOf(key to it) }))[key]
+    }
+
+    private fun setPlay(item: Item, capo: Int?, transpose: Int) {
+        plays[songKey(item)] = PlayStates.State(capo, transpose, maxOf(System.currentTimeMillis(), (play(item)?.changed ?: 0) + 1))
+        writePlays()
     }
 
     fun key(item: Item) = SongKey(item.track.title, item.track.artist, item.album.title, item.track.seconds * 1000L)
@@ -222,11 +267,11 @@ object Chords {
         adding = item
     }
 
-    private fun songKey(item: Item) = Names.fold(item.track.artist) + "|" + Names.fold(item.track.title)
-    fun capo(item: Item, sheet: ChordSheet) = capos[songKey(item)] ?: sheet.capo
-    fun shift(item: Item) = shifts[songKey(item)] ?: 0
-    fun setCapo(item: Item, v: Int) { capos[songKey(item)] = v.coerceIn(0, 11); writeMap("chordCapo", capos) }
-    fun setShift(item: Item, v: Int) { shifts[songKey(item)] = v.coerceIn(-11, 11); writeMap("chordShift", shifts) }
+    private fun songKey(item: Item) = PlayStates.key(item.track.artist, item.track.title)
+    fun capo(item: Item, sheet: ChordSheet) = play(item)?.capo ?: sheet.capo
+    fun shift(item: Item) = play(item)?.transpose ?: 0
+    fun setCapo(item: Item, v: Int) = setPlay(item, v.coerceIn(0, 11), shift(item))
+    fun setShift(item: Item, v: Int) = setPlay(item, play(item)?.capo, v.coerceIn(-11, 11))
     /** Which way of playing a chord was picked last (its place in ChordShapes.voicings), remembered on this phone. */
     fun variant(chord: String): Int {
         val shape = variants[chord] ?: return 0
@@ -243,7 +288,6 @@ object Chords {
         val o = org.json.JSONObject(Store.text(key).ifEmpty { "{}" })
         o.keys().forEach { into[it] = o.getInt(it) }
     }
-    private fun writeMap(key: String, map: Map<String, Int>) { if (!sample) Store.setText(key, org.json.JSONObject(map.toMap()).toString()) }
 
     /** The chords to play for a song, with its capo and transposition. */
     fun shapes(item: Item): ChordSheet? = sheet(item)?.let { it.shapes(capo(item, it), shift(item)) }
@@ -512,7 +556,18 @@ fun AddChordsPage(item: Item, onClose: () -> Unit) {
             ) { Txt("Save", 13f, color = Color.Black, weight = Bold) }
         }
         Column(Modifier.padding(horizontal = 16.dp).weight(1f)) {
-            Txt("Paste the chords from Ultimate Guitar", 13f, Modifier.padding(top = 8.dp, bottom = 8.dp), color = C.sub, weight = Bold)
+            // Chords that were removed can come back from their history instead of being pasted again.
+            val earlier by androidx.compose.runtime.produceState(false, item.key) {
+                value = Chords.entry(item) == null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Chords.versions(item).isNotEmpty() }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Txt("Paste the chords from Ultimate Guitar", 13f, Modifier.weight(1f), color = C.sub, weight = Bold)
+                if (earlier) Box(
+                    Modifier.height(30.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                        .press(0.96f) { onClose(); Chords.history = item }.padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Txt("Earlier versions", 12f, weight = Bold) }
+            }
             Box(Modifier.fillMaxWidth().weight(0.9f).clip(RoundedCornerShape(8.dp)).background(C.tile).padding(12.dp)) {
                 BasicTextField(
                     text, { text = it }, Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
