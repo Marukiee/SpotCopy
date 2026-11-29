@@ -168,6 +168,9 @@ final class SonosOutput {
             }
             return
         }
+        // The Spotify song picked a moment ago, waiting for a speaker: it plays now.
+        if model.playOnSpeaker, model.current.isSpotify { model.isPlaying = true }
+        model.playOnSpeaker = false
         // One place at a time: a phone that played lets go first, and the music carries on here.
         let wasPlaying = model.isPlaying
         RemoteController.shared.disconnect()

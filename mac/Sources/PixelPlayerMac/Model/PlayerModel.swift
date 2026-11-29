@@ -160,6 +160,8 @@ final class PlayerModel {
     var infoSong: Song?
     /// A short line at the bottom of the window for a few seconds, as Spotify's toasts.
     var notice: String?
+    /// A Spotify song was picked on this Mac, which can't play it: the speaker chosen next starts it at once.
+    @ObservationIgnored var playOnSpeaker = false
     /// Shuffle as in Spotify and in SpotCopy (Media3's shuffle mode): on, what comes after the current song plays in a mixed
     /// order; off, it goes back to the list's own order. A list started while it is on plays mixed from the start.
     var shuffle = false {

@@ -66,6 +66,7 @@ final class Playback {
     /// `remember` puts the song that played into the history; going back does not, it goes to the front of the queue.
     private func start(_ song: Song, at seconds: Double = 0, remember: Bool = true, automatic: Bool = false) {
         endListen()
+        model.playOnSpeaker = false
         if remember { model.songStep = 1 }
         if remember, model.current.id != "" && model.current.id != song.id { history.append(model.current) }
         model.current = song
@@ -105,6 +106,7 @@ final class Playback {
             return
         }
         model.isPlaying = false
+        model.playOnSpeaker = true
         model.notice = "Spotify songs play on your Sonos speakers. Pick one in Connect."
         if !model.showDevices { model.showDevices = true }
         updateNowPlaying()
