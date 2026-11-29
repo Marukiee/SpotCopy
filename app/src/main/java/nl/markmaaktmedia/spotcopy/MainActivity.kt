@@ -104,7 +104,8 @@ class MainActivity : ComponentActivity() {
         openOnboarding(intent)
         contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, changes)
         // A screen to open straight away, for tests and screenshots: home, search, find, library, settings, login,
-        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create, onboarding:<page>.
+        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create, onboarding:<page>,
+        // settings:<section> (a page by its name, such as updates).
         val start = intent.getStringExtra("screen") ?: "home"
         setContent { App(start, Starts(!access, ::allow) { }, request) { request = null } }
     }
@@ -122,9 +123,7 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
             // "sonoshost": only that speaker's household (the pretend speakers on the computer), so tests never reach real ones.
             intent.getStringExtra("sonoshost")?.let { Sonos.onlyHost = it; Sonos.discover() }
-            // "update": preview (a pretend 9.9.9 that runs through every step without downloading), fail or clear;
-            // "updatelook": a, b or c, the three looks Mark chooses from.
-            intent.getStringExtra("updatelook")?.let { UpdateLook.v = it }
+            // "update": preview (a pretend 9.9.9 that runs through every step without downloading), fail or clear.
             when (intent.getStringExtra("update")) {
                 "preview" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showPreview()
                 "fail" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showFailurePreview("No connection with GitHub")
@@ -210,7 +209,7 @@ private fun startDest(start: String): Dest? {
         "mix" -> Dest.Page(Ref.Mix(arg.toIntOrNull() ?: 1))
         "liked" -> Dest.Page(Ref.Liked)
         "find" -> Dest.Find
-        "settings" -> Dest.Settings
+        "settings" -> Section.entries.firstOrNull { it.name.equals(arg, ignoreCase = true) }?.let { Dest.SettingsPage(it) } ?: Dest.Settings
         "login" -> Dest.Login
         "recents" -> Dest.Recents
         "stats" -> Dest.Stats
@@ -436,9 +435,9 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         OnboardingScreen(starts)
         // What a list page opens over everything: Add to this playlist, Edit playlist, Sort and removing a download.
         PageLayers()
-        // A new version as a sheet (look b): over a dark scrim, Not now when it is tapped or dragged away.
+        // A new version as a sheet: over a dark scrim, Not now when it is tapped or dragged away.
         val update = rememberUpdate()
-        val updateSheet = UpdateLook.v == "b" && update.visible
+        val updateSheet = update.visible
         AnimatedVisibility(updateSheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { if (update.phase == UpdatePhase.Rest) update.later() })
         }

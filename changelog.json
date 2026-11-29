@@ -1,0 +1,94 @@
+[
+  {
+    "version": "0.5.0",
+    "date": "2026-11-29",
+    "en": {
+      "title": "Sonos groups and updates in the app",
+      "new": [
+        "Updates straight from the app",
+        "Sonos plays on from the same moment",
+        "Sonos groups as a tree in Connect",
+        "Share the song file itself"
+      ],
+      "better": [
+        "Lyrics open and close smoothly",
+        "Grouped rooms reach 0 and 100 together",
+        "Volume keys work on speakers",
+        "Menus, lists and player closer to Spotify"
+      ]
+    },
+    "nl": {
+      "title": "Sonos-groepen en updates in de app",
+      "new": [
+        "Bijwerken vanuit de app zelf",
+        "Sonos speelt verder vanaf hetzelfde moment",
+        "Sonos-groepen als boom in Connect",
+        "Het muziekbestand zelf delen"
+      ],
+      "better": [
+        "Lyrics openen en sluiten soepel",
+        "Gegroepeerde kamers samen op 0 en 100",
+        "Volumeknoppen werken op speakers",
+        "Menu's, lijsten en speler meer als Spotify"
+      ]
+    }
+  },
+  {
+    "version": "0.4.0",
+    "date": "2026-11-26",
+    "en": {
+      "title": "Connect and Navidrome settings",
+      "new": [
+        "Connect sheet as Spotify's",
+        "Navidrome settings: quality, likes, log out",
+        "Landscape layout with Spotify's rail"
+      ],
+      "better": [
+        "Retries Navidrome when the network is back",
+        "Turning the phone keeps your page",
+        "Queue tap animation as Spotify's"
+      ]
+    },
+    "nl": {
+      "title": "Connect en Navidrome-instellingen",
+      "new": [
+        "Connect-paneel zoals Spotify",
+        "Navidrome-instellingen: kwaliteit, likes, uitloggen",
+        "Liggend scherm met Spotify's zijbalk"
+      ],
+      "better": [
+        "Probeert Navidrome opnieuw als het netwerk terug is",
+        "Draaien houdt je pagina vast",
+        "Animatie bij tikken in de wachtrij zoals Spotify"
+      ]
+    }
+  },
+  {
+    "version": "0.3.0",
+    "date": "2026-11-26",
+    "en": {
+      "title": "The queue as Spotify's",
+      "new": [
+        "Queue sheet with Edit, Move up and Remove",
+        "Drag songs by the handle or hold",
+        "Swipe right to queue, left to remove",
+        "Library sort, recent searches, sleep timer"
+      ],
+      "better": [
+        "Add to queue plays next, also shuffled"
+      ]
+    },
+    "nl": {
+      "title": "De wachtrij zoals Spotify",
+      "new": [
+        "Wachtrij met Bewerken, Omhoog en Verwijderen",
+        "Nummers slepen aan het handvat of vasthouden",
+        "Veeg naar rechts voor de wachtrij, links om te verwijderen",
+        "Sorteren, recente zoekopdrachten, slaaptimer"
+      ],
+      "better": [
+        "Toevoegen aan de wachtrij speelt hierna, ook bij shuffle"
+      ]
+    }
+  }
+]

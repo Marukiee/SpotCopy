@@ -22,6 +22,7 @@ class App : Application(), ImageLoaderFactory {
         Sonos.init(this)
         Remote.init(this)
         BuildInfo.version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+        Changelog.init(this)
         // New versions come from the GitHub releases (tag v*, asset SpotCopy.apk); the Mac's own are tagged mac-v and never "latest".
         MarkUpdate.init(
             this,

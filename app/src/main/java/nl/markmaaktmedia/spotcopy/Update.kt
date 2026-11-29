@@ -60,20 +60,20 @@ import nl.markmaaktmedia.markupdate.MarkUpdater
 import nl.markmaaktmedia.markupdate.ReleaseInfo
 import nl.markmaaktmedia.markupdate.UpdateState
 import nl.markmaaktmedia.markupdate.highlights
+import nl.markmaaktmedia.markupdate.releaseHighlights
 import java.util.Locale
 
 /**
- * SpotCopy's own look for a new version (Mark, 29 Nov 2026: "een eigen soort design wat past bij spotify"); what finds,
- * downloads and installs it is the updater all of Mark's apps share (markupdate, from Keeper). After Update it downloads
- * and installs straight away, no second tap, as in the other apps.
- *
- * Three looks while Mark picks one: a card on Home (a), a sheet from the bottom (b) and a strip above the mini player (c).
+ * A new version, in a sheet as Spotify tells you about something new (Mark chose it on 29 Nov 2026: a small green mark,
+ * up to three lines of what is new). What finds, downloads and installs it is the updater all of Mark's apps share
+ * (markupdate, from Keeper): after Update it downloads and installs straight away, no second tap.
  */
-object UpdateLook {
-    var v by mutableStateOf("a")
-}
-
 enum class UpdatePhase { Rest, Busy, Installing }
+
+/** The version Settings asked to see again: the sheet then shows, also after Not now. */
+object UpdateAgain {
+    var tag by mutableStateOf<String?>(null)
+}
 
 /** What the update looks like right now; it keeps what it showed last while it folds away. */
 class UpdateUi(
@@ -88,8 +88,18 @@ class UpdateUi(
     private val state: UpdateState,
     private val updater: MarkUpdater,
 ) {
-    /** The first lines of what is new, from changelog.json on the release's tag (the app speaks English). */
-    val lines: List<String> get() = release?.highlights(dutch = false).orEmpty()
+    /**
+     * Up to three lines of what is new: from changelog.json on the release's tag or from the release text, whichever has
+     * more (the app speaks English). A debug build's preview shows what the newest version in the app's own changelog says.
+     */
+    val lines: List<String>
+        get() {
+            val r = release ?: return emptyList()
+            if (r.tag == "preview") Changelog.entries.firstOrNull()?.let { return it.lines.take(3) }
+            val notes = r.highlights(dutch = false, max = 3)
+            val body = releaseHighlights(r.body, dutch = false, max = 3)
+            return if (body.size > notes.size) body else notes
+        }
     val title: String get() = if (failure != null) "Couldn't update SpotCopy" else "SpotCopy ${release?.versionName.orEmpty()}"
 
     val sub: String
@@ -155,8 +165,9 @@ fun rememberUpdate(): UpdateUi {
         is UpdateState.AwaitingConfirmation -> s.release
         else -> null
     }
-    val failed = state as? UpdateState.Failed
-    val visible = failed != null || (release != null && release.tag != dismissed)
+    // A check that failed says so in Settings; the sheet only tells of a failure while updating.
+    val failed = (state as? UpdateState.Failed)?.takeIf { it.release != null }
+    val visible = failed != null || (release != null && (release.tag != dismissed || release.tag == UpdateAgain.tag))
     val last = remember { Last() }
     if (visible) {
         last.release = release ?: failed?.release ?: last.release
@@ -179,23 +190,7 @@ fun rememberUpdate(): UpdateUi {
     )
 }
 
-// The pieces the three looks share.
-
-private val Grow = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)
 private val Fold = spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.9f, stiffness = 380f)
-private val DeepGreen = Color(0xFF1A6B3C)
-
-/** The app's own icon on a tile: the green circle with its three arcs on Spotify black; a green tick once it installs. */
-@Composable
-private fun AppTile(size: Dp, radius: Dp, done: Boolean) {
-    Box(Modifier.size(size).clip(RoundedCornerShape(radius)).background(C.bg), contentAlignment = Alignment.Center) {
-        AnimatedContent(done, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "tile") { d ->
-            if (d) Icon(G.Check, size * 0.56f, C.green)
-            // The icon's circle is 56 of its 108 units; drawn half as large again it fills the tile as Spotify's own does.
-            else Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(size * 1.45f))
-        }
-    }
-}
 
 /**
  * A line that slides the old text up and the new one in from below when what it says changes kind (a new step); within
@@ -252,144 +247,65 @@ private fun GreenBar(ui: UpdateUi, height: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * The green button with "Not now" next to it; after Update the green grows over the whole width into the download bar
- * and "Not now" folds away (a spring for the size, a tween for the fading).
- */
-@Composable
-private fun Buttons(ui: UpdateUi, restWidth: Dp, height: Dp, modifier: Modifier = Modifier) {
-    val busy = ui.phase != UpdatePhase.Rest && ui.failure == null
-    val grow by animateFloatAsState(if (busy) 1f else 0f, Grow, label = "grow")
-    val later by animateFloatAsState(if (busy) 0f else 1f, tween(180), label = "later")
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val maxWidth = this.maxWidth
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GreenBar(ui, height, Modifier.width(lerp(restWidth, maxWidth, grow)))
-            if (later > 0f) Box(
-                Modifier.padding(start = 12.dp).height(height).graphicsLayer { alpha = later }.press(0.95f) { if (!busy) ui.later() }.padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) { Txt("Not now", 15f, weight = Bold) }
-        }
-    }
-}
-
-// (a) A card at the top of Home, as Spotify's own messages there: a deep green fading into the dark.
-
-@Composable
-fun UpdateHomeCard(ui: UpdateUi) {
-    AnimatedVisibility(ui.visible, enter = fadeIn(Motion.fadeIn) + expandVertically(Fold), exit = fadeOut(Motion.fadeOut) + shrinkVertically(Fold)) {
-        Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .background(Brush.linearGradient(listOf(DeepGreen, Color(0xFF242424)), start = Offset.Zero, end = Offset(900f, 700f)))
-                .padding(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppTile(56.dp, 6.dp, done = ui.phase == UpdatePhase.Installing)
-                Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                    Txt(if (ui.failure != null) "Update" else "New version", 12f, color = Color.White.copy(alpha = 0.7f), weight = Bold)
-                    Txt(ui.title, 18f, weight = Bold)
-                    Swap(ui, ui.sub, 13f, C.sub, lines = 2)
-                }
-            }
-            val lines = ui.lines
-            androidx.compose.animation.AnimatedVisibility(ui.phase == UpdatePhase.Rest && ui.failure == null && lines.isNotEmpty(), enter = fadeIn() + expandVertically(Fold), exit = fadeOut(tween(160)) + shrinkVertically(Fold)) {
-                Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    lines.forEach { l ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(5.dp).clip(CircleShape).background(C.green))
-                            Txt(l, 14f, Modifier.padding(start = 10.dp), color = Color.White.copy(alpha = 0.9f))
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Buttons(ui, restWidth = 116.dp, height = 40.dp)
-        }
-    }
-}
-
-// (b) A sheet from the bottom, as Spotify tells you about something new: big art, the news, one green button.
-
 @Composable
 fun UpdateSheetContent(ui: UpdateUi) {
     Sheet {
         Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(24.dp))
-            Box(
-                Modifier.size(132.dp).clip(RoundedCornerShape(8.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF1ED760), DeepGreen, Color(0xFF0F3D22)), start = Offset.Zero, end = Offset(420f, 420f))),
-                contentAlignment = Alignment.Center,
-            ) {
-                AnimatedContent(ui.phase == UpdatePhase.Installing, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "art") { d ->
-                    if (d) Icon(G.Check, 64.dp, Color.White, back = DeepGreen)
-                    else Box(Modifier.size(78.dp).clip(CircleShape).background(C.bg), contentAlignment = Alignment.Center) {
-                        Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(78.dp * 1.45f))
-                    }
+            Spacer(Modifier.height(18.dp))
+            // Small, and only the green mark: the app's own round with its three arcs, no tile or ring around it. It
+            // becomes a green tick once it installs.
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                AnimatedContent(ui.phase == UpdatePhase.Installing, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "mark") { d ->
+                    if (d) Icon(G.Check, 48.dp, C.green, back = C.sheet)
+                    // The round is 56 of the icon's 108 units.
+                    else Image(painterResource(R.drawable.ic_fg), null, Modifier.requiredSize(48.dp * 108f / 56f))
                 }
             }
-            Spacer(Modifier.height(22.dp))
-            Txt(if (ui.failure != null) ui.title else "${ui.title} is here", 22f, weight = Bold, align = TextAlign.Center)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(14.dp))
+            Txt(if (ui.failure != null) ui.title else "${ui.title} is here", 20f, weight = Bold, align = TextAlign.Center)
+            Spacer(Modifier.height(4.dp))
             Swap(ui, ui.sub, 14f, C.sub, lines = 2, align = TextAlign.Center)
             val lines = ui.lines
             androidx.compose.animation.AnimatedVisibility(ui.phase == UpdatePhase.Rest && ui.failure == null && lines.isNotEmpty(), enter = fadeIn() + expandVertically(Fold), exit = fadeOut(tween(160)) + shrinkVertically(Fold)) {
-                Column(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(top = 18.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     lines.forEach { l ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(G.Check, 20.dp, C.green, back = C.sheet)
+                            Icon(G.Check, 18.dp, C.green, back = C.sheet)
                             Txt(l, 15f, Modifier.padding(start = 12.dp))
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(22.dp))
             GreenBar(ui, 48.dp, Modifier.fillMaxWidth())
             val busy = ui.phase != UpdatePhase.Rest && ui.failure == null
             val later by animateFloatAsState(if (busy) 0f else 1f, tween(180), label = "later")
             Box(
-                Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp).graphicsLayer { alpha = later }.press(0.97f) { if (!busy) ui.later() },
+                Modifier.padding(top = 2.dp).fillMaxWidth().height(48.dp).graphicsLayer { alpha = later }.press(0.97f) { if (!busy) ui.later() },
                 contentAlignment = Alignment.Center,
             ) { Txt("Not now", 15f, weight = Bold) }
-            Spacer(Modifier.height(4.dp))
         }
     }
 }
 
-// (c) A strip above the mini player, built like it: the icon where the cover is, two lines, the action at the right
-// and the download as the thin line along the bottom.
+/** One version as What's new in Settings lists it, written by hand in changelog.json at the repo root. */
+class ChangeEntry(val version: String, val date: String, val title: String, val new: List<String>, val better: List<String>, val fixed: List<String>) {
+    val lines: List<String> get() = new + better + fixed
+}
 
-@Composable
-fun UpdateStrip(ui: UpdateUi) {
-    AnimatedVisibility(ui.visible, enter = fadeIn(Motion.fadeIn) + expandVertically(Fold), exit = fadeOut(Motion.fadeOut) + shrinkVertically(Fold)) {
-        Box(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp).fillMaxWidth().height(56.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1C4A2F))) {
-            Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppTile(40.dp, 4.dp, done = ui.phase == UpdatePhase.Installing)
-                Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                    Txt(if (ui.failure != null) ui.title else "New version ${ui.release?.versionName.orEmpty()}", 13.5f, weight = Bold)
-                    val second = if (ui.phase == UpdatePhase.Rest && ui.failure == null && !ui.permission) ui.lines.firstOrNull() ?: ui.sub else ui.sub
-                    Swap(ui, second, 13f, C.sub)
-                }
-                val busy = ui.phase != UpdatePhase.Rest && ui.failure == null
-                AnimatedContent(busy && !ui.awaiting, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "end") { b ->
-                    if (b) Box(Modifier.size(width = 56.dp, height = 40.dp), contentAlignment = Alignment.Center) {
-                        Txt(if (ui.phase == UpdatePhase.Installing) "" else "${(ui.progress * 100).toInt()}%", 13f, color = C.text, weight = Bold)
-                    }
-                    else Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.height(32.dp).clip(CircleShape).background(C.green).press(0.95f) { ui.press() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                            Txt(ui.button, 13f, color = Color.Black, weight = Bold)
-                        }
-                        if (!ui.awaiting) Box(Modifier.size(40.dp).label("Not now").press(0.9f) { ui.later() }, contentAlignment = Alignment.Center) {
-                            Icon(G.CloseSmall, 16.dp, C.sub, back = Color(0xFF1C4A2F))
-                        }
-                    }
-                }
+/** The changelog the build copies into the app, newest first; empty if it is missing. */
+object Changelog {
+    var entries: List<ChangeEntry> = emptyList()
+        private set
+
+    fun init(context: android.content.Context) {
+        entries = runCatching {
+            val array = org.json.JSONArray(context.assets.open("changelog.json").bufferedReader().use { it.readText() })
+            (0 until array.length()).map { array.getJSONObject(it) }.map { e ->
+                val en = e.getJSONObject("en")
+                fun list(key: String) = en.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                ChangeEntry(e.getString("version"), e.optString("date"), en.optString("title"), list("new"), list("better"), list("fixed"))
             }
-            // The download, as the mini player's playing line: thin, along the bottom, inside the rounded corners.
-            val busy = ui.phase != UpdatePhase.Rest && ui.failure == null
-            val line by animateFloatAsState(if (busy) ui.progress else 0f, tween(220), label = "line")
-            if (busy) Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(line).background(C.green))
-            }
-        }
+        }.getOrDefault(emptyList())
     }
 }

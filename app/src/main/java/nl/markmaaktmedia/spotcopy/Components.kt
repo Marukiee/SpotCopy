@@ -317,7 +317,6 @@ fun BottomBar(
         ),
     ) {
         Spacer(Modifier.height(18.dp))
-        if (UpdateLook.v == "c") UpdateStrip(rememberUpdate())
         MiniPlayer(onOpenPlayer, onDevices, onPull, onRelease, fade)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().height(48.8.dp)) {

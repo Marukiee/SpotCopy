@@ -14,6 +14,8 @@ android {
         versionName = "0.4.0"
     }
     buildFeatures { compose = true }
+    // What's new reads the changelog in the repo root (the update sheet reads it there on the release's tag), one copy to write.
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/changelog").get().asFile)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -41,3 +43,10 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
     implementation(project(":markupdate:core"))
 }
+
+// Copies the changelog next to the other assets before anything is packaged.
+val syncChangelog by tasks.registering(Copy::class) {
+    from(rootProject.file("changelog.json"))
+    into(layout.buildDirectory.dir("generated/changelog"))
+}
+tasks.named("preBuild") { dependsOn(syncChangelog) }
