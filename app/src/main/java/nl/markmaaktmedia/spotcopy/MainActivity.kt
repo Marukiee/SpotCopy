@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.core.Animatable
@@ -219,7 +220,11 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     val scope = rememberCoroutineScope()
     val sheetUp = remember { Animatable(if (start in listOf("player", "devices", "queue", "lyrics")) 1f else 0f) }
     var height by remember { mutableFloatStateOf(2400f) }
-    val player = sheetUp.targetValue > 0.5f
+    // Read through derived states, so a drag or the slide up and down redraws the screen only when one of these flips,
+    // not on every frame of the sheet.
+    val player by remember { derivedStateOf { sheetUp.targetValue > 0.5f } }
+    val sheetAimsUp by remember { derivedStateOf { sheetUp.targetValue > 0f } }
+    val sheetShown by remember { derivedStateOf { sheetUp.value > 0f } }
     fun openPlayer() { scope.launch { sheetUp.animateTo(1f, Motion.up) } }
     fun closePlayer() { scope.launch { sheetUp.animateTo(0f, Motion.down) } }
     var pullFromOpen by remember { mutableStateOf<Boolean?>(null) }
@@ -328,7 +333,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     // Spotify's player stays upright; the rest follows the phone, with a rail on the left when it lies on its side.
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
-    val upright = sheetUp.targetValue > 0f || queue || lyrics
+    val upright = sheetAimsUp || queue || lyrics
     LaunchedEffect(upright) {
         activity?.requestedOrientation = if (upright) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
@@ -386,7 +391,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             modifier = Modifier.align(Alignment.BottomCenter),
         )
         // Only the drawing moves, not where touches land: a finger dragging the player down keeps its full distance.
-        if (sheetUp.value > 0f && Now.item != null) Box(Modifier.fillMaxSize().drawWithContent { translate(top = (1f - sheetUp.value) * size.height) { this@drawWithContent.drawContent() } }) {
+        if (sheetShown && Now.item != null) Box(Modifier.fillMaxSize().drawWithContent { translate(top = (1f - sheetUp.value) * size.height) { this@drawWithContent.drawContent() } }) {
             PlayerScreen(
                 onClose = ::closePlayer, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { lyrics = true },
                 pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = openOrSearch,
