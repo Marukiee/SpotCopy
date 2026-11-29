@@ -121,6 +121,30 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
             // "sonoshost": only that speaker's household (the pretend speakers on the computer), so tests never reach real ones.
             intent.getStringExtra("sonoshost")?.let { Sonos.onlyHost = it; Sonos.discover() }
+            // Chords for screenshots: "chords" = sample or tint (the made-up sheet of Night Signal, chords green or in the
+            // words' colour), "playtitle" plays a song of this phone by its title, "chordsat" shows the chords at that
+            // millisecond, "chordpaste" opens Add chords with a made-up page from Ultimate Guitar.
+            intent.getStringExtra("chords")?.let { Chords.sample = true; Chords.green = it != "tint"; Chords.on = it != "off" }
+            intent.getStringExtra("chordsat")?.toLongOrNull()?.let { Chords.at = it }
+            intent.getStringExtra("playtitle")?.let { title ->
+                lifecycleScope.launch {
+                    repeat(40) {
+                        val album = Lib.local.firstOrNull { a -> a.tracks.any { it.title == title } }
+                        if (album != null) {
+                            Now.play(Lib.open(Ref.AlbumOf(album.id)), album.tracks.indexOfFirst { it.title == title })
+                            kotlinx.coroutines.delay(1500)
+                            Chords.at?.let { Now.seekMs(it) }
+                            if (Now.playing) Now.toggle()
+                            return@launch
+                        }
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
+            }
+            if (intent.getStringExtra("chordpaste") != null) lifecycleScope.launch {
+                kotlinx.coroutines.delay(2500)
+                Now.item?.let { Chords.pasteText = Chords.PASTED; Chords.adding = it }
+            }
         }
         val s = intent.getStringExtra("screen") ?: return
         if (!s.startsWith("onboarding")) return
@@ -402,6 +426,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         val grow = remember { Animatable(0f) }
         LaunchedEffect(lyrics) { grow.animateTo(if (lyrics) 1f else 0f, androidx.compose.animation.core.tween(if (lyrics) 380 else 300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
         if ((lyrics || grow.value > 0f) && Now.item != null) Grow(grow.value, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = grow.value) }
+        Chords.adding?.let { AddChordsPage(it) { Chords.adding = null } }
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             // Lighter as a sheet is dragged down, as Spotify's.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })

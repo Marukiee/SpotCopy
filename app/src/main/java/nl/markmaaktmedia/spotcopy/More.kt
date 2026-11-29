@@ -100,6 +100,12 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val state = Lyrics.of(item)
+    // Chords over the words, when the song has them and they are on; the row of chips under the top bar always.
+    val chordSheet = Chords.shapes(item)
+    val words0 = (state as? Lyrics.State.Found)?.words
+    val chordTimeline = remember(chordSheet, words0) { chordSheet?.let { ChordTimeline.make(it, words0, item.track.seconds * 1000L) } }
+    val chordsShown = Chords.on && chordTimeline != null && state !is Lyrics.State.Looking
+    val chips = 44.dp
     val back by animateColorAsState(if (state is Lyrics.State.Looking) Color(0xFF343434) else tintColor(item.album.tint, 0.45f, 0.5f), tween(350), label = "lyrics")
     val dim = shade(back, 0.86f)
     // On a phone with buttons at the bottom, everything at the bottom moves up out of their way.
@@ -115,7 +121,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
     // The card's lines travel to their place on the page while it grows (same sizes, so they only move); the page's own
     // list takes over at the very end, where both lie on top of each other. No moment without text.
     val flyFrom = LyricsOpen.from
-    val flyWords = (state as? Lyrics.State.Found)?.words?.takeIf { it.synced }
+    val flyWords = (state as? Lyrics.State.Found)?.words?.takeIf { it.synced && !chordsShown }
     val flying = reveal < 1f && flyFrom != null && flyWords != null && !picking
     // The page's own list is the text that travels: laid out with the card's line width (so lines break the same), it
     // starts where the card's lines are and slides to its place with the growing panel. Only a GPU translation.
@@ -148,8 +154,9 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
                 contentAlignment = Alignment.Center,
             ) { Icon(G.MoreVert, 17.9.dp) }
         }
+        if (!picking) ChordChips(item, Modifier.padding(top = top + 67.8.dp).graphicsLayer { alpha = shown })
         Box(
-            Modifier.padding(top = top + 67.8.dp, bottom = 149.dp + lift).fillMaxSize().clipToBounds().graphicsLayer {
+            Modifier.padding(top = top + 67.8.dp + if (picking) 0.dp else chips, bottom = 149.dp + lift).fillMaxSize().clipToBounds().graphicsLayer {
                 alpha = listAlpha
                 if (flying && flyFrom != null && measured != null) {
                     val left = 1f - reveal
@@ -165,7 +172,9 @@ fun LyricsScreen(onClose: () -> Unit, reveal: Float = 1f) {
                     Spacer(Modifier.height(8.dp))
                     Txt(if (Store.flag("lrclib", true)) "They aren't in the file, on your server or on LRCLIB." else "Allow looking online in Settings to find more.", 14f, color = dim, lines = 3, align = TextAlign.Center)
                 }
-                is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back) else LyricList(state.words, dim, textEnd, tops)
+                is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back)
+                    else if (chordsShown && chordTimeline != null) ChordList(chordTimeline, dim, (Chords.at ?: Now.millis) + 300)
+                    else LyricList(state.words, dim, textEnd, tops)
             }
         }
         if (picking) {
