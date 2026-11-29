@@ -121,6 +121,92 @@ final class SonosOutput {
 
     func isPending(_ room: Room) -> Bool { pending[room.id] != nil }
 
+    // MARK: Rooms as Sonos groups them (Connect, variant B: the group's row, its rooms set in under it)
+
+    struct Block: Identifiable, Hashable {
+        let id: String
+        /// The room that leads first, then the others by name.
+        let rooms: [Room]
+        var lead: Room { rooms[0] }
+        /// As Spotify names a group: "Marks kamer 2 + 1".
+        var title: String { rooms.count > 1 ? "\(lead.name) + \(rooms.count - 1)" : lead.name }
+    }
+
+    var blocks: [Block] {
+        if sample { return sampleBlocks }
+        var seen = Set<String>()
+        return groups.compactMap { group -> Block? in
+            let lead = group.coordinator
+            let others = group.members.filter { $0.uuid != lead.uuid }.sorted { $0.name < $1.name }
+            let rooms = ([lead] + others).filter { seen.insert($0.uuid).inserted }.map { Room(id: $0.uuid, name: $0.name) }
+            return rooms.isEmpty ? nil : Block(id: group.id, rooms: rooms)
+        }
+        .sorted { $0.lead.name < $1.lead.name }
+    }
+
+    /// The sample speakers: what plays as one group, Bedroom and Study grouped in "the Sonos app", the rest on their own.
+    private var sampleBlocks: [Block] {
+        let all = Sample.rooms.map { Room(id: $0.id, name: $0.name) }
+        let playing = all.filter { model.group.contains($0.id) }
+        let linked = all.filter { ["bedroom", "study"].contains($0.id) && !model.group.contains($0.id) }
+        var blocks: [Block] = []
+        if !playing.isEmpty { blocks.append(Block(id: "sample-playing", rooms: playing)) }
+        if linked.count > 1 { blocks.append(Block(id: "sample-linked", rooms: linked)) }
+        let used = Set(blocks.flatMap(\.rooms).map(\.id))
+        blocks += all.filter { !used.contains($0.id) }.map { Block(id: "sample-" + $0.id, rooms: [$0]) }
+        return blocks.sorted { $0.lead.name < $1.lead.name }
+    }
+
+    /// Whether the music plays on this group now.
+    func plays(_ block: Block) -> Bool {
+        if sample { return block.id == "sample-playing" }
+        return session?.group.coordinatorUUID == block.lead.id
+    }
+
+    func isPending(_ block: Block) -> Bool { pending["group:" + block.id] != nil }
+
+    private var playingSomewhere: Bool { sample ? !model.group.isEmpty : session != nil }
+
+    /// A room: with nothing on the speakers it plays there alone; otherwise it joins the group that plays, or leaves it.
+    func tap(_ room: Room) {
+        if playingSomewhere { setRoom(room, on: !isOn(room)); return }
+        if sample {
+            markPending(room.id, on: true)
+            Task {
+                try? await Task.sleep(for: .milliseconds(Debug.active ? 2500 : 1200))
+                model.group = [room.id]
+                pending[room.id] = nil
+            }
+            return
+        }
+        guard let controller = ensureController() else { return }
+        markPending(room.id, on: true)
+        start(.only(room.id), controller: controller)
+    }
+
+    /// A group's row: with nothing on the speakers the music goes to the whole group; while another group plays, its
+    /// rooms join that one.
+    func tap(_ block: Block) {
+        guard !plays(block) else { return }
+        let key = "group:" + block.id
+        if sample {
+            markPending(key, on: true)
+            Task {
+                try? await Task.sleep(for: .milliseconds(Debug.active ? 2500 : 1200))
+                model.group.formUnion(block.rooms.map(\.id))
+                pending[key] = nil
+            }
+            return
+        }
+        guard let controller = ensureController() else { return }
+        markPending(key, on: true)
+        if session != nil {
+            Task { await controller.addToActiveGroup(groupID: block.id) }
+        } else {
+            start(.group(block.id), controller: controller)
+        }
+    }
+
     func setRoom(_ room: Room, on: Bool) {
         if sample {
             // The sample speakers take a moment too, as real ones do, so the spinner can be seen.
@@ -146,12 +232,26 @@ final class SonosOutput {
                 others.remove(room.id)
             }
             Task { await controller.setGroupMembers(groupID: group.id, memberUUIDs: others) }
-        } else if on, let group = groups.first(where: { $0.members.contains { $0.uuid == room.id } }) {
-            start(groupID: group.id, controller: controller)
+        } else if on {
+            // Only this room, also when Sonos has it grouped with others: it comes out of that group first, so the
+            // others don't start playing along unseen (Mark, 2026-11-29).
+            start(.only(room.id), controller: controller)
         }
     }
 
-    private func start(groupID: String, controller: SonosController) {
+    /// Where a connect goes: a group as Sonos has it, or one room on its own.
+    enum Target: CustomStringConvertible {
+        case group(String)
+        case only(String)
+        var description: String {
+            switch self {
+            case .group(let id): "group \(id)"
+            case .only(let uuid): "only \(uuid)"
+            }
+        }
+    }
+
+    private func start(_ target: Target, controller: SonosController) {
         guard !model.current.id.isEmpty else { note = "Play a song first."; pending = [:]; return }
         model.refreshFromLibrary()
         // The speaker fetches the music from Navidrome. Without the server's copy of the song that plays it would skip
@@ -159,7 +259,7 @@ final class SonosOutput {
         // A Spotify song the speaker fetches itself, with the account linked in the Sonos app.
         if (Library.shared.fresh(model.current).source.serverID == nil && !model.current.isSpotify) || Library.shared.client == nil {
             if case .loading = Library.shared.status {
-                waitForLibrary(groupID: groupID, controller: controller)
+                waitForLibrary(target, controller: controller)
             } else {
                 SonosLog.write("connect refused: \(model.current.title) has no server copy, library=\(Library.shared.status)")
                 note = Library.shared.client == nil ? "Sign in to Navidrome first: the speaker plays from your server."
@@ -182,11 +282,15 @@ final class SonosOutput {
         startClock()
         let withoutServer = ([model.current] + model.userQueue + model.upNext).prefix(50).filter { Library.shared.fresh($0).source.serverID == nil }.count
         let first = Library.shared.fresh(model.current)
-        SonosLog.write("connect \(groupID) current=\(model.current.title) server=\(first.source.serverID ?? "none") notOnServerInNext50=\(withoutServer) login=\(Library.shared.client != nil) library=\(Library.shared.status) at=\(Int(model.position))s playing=\(model.isPlaying) format=\(first.source.suffix ?? "?")/\(first.source.sampleRate ?? 0) converts=\(Self.needsConverting(first))")
+        SonosLog.write("connect \(target) current=\(model.current.title) server=\(first.source.serverID ?? "none") notOnServerInNext50=\(withoutServer) login=\(Library.shared.client != nil) library=\(Library.shared.status) at=\(Int(model.position))s playing=\(model.isPlaying) format=\(first.source.suffix ?? "?")/\(first.source.sampleRate ?? 0) converts=\(Self.needsConverting(first))")
         Task {
             await prepareConversions()
             await controller.setSettings(addressSettings)
-            let ok = await controller.connect(groupID: groupID)
+            let ok: Bool
+            switch target {
+            case .group(let id): ok = await controller.connect(groupID: id)
+            case .only(let uuid): ok = await controller.playFavorite(memberUUIDs: [uuid])
+            }
             SonosLog.write("connect result \(ok)")
             connecting = false
             // The speakers did not take it: the Mac plays on from the same spot.
@@ -199,7 +303,7 @@ final class SonosOutput {
     }
 
     /// Right after a launch the server's list may still be coming: wait for it (at most half a minute), then connect.
-    private func waitForLibrary(groupID: String, controller: SonosController) {
+    private func waitForLibrary(_ target: Target, controller: SonosController) {
         connecting = true
         note = "Loading your library…"
         SonosLog.write("connect waits for the library")
@@ -215,7 +319,7 @@ final class SonosOutput {
                 pending = [:]
                 return
             }
-            start(groupID: groupID, controller: controller)
+            start(target, controller: controller)
         }
     }
 
@@ -256,10 +360,17 @@ final class SonosOutput {
     /// plays it too; or once it is out of the group.
     private func settlePending() {
         guard !pending.isEmpty else { return }
+        let ready = !connecting && session?.isConnecting == false && (!model.isPlaying || session?.transportState == "PLAYING")
         for (id, on) in pending {
-            let inGroup = session?.group.members.contains { $0.uuid == id } ?? false
-            let there = on ? inGroup && !connecting && session?.isConnecting == false && (!model.isPlaying || session?.transportState == "PLAYING")
-                : !inGroup
+            let there: Bool
+            if id.hasPrefix("group:") {
+                // A group is there once it plays, or once its rooms joined the group that plays (its own id is gone then).
+                let groupID = String(id.dropFirst(6))
+                there = ready && (session?.group.id == groupID || !groups.contains { $0.id == groupID })
+            } else {
+                let inGroup = session?.group.members.contains { $0.uuid == id } ?? false
+                there = on ? inGroup && ready : !inGroup
+            }
             if there { pending[id] = nil }
         }
     }

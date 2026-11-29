@@ -38,13 +38,21 @@ struct ConnectPanel: View {
                         if onSonos || remote.isActive {
                             DeviceRow(kind: .mac, name: "This computer") { backToMac() }
                         }
-                        // Every speaker (Mark, 2026-11-29): one in the group green with a green check, another with an
-                        // empty round under the pointer; a click links it to the group, or takes it out again.
-                        ForEach(sonos.rooms) { room in
-                            DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true, pending: sonos.isPending(room)) {
-                                sonos.setRoom(room, on: !sonos.isOn(room))
+                        // Every speaker as Sonos groups them (variant B, Mark's choice on 2026-11-29, as on the phone): a
+                        // group's row ("Marks kamer 2 + 1") with its rooms set in under it, joined by a line, so you see at
+                        // once what plays together. A room in the playing group is green with a green check; another gets
+                        // an empty round under the pointer. A room alone plays there alone, out of its group first.
+                        ForEach(sonos.blocks) { block in
+                            if block.rooms.count > 1 {
+                                DeviceRow(kind: .speakers, name: block.title, chosen: sonos.plays(block), selectable: !sonos.plays(block),
+                                          pending: sonos.isPending(block), tree: .group) { sonos.tap(block) }
+                                    .help(sonos.plays(block) ? "Playing on \(block.title)" : onSonos ? "Add these rooms to the group" : "Play on \(block.title)")
+                                ForEach(Array(block.rooms.enumerated()), id: \.element.id) { index, room in
+                                    roomRow(room, indent: 28, tree: index == block.rooms.count - 1 ? .last : .middle)
+                                }
+                            } else {
+                                roomRow(block.lead, indent: 0, tree: .none)
                             }
-                            .help(sonos.isOn(room) ? "Take \(room.name) out of the group" : onSonos ? "Add \(room.name) to the group" : "Play on \(room.name)")
                         }
                         ForEach(phones) { phone in
                             DeviceRow(kind: .phone, name: phone.name, detail: remote.note(for: phone)) { remote.connect(phone) }
@@ -138,6 +146,12 @@ struct ConnectPanel: View {
         .padding(.top, 16)
     }
 
+    private func roomRow(_ room: SonosOutput.Room, indent: CGFloat, tree: TreeLine) -> some View {
+        DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true, pending: sonos.isPending(room),
+                  indent: indent, tree: tree) { sonos.tap(room) }
+            .help(sonos.isOn(room) ? "Take \(room.name) out of the group" : onSonos ? "Add \(room.name) to the group" : "Play only on \(room.name)")
+    }
+
     private func backToMac() {
         remote.disconnect()
         sonos.backToMac()
@@ -158,6 +172,9 @@ private struct DeviceRow: View {
     var selectable = false
     /// Just tapped and not there yet: the round turns into a spinner until the speaker really plays (or has left).
     var pending = false
+    /// A room of a group, set in under the group's row.
+    var indent: CGFloat = 0
+    var tree: TreeLine = .none
     let action: () -> Void
     @LocalState private var hovering = false
 
@@ -185,13 +202,46 @@ private struct DeviceRow: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: pending)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: chosen)
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 12 + indent)
+        .padding(.trailing, 12)
         .frame(minHeight: 56)
         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(hovering ? 0.1 : 0)))
+        .background { TreeLines(kind: tree) }
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         .onHover { hovering = $0 && !Debug.active }
         .animation(nil, value: hovering)
+    }
+}
+
+/// Where a row sits in a group's tree: the group's row, a room under it, or the last room.
+enum TreeLine { case none, group, middle, last }
+
+/// The line that joins a group's rooms to its row, as on the phone: grey #535353, 1.5 wide, down from the group's icon
+/// and across to each room's icon.
+private struct TreeLines: View {
+    let kind: TreeLine
+
+    var body: some View {
+        Canvas { context, size in
+            // The icon's middle is 24 in from the row's edge, its row 56 high.
+            let x: CGFloat = 24, middle: CGFloat = 28
+            var path = Path()
+            switch kind {
+            case .none:
+                return
+            case .group:
+                path.move(to: CGPoint(x: x, y: 42))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+            case .middle, .last:
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: kind == .last ? middle : size.height))
+                path.move(to: CGPoint(x: x, y: middle))
+                path.addLine(to: CGPoint(x: 36, y: middle))
+            }
+            context.stroke(path, with: .color(Color(hex: 0x535353)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        }
+        .allowsHitTesting(false)
     }
 }
 
