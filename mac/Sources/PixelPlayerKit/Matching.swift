@@ -156,3 +156,40 @@ public struct FavoriteIndex: Sendable {
         return result
     }
 }
+
+/// The local songs grouped once by folded title, so lighting up every star doesn't fold the title of every local file
+/// again for each star (stars times files on the main actor). Gives the same answer as `FavoriteIndex.locals(for:in:)`.
+public struct LocalFavorites: Sendable {
+    private struct File: Sendable {
+        let id: String
+        let artist: String
+        let album: String
+    }
+    private let byTitle: [String: [File]]
+    private let byServerID: [String: [String]]
+
+    public init(_ locals: [TrackKey]) {
+        var byTitle: [String: [File]] = [:]
+        var byServerID: [String: [String]] = [:]
+        for row in locals {
+            if let server = row.serverID {
+                byServerID[server, default: []].append(row.id)
+            } else {
+                byTitle[TextMatch.fold(row.title), default: []]
+                    .append(File(id: row.id, artist: TextMatch.fold(row.artist), album: TextMatch.fold(row.album)))
+            }
+        }
+        self.byTitle = byTitle
+        self.byServerID = byServerID
+    }
+
+    public func locals(for star: TrackKey) -> Set<String> {
+        let artist = TextMatch.fold(star.artist)
+        let files = (byTitle[TextMatch.fold(star.title)] ?? []).filter { TextMatch.contains($0.artist, artist) }
+        let album = TextMatch.fold(star.album)
+        let sameAlbum = files.filter { $0.album == album }
+        var result = Set((sameAlbum.isEmpty ? files : sameAlbum).map(\.id))
+        if let server = star.serverID { result.formUnion(byServerID[server] ?? []) }
+        return result
+    }
+}
