@@ -42,18 +42,23 @@ struct ConnectPanel: View {
                         // group's row ("Marks kamer 2 + 1") with its rooms set in under it, joined by a line, so you see at
                         // once what plays together. A room in the playing group is green with a green check; another gets
                         // an empty round under the pointer. A room alone plays there alone, out of its group first.
-                        ForEach(sonos.blocks) { block in
-                            if block.rooms.count > 1 {
+                        // Each room is one row by its own id, the group's row apart, so when Sonos regroups (here or in the
+                        // Sonos app, read every 3 s) the rows slide to their new places, a group's row fades in or out and
+                        // the step in follows, instead of jumping (Mark, 2026-11-29, as on the phone).
+                        let rows = speakerRows
+                        ForEach(rows) { row in
+                            switch row {
+                            case .group(let block):
                                 DeviceRow(kind: .speakers, name: block.title, chosen: sonos.plays(block), selectable: !sonos.plays(block),
                                           pending: sonos.isPending(block), tree: .group, menu: { groupMenu(block) }) { sonos.tap(block) }
                                     .help(sonos.plays(block) ? "Playing on \(block.title)" : onSonos ? "Add these rooms to the group" : "Play on \(block.title)")
-                                ForEach(Array(block.rooms.enumerated()), id: \.element.id) { index, room in
-                                    roomRow(room, indent: 28, tree: index == block.rooms.count - 1 ? .last : .middle)
-                                }
-                            } else {
-                                roomRow(block.lead, indent: 0, tree: .none)
+                                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22)),
+                                                            removal: .opacity.animation(.easeIn(duration: 0.16))))
+                            case .room(let room, let indent, let tree):
+                                roomRow(room, indent: indent, tree: tree)
                             }
                         }
+                        .animation(.spring(response: 0.45, dampingFraction: 0.86), value: rows.map(\.signature))
                         ForEach(phones) { phone in
                             DeviceRow(kind: .phone, name: phone.name, detail: remote.note(for: phone)) { remote.connect(phone) }
                         }
@@ -161,10 +166,21 @@ struct ConnectPanel: View {
         return entries
     }
 
-    /// Under a group's three dots: play on the whole group, or take it apart.
+    /// Under a group's three dots, with its name on top as on the phone: play on the whole group, or take it apart.
     private func groupMenu(_ block: SonosOutput.Block) -> [MenuEntry] {
-        [.item("Play here", icon: .svg("play")) { sonos.playHere(block) },
+        [.header(block.title),
+         .item("Play here", icon: .svg("play")) { sonos.playHere(block) },
          .item("Ungroup", icon: .svg("close")) { sonos.ungroup(block) }]
+    }
+
+    /// The speakers as rows: a group's row, then its rooms set in under it; a room on its own as it is.
+    private var speakerRows: [SpeakerRow] {
+        sonos.blocks.flatMap { block -> [SpeakerRow] in
+            guard block.rooms.count > 1 else { return [.room(block.lead, indent: 0, tree: .none)] }
+            return [.group(block)] + block.rooms.enumerated().map { index, room in
+                .room(room, indent: 28, tree: index == block.rooms.count - 1 ? .last : .middle)
+            }
+        }
     }
 
     private func backToMac() {
@@ -234,6 +250,8 @@ private struct DeviceRow: View {
         .frame(minHeight: 56)
         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(hovering ? 0.1 : 0)))
         .background { TreeLines(kind: tree) }
+        // The panel's own colour under each row, so a row that slides past another glides over it, not through it.
+        .background(PP.libraryPanel)
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         .spotContextMenu(owner: "devicemenu:" + name) { menu?() ?? [] }
@@ -244,6 +262,27 @@ private struct DeviceRow: View {
 
 /// Where a row sits in a group's tree: the group's row, a room under it, or the last room.
 enum TreeLine { case none, group, middle, last }
+
+/// One row of speakers in Connect, by an id that stays the same when Sonos regroups.
+private enum SpeakerRow: Identifiable {
+    case group(SonosOutput.Block)
+    case room(SonosOutput.Room, indent: CGFloat, tree: TreeLine)
+
+    var id: String {
+        switch self {
+        case .group(let block): "group:" + block.id
+        case .room(let room, _, _): room.id
+        }
+    }
+
+    /// What changes the layout: the order, the step in and the line.
+    var signature: String {
+        switch self {
+        case .group(let block): "\(id)|\(block.rooms.count)"
+        case .room(_, let indent, let tree): "\(id)|\(indent)|\(tree)"
+        }
+    }
+}
 
 /// The line that joins a group's rooms to its row, as on the phone: grey #535353, 1.5 wide, down from the group's icon
 /// and across to each room's icon.

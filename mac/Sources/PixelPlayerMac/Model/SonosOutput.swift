@@ -125,9 +125,17 @@ final class SonosOutput {
 
     struct Block: Identifiable, Hashable {
         let id: String
-        /// The room that leads first, then the others by name.
+        /// The room that leads the group (its name is in the group's row).
+        let lead: Room
+        /// Every room of the group by name, the one that leads too: so rooms never pass each other when the group
+        /// changes (on the phone the names ran over each other while the leader stood first, 2026-11-29).
         let rooms: [Room]
-        var lead: Room { rooms[0] }
+
+        init(id: String, rooms: [Room], lead: Room? = nil) {
+            self.id = id
+            self.rooms = rooms.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            self.lead = lead ?? self.rooms[0]
+        }
         /// As Spotify names a group: "Marks kamer 2 + 1".
         var title: String { rooms.count > 1 ? "\(lead.name) + \(rooms.count - 1)" : lead.name }
     }
@@ -137,9 +145,9 @@ final class SonosOutput {
         var seen = Set<String>()
         return groups.compactMap { group -> Block? in
             let lead = group.coordinator
-            let others = group.members.filter { $0.uuid != lead.uuid }.sorted { $0.name < $1.name }
-            let rooms = ([lead] + others).filter { seen.insert($0.uuid).inserted }.map { Room(id: $0.uuid, name: $0.name) }
-            return rooms.isEmpty ? nil : Block(id: group.id, rooms: rooms)
+            let rooms = group.members.filter { seen.insert($0.uuid).inserted }.map { Room(id: $0.uuid, name: $0.name) }
+            guard !rooms.isEmpty else { return nil }
+            return Block(id: group.id, rooms: rooms, lead: rooms.first { $0.id == lead.uuid })
         }
         .sorted { $0.lead.name < $1.lead.name }
     }
@@ -219,6 +227,7 @@ final class SonosOutput {
         if sample || isOn(room) { setRoom(room, on: false); return }
         guard let controller = ensureController(), let group = groups.first(where: { $0.members.contains { $0.uuid == room.id } }),
               group.members.count > 1 else { return }
+        markPending(room.id, on: false)
         if group.coordinatorUUID == room.id {
             // The room that leads hands the group to another room, as the Sonos app does.
             Task { await controller.removeCoordinator(groupID: group.id) }
@@ -235,7 +244,7 @@ final class SonosOutput {
             return
         }
         guard let controller = ensureController() else { return }
-        for room in block.rooms.dropFirst() where isOn(room) { markPending(room.id, on: false) }
+        for room in block.rooms where room != block.lead { markPending(room.id, on: false) }
         Task { await controller.ungroup(groupID: block.id) }
     }
 
@@ -424,7 +433,9 @@ final class SonosOutput {
                 there = ready && (session?.group.id == groupID || !groups.contains { $0.id == groupID })
             } else {
                 let inGroup = session?.group.members.contains { $0.uuid == id } ?? false
-                there = on ? inGroup && ready : !inGroup
+                // Taken out: done once the room stands on its own, also when nothing plays.
+                let alone = !groups.contains { group in group.members.count > 1 && group.members.contains { $0.uuid == id } }
+                there = on ? inGroup && ready : !inGroup && alone
             }
             if there { pending[id] = nil }
         }
@@ -481,7 +492,8 @@ final class SonosOutput {
         }
         switch event {
         case .groups(let found):
-            groups = found
+            // Only a real change redraws Connect: the groups are read every 3 s while it is open.
+            if found != groups { groups = found }
             if let data = try? JSONEncoder().encode(found), !Debug.active { UserDefaults.standard.set(data, forKey: "sonos.groups") }
             if let discovery, !Debug.active {
                 Task { UserDefaults.standard.set(await discovery.knownHosts, forKey: "sonos.known") }
