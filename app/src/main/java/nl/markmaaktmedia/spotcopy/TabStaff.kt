@@ -165,7 +165,8 @@ fun TabStaffView(staff: TabStaff, color: Color, modifier: Modifier = Modifier) {
                         val last = first + staff.bars[b].columns - 1
                         val a = maxOf(m.from, first)
                         val z = minOf(m.to, last)
-                        if (a > z) continue
+                        // A remark that runs a column or two past a bar line (tab is often off by one) doesn't spill over.
+                        if (a > z || (m.from < first && z - a < 2)) continue
                         val y = top + (strings - 1) * gapLine + lane * 0.7f
                         val x0 = bx + (a - first) * u
                         val x1 = bx + (z - first + 1) * u
