@@ -104,7 +104,7 @@ fun SettingsScreen(onBack: () -> Unit, onAccount: () -> Unit, onSection: (Sectio
                     Section.Account -> Store.name.ifBlank { "Your name" } + " • Navidrome"
                     Section.Content -> "Font • Reduce animations"
                     Section.Privacy -> "Private session"
-                    Section.Playback -> "Autoplay • Shuffle style • Equalizer"
+                    Section.Playback -> "Autoplay • Shuffle style • Chords"
                     Section.Apps -> "Local audio files • Sonos"
                     Section.Data -> "Data Saver mode • Offline mode"
                     Section.Quality -> "Wi-Fi streaming quality • Cellular streaming quality"
@@ -239,6 +239,31 @@ private fun PlaybackPage() {
     SettingRow("Look up lyrics online", "Asks LRCLIB for lyrics that aren't in the file or on your server. Sends the song's title and artist.", toggle = lrclib) {
         lrclib = !lrclib; Store.setFlag("lrclib", lrclib)
     }
+    ChordSettings()
+}
+
+/** Chords over the lyrics: the folder they are kept in, importing files, and their colour. */
+@Composable
+private fun ChordSettings() {
+    val context = LocalContext.current
+    var folder by remember { mutableStateOf(ChordFolder.label()) }
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { ChordFolder.choose(context, uri); folder = ChordFolder.label(); Chords.reload() }
+    }
+    val importFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) Chords.import(ChordFolder.list(context, uri).map { (name, ref) -> name to { ChordFolder.read(context, ref) } })
+    }
+    val importFiles = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) Chords.import(uris.map { uri -> ChordFolder.name(context, uri) to { ChordFolder.read(context, uri.toString()) } })
+    }
+    Group("Chords")
+    SettingRow("Chords folder", "$folder \u2022 ${Chords.entries.size} songs\nA folder Syncthing shares with your Mac gives both the same chords.", onClick = { pickFolder.launch(null) })
+    if (ChordFolder.tree != null) SettingRow("Use the app's own folder", "Stops using the picked folder. Its files stay where they are.", onClick = {
+        ChordFolder.choose(context, null); folder = ChordFolder.label(); Chords.reload()
+    })
+    SettingRow("Import a folder of chords", "Text copied from Ultimate Guitar, ChordPro or JSON from an export. Each goes with the song of the same title and artist.", onClick = { importFolder.launch(null) })
+    SettingRow("Import chord files", "The same, for files you pick.", onClick = { importFiles.launch(arrayOf("*/*")) })
+    SettingRow("All chords green", "Off: the chords have the colour of the words, and the line playing now has them green.", toggle = Chords.allGreen) { Chords.allGreen = !Chords.allGreen }
 }
 
 @Composable

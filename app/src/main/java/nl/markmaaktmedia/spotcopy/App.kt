@@ -19,6 +19,7 @@ class App : Application(), ImageLoaderFactory {
         OwnFont.init(this)
         Loudness.init(this)
         Lyrics.init(this)
+        Chords.init(this)
         Sonos.init(this)
         Remote.init(this)
         BuildInfo.version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""

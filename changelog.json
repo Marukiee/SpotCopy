@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.6.0",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Chords with the lyrics",
+      "new": [
+        "Add chords from the lyrics menu",
+        "Chords over the words, green when sung",
+        "Tap a chord to see the grip",
+        "Transpose and capo kept per song",
+        "Your own chords folder, also Syncthing",
+        "Chord history: every save kept"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden bij de songtekst",
+      "new": [
+        "Akkoorden toevoegen via het songtekstmenu",
+        "Akkoorden boven de woorden, groen bij zingen",
+        "Tik een akkoord voor de greep",
+        "Transponeren en capo per nummer onthouden",
+        "Eigen akkoordenmap, ook via Syncthing",
+        "Akkoordgeschiedenis: elke opslag bewaard"
+      ]
+    }
+  },
+  {
     "version": "0.5.3",
     "date": "2026-11-30",
     "en": {

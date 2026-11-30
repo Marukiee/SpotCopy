@@ -104,6 +104,15 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val state = Lyrics.of(item)
+    // The chords folder read again on opening: a sheet that came from the Mac (through Syncthing) shows up.
+    LaunchedEffect(item.key) { Chords.reload() }
+    // Chords over the words, when the song has them and they are on; the row of chips under the top bar always.
+    val chordSheet = Chords.shapes(item)
+    val words0 = (state as? Lyrics.State.Found)?.words
+    val chordTimeline = remember(chordSheet, words0) { chordSheet?.let { ChordTimeline.make(it, words0, item.track.seconds * 1000L) } }
+    val chordsShown = Chords.on && chordTimeline != null && state !is Lyrics.State.Looking
+    // The row of chips only for a song with chords (Add chords is in the menu); the list starts lower only then.
+    val chips = if (chordSheet != null) 44.dp else 0.dp
     val back by animateColorAsState(if (state is Lyrics.State.Looking) Color(0xFF343434) else tintColor(item.album.tint, 0.45f, 0.5f), tween(350), label = "lyrics")
     val dim = shade(back, 0.86f)
     // On a phone with buttons at the bottom, everything at the bottom moves up out of their way.
@@ -121,7 +130,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
     // The card's lines travel to their place on the page while it grows (same sizes, so they only move); the page's own
     // list takes over at the very end, where both lie on top of each other. No moment without text.
     val flyFrom = LyricsOpen.from
-    val flyWords = (state as? Lyrics.State.Found)?.words?.takeIf { it.synced }
+    val flyWords = (state as? Lyrics.State.Found)?.words?.takeIf { it.synced && !chordsShown }
     val canFly = flyFrom != null && flyWords != null && !picking
     val growing by remember { androidx.compose.runtime.derivedStateOf { reveal() < 1f } }
     val flying = growing && canFly
@@ -158,19 +167,20 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
             }
             if (!picking) Box(
                 Modifier.align(Alignment.TopEnd).padding(end = 15.6.dp, top = 15.4.dp).size(42.dp).label("More")
-                    .press(0.9f) { Menus.open = Menu(item = item, from = Now.from, player = true) },
+                    .press(0.9f) { Menus.open = Menu(item = item, from = Now.from, player = true, lyrics = true) },
                 contentAlignment = Alignment.Center,
             ) { Icon(G.MoreVert, 17.9.dp) }
         }
+        if (!picking && chordSheet != null) ChordChips(item, Modifier.padding(top = top + 67.8.dp).graphicsLayer { alpha = shownOf() })
         Box(
             // While it grows or shrinks the growing panel already clips; clipping the list too cut off the card's lower lines.
-            Modifier.padding(top = top + 67.8.dp, bottom = 149.dp + lift).fillMaxSize().then(if (growing) Modifier else Modifier.clipToBounds()).graphicsLayer {
+            Modifier.padding(top = top + 67.8.dp + if (picking) 0.dp else chips, bottom = 149.dp + lift).fillMaxSize().then(if (growing) Modifier else Modifier.clipToBounds()).graphicsLayer {
                 val r = reveal()
                 alpha = if (canFly) (if (r < 1f && measured == null) 0f else 1f) else shownOf()
                 if (r < 1f && canFly && flyFrom != null && measured != null) {
                     val left = 1f - r
                     translationX = (flyFrom.left + 20.4.dp.toPx() - 16.4.dp.toPx()) * left
-                    translationY = (flyFrom.top + 58.dp.toPx() - ((top + 67.8.dp).toPx() + measured)) * left
+                    translationY = (flyFrom.top + 58.dp.toPx() - ((top + 67.8.dp + chips).toPx() + measured)) * left
                 }
             }.drawWithContent {
                 // The card shows nothing above its first line, so while the page grows (or shrinks) the lines above it come
@@ -187,7 +197,12 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
                     Spacer(Modifier.height(8.dp))
                     Txt(if (Store.flag("lrclib", true)) "They aren't in the file, on your server or on LRCLIB." else "Allow looking online in Settings to find more.", 14f, color = dim, lines = 3, align = TextAlign.Center)
                 }
-                is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back) else LyricList(state.words, dim, textEnd, tops) { LyricsOpen.ready = true }
+                is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back)
+                    else if (chordsShown && chordTimeline != null) {
+                        // The chords stand ready at once, so the page may grow.
+                        LaunchedEffect(Unit) { LyricsOpen.ready = true }
+                        ChordList(chordTimeline, dim, (Chords.at ?: Now.millis) + 300)
+                    } else LyricList(state.words, dim, textEnd, tops) { LyricsOpen.ready = true }
             }
         }
         if (picking) {

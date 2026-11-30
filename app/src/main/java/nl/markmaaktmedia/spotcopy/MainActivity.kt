@@ -137,6 +137,38 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
             // "sonoshost": only that speaker's household (the pretend speakers on the computer), so tests never reach real ones.
             intent.getStringExtra("sonoshost")?.let { Sonos.onlyHost = it; Sonos.discover() }
+            // Chords for screenshots: "chords" = sample or tint (the made-up sheet of Night Signal, chords green or in the
+            // words' colour), "playtitle" plays a song of this phone by its title, "chordsat" shows the chords at that
+            // millisecond, "chordpaste" opens Add chords with a made-up page from Ultimate Guitar.
+            intent.getStringExtra("chords")?.let { Chords.sample = true; Chords.allGreen = it == "green"; Chords.on = it != "off" }
+            // "chordimportdir": imports every file in that folder (one the app may read, such as its own files folder).
+            intent.getStringExtra("chordimportdir")?.let { dir ->
+                Chords.import(java.io.File(dir).listFiles().orEmpty().sortedBy { it.name }.map { f -> f.name to { runCatching { f.readText() }.getOrNull() } })
+            }
+            // "chordhistory": opens Chord history for the song that plays.
+            if (intent.getStringExtra("chordhistory") != null) Now.item?.let { Chords.history = it }
+            // "chordcard": opens that chord's card, as a tap on it does.
+            intent.getStringExtra("chordcard")?.let { Chords.card = it }
+            intent.getStringExtra("chordsat")?.toLongOrNull()?.let { Chords.at = it }
+            intent.getStringExtra("playtitle")?.let { title ->
+                lifecycleScope.launch {
+                    repeat(40) {
+                        val album = Lib.local.firstOrNull { a -> a.tracks.any { it.title == title } }
+                        if (album != null) {
+                            Now.play(Lib.open(Ref.AlbumOf(album.id)), album.tracks.indexOfFirst { it.title == title })
+                            kotlinx.coroutines.delay(1500)
+                            Chords.at?.let { Now.seekMs(it) }
+                            if (Now.playing) Now.toggle()
+                            return@launch
+                        }
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
+            }
+            if (intent.getStringExtra("chordpaste") != null) lifecycleScope.launch {
+                kotlinx.coroutines.delay(2500)
+                Now.item?.let { Chords.pasteText = Chords.PASTED; Chords.adding = it }
+            }
             // "update": preview (a pretend 9.9.9 that runs through every step without downloading), fail or clear.
             when (intent.getStringExtra("update")) {
                 "preview" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showPreview()
@@ -435,6 +467,9 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         // Read through a lambda and a derived state, so the app isn't built again on every frame of the animation.
         val lyricsShown by remember { androidx.compose.runtime.derivedStateOf { lyrics || grow.value > 0f } }
         if (lyricsShown && Now.item != null) Grow({ grow.value }, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = { grow.value }) }
+        Chords.adding?.let { AddChordsPage(it) { Chords.adding = null } }
+        Chords.imported?.let { ChordImportPage(it) { Chords.imported = null } }
+        Chords.history?.let { ChordHistoryPage(it) { Chords.history = null } }
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             // Lighter as a sheet is dragged down, as Spotify's.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
@@ -460,6 +495,12 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         Toaster(Modifier.align(Alignment.BottomCenter).zIndex(1f))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }
+        // How to play a chord, from a tap on it in the lyrics; back closes it.
+        val card = Chords.card
+        var lastCard by remember { mutableStateOf<String?>(null) }
+        if (card != null) lastCard = card
+        androidx.activity.compose.BackHandler(enabled = card != null) { Chords.card = null }
+        Slide(card != null, onDismiss = { Chords.card = null }) { lastCard?.let { ChordCardSheet(it) } }
     }
     }
 }
