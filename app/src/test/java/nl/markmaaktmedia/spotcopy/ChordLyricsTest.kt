@@ -76,7 +76,9 @@ class ChordLyricsTest {
         val words = lrc("Your coat still on the chair", "Stay a little longer")
         val c = make("{comment: Intro}\n{start_of_tab}\ne|-----0-----|\nB|---1---1---|\n{end_of_tab}\n[Am]Your coat still on the [F]chair\n{start_of_tab}\ne|--3--|\n{end_of_tab}\n[C]Stay a little [G]longer", words)
         val intro = c[0]!!.before.filter { it.kind == ChordKind.Tab }
-        assertEquals(listOf(0L, 0L), intro.map { it.ms })
+        // Its two lines are one block.
+        assertEquals(listOf(0L), intro.map { it.ms })
+        assertEquals(2, intro.single().text.lines().size)
         assertEquals(listOf(12_500L), c[1]!!.before.filter { it.kind == ChordKind.Tab }.map { it.ms })
         assertEquals(14, c.tabChars)
     }

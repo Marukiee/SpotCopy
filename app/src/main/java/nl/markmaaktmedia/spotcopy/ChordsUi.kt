@@ -541,16 +541,11 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
             line.text, modifier.opening(unfold).padding(top = 8.dp, bottom = 6.dp), color = dim.copy(alpha = 0.8f), fontSize = 14.sp, style = style,
         )
         ChordKind.Blank -> Spacer(Modifier.height(4.dp))
-        // Tab fits the screen: every tab line of the sheet gets the one size at which the widest fits (Mark, 2026-11-30).
-        ChordKind.Tab -> androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().padding(bottom = 2.dp)) {
-            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-            val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
-            val perChar = remember(measurer) { measurer.measure("0".repeat(20), mono).size.width / 20f }
-            val chars = maxOf(LocalTabChars.current, line.text.trimEnd().length, 1)
-            val size = (10f * constraints.maxWidth / (perChar * chars)).coerceIn(6.5f, 12f)
-            androidx.compose.material3.Text(
-                line.text.trimEnd(), color = text, fontSize = size.sp, lineHeight = (size * 1.3f).sp, style = TextStyle(fontFamily = FontFamily.Monospace), softWrap = false, maxLines = 1,
-            )
+        // Tab as a staff in the app's look; text that isn't string lines ("e|---") keeps the even cells.
+        ChordKind.Tab -> {
+            val staff = remember(line.text) { TabStaff.parse(line.text) }
+            if (staff != null) TabStaffView(staff, text, modifier.padding(top = 4.dp, bottom = 12.dp))
+            else TabBlock(line.text, text, modifier.padding(bottom = if (line.text.contains('\n')) 10.dp else 2.dp))
         }
         ChordKind.Chords -> FlowRow(modifier.opening(unfold).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             line.parts.forEach { p ->
@@ -595,6 +590,75 @@ private fun Modifier.opening(f: () -> Float) = this.layout { measurable, constra
     if (k >= 1f) return@layout layout(p.width, p.height) { p.place(0, 0) }
     val h = (p.height * k).roundToInt()
     layout(p.width, h) { p.placeWithLayer(0, h - p.height) { alpha = k * k } }
+}
+
+/**
+ * Tab, drawn in cells of one width so every dash, fret and bar line stands under the one above it, whatever the phone's
+ * "monospace" font really is (on Mark's Oppo it wasn't). A block (lines joined by newlines) that doesn't fit at a readable
+ * size is broken at its bar lines into staffs, as a tab book does, each later staff starting with the strings' names again
+ * (Mark, 2026-11-30). A single line gets the size [LocalTabChars] gives the whole sheet.
+ */
+@Composable
+fun TabBlock(text: String, color: Color, modifier: Modifier = Modifier) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 64)
+    val density = LocalDensity.current
+    val lines = remember(text) { text.split('\n').map { it.trimEnd() } }
+    val shared = LocalTabChars.current
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+        val width = constraints.maxWidth.toFloat()
+        val base = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+        // The cell: as wide as the widest of the characters tab uses, at 10 sp.
+        val cell10 = remember(measurer) { "0-|8Mme".maxOf { measurer.measure(it.toString(), base).size.width.toFloat() } }
+        val longest = lines.maxOfOrNull { it.length } ?: 1
+        val readable = 9f
+        val fitsAt = { chars: Int -> 10f * width / (cell10 * maxOf(chars, 1)) }
+        val staffs: List<IntRange> = if (lines.size == 1 && shared > 0) listOf(0 until longest)
+            else if (fitsAt(longest) >= readable) listOf(0 until longest)
+            else splitAtBars(lines, longest, maxChars = (10f * width / (cell10 * readable)).toInt())
+        val prefix = lines.firstOrNull { it.length > 2 && it[1] == '|' }?.let { 2 } ?: 0
+        val widest = staffs.withIndex().maxOf { (n, r) -> r.last - r.first + 1 + if (n > 0) prefix else 0 }
+        val size = (if (lines.size == 1 && shared > 0) fitsAt(maxOf(shared, longest)) else fitsAt(widest)).coerceIn(6.5f, 12f)
+        val style = base.copy(fontSize = size.sp)
+        val cell = cell10 * size / 10f
+        val lineH = with(density) { (size * 1.3f).sp.toPx() }
+        val gap = with(density) { 8.dp.toPx() }
+        val height = staffs.size * lines.size * lineH + (staffs.size - 1) * gap
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(with(density) { height.toDp() })) {
+            staffs.forEachIndexed { n, range ->
+                val top = n * (lines.size * lineH + gap)
+                lines.forEachIndexed { l, line ->
+                    val shown = (if (n > 0 && prefix > 0) line.take(prefix) else "") + line.substring(minOf(range.first, line.length), minOf(range.last + 1, line.length))
+                    shown.forEachIndexed { c, ch ->
+                        if (ch == ' ') return@forEachIndexed
+                        val t = measurer.measure(ch.toString(), style)
+                        drawText(t, color = color, topLeft = androidx.compose.ui.geometry.Offset(c * cell + (cell - t.size.width) / 2f, top + l * lineH + (lineH - t.size.height) / 2f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Where to break a block of tab: at bar lines (the first string line's "|"), each staff at most [maxChars] wide with the names. */
+private fun splitAtBars(lines: List<String>, longest: Int, maxChars: Int): List<IntRange> {
+    val strings = lines.firstOrNull { it.count { c -> c == '|' } >= 2 } ?: return listOf(0 until longest)
+    val bars = strings.indices.filter { strings[it] == '|' }
+    val prefix = if (strings.length > 2 && strings[1] == '|') 2 else 0
+    val out = mutableListOf<IntRange>()
+    var start = 0
+    while (start < longest) {
+        val room = maxChars - (if (out.isEmpty()) 0 else prefix)
+        // The furthest bar line that still fits; a staff always takes at least one bar.
+        val end = bars.lastOrNull { it > start + prefix && it - start + 1 <= room } ?: bars.firstOrNull { it > start + prefix } ?: (longest - 1)
+        val stop = if (longest - start <= room) longest - 1 else end
+        out += start..stop
+        start = stop + 1
+        if (start < longest && out.size > 1 || start < longest) {
+            // A later staff starts after the bar line it broke at; its names are added in front.
+            if (start < longest && strings.getOrNull(start - 1) == '|') { /* already past the bar line */ }
+        }
+    }
+    return out.filter { it.last >= it.first }
 }
 
 /** The longest tab line of the sheet on screen, so all its tab lines share the one size that fits the widest. */

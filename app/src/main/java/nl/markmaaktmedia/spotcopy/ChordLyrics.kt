@@ -70,7 +70,7 @@ data class ChordLyrics(val lines: List<LineChords>, val tabChars: Int = 0) {
             // lyric line (an intro from the start), so it lights up in its turn too.
             fun timedTabs(list: List<Extra>, from: Long, to: Long?): List<Extra> {
                 val start = list.mapNotNull { it.ms }.minOrNull() ?: if (to == null) from + 4_000 else if (from <= 0) 0 else (from + to) / 2
-                return list.map { if (it.kind == ChordKind.Tab && it.ms == null) it.copy(ms = start) else it }
+                return mergeTabs(list).map { if (it.kind == ChordKind.Tab && it.ms == null) it.copy(ms = start) else it }
             }
             val out = lyric.indices.map { i ->
                 val previous = (i - 1 downTo 0).firstOrNull { hasWords[it] }
@@ -90,6 +90,18 @@ data class ChordLyrics(val lines: List<LineChords>, val tabChars: Int = 0) {
             }
             val tabChars = timeline.rows.filter { it.line.kind == ChordKind.Tab }.maxOfOrNull { it.line.text.trimEnd().length } ?: 0
             return ChordLyrics(out, tabChars)
+        }
+
+        /** Lines of tab one after another become one block (its lines joined by newlines), so it can be laid out as one staff. */
+        private fun mergeTabs(list: List<Extra>): List<Extra> {
+            val out = mutableListOf<Extra>()
+            for (e in list) {
+                val last = out.lastOrNull()
+                if (e.kind == ChordKind.Tab && last != null && last.kind == ChordKind.Tab) {
+                    out[out.lastIndex] = last.copy(line = ChordLine(ChordKind.Tab, listOf(ChordPart(text = last.text + "\n" + e.text))))
+                } else out += e
+            }
+            return out
         }
 
         /** Whether [line] is the rest of the lyric line the sheet lines [so] far went with: together they fit it better. */
