@@ -928,8 +928,8 @@ private fun FolderRow(title: String, sub: String?, chosen: Boolean, onClick: () 
  * has): it opens from nothing as the chords come in, and closes as they go.
  */
 @Composable
-fun ChordExtraRow(line: ChordLine, dim: Color, unfold: () -> Float) {
-    Box(Modifier.opening(unfold)) { ChordRowView(line, now = false, sung = false, dim = dim, modifier = Modifier) }
+fun ChordExtraRow(line: ChordLine, dim: Color, unfold: () -> Float, now: Boolean = false) {
+    Box(Modifier.opening(unfold)) { ChordRowView(line, now = now, sung = false, dim = dim, modifier = Modifier, playing = now) }
 }
 
 /** Chords over the lyrics: as big and bold as the sheet's, in a room this high above each line of text. */

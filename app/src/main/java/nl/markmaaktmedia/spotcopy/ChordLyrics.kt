@@ -14,8 +14,14 @@ data class ChordLyrics(val lines: List<LineChords>) {
      */
     data class Placed(val at: Int, val chord: String, val exact: Boolean = true)
 
+    /** An extra row of the sheet between the lyric lines, with the time the sheet's timing gave it (null for part names). */
+    data class Extra(val line: ChordLine, val ms: Long? = null) {
+        val kind get() = line.kind
+        val text get() = line.text
+    }
+
     /** For one lyric line: extra rows before it, its chords, and (for the last line) extra rows after it. */
-    data class LineChords(val before: List<ChordLine> = emptyList(), val chords: List<Placed> = emptyList(), val after: List<ChordLine> = emptyList()) {
+    data class LineChords(val before: List<Extra> = emptyList(), val chords: List<Placed> = emptyList(), val after: List<Extra> = emptyList()) {
         val isEmpty get() = before.isEmpty() && chords.isEmpty() && after.isEmpty()
     }
 
@@ -29,8 +35,8 @@ data class ChordLyrics(val lines: List<LineChords>) {
             val hasWords = lyric.map { foldWords(it.text).isNotEmpty() }
             val taken = BooleanArray(lyric.size)
             val sheetFor = Array(lyric.size) { mutableListOf<ChordLine>() }
-            val before = Array(lyric.size) { mutableListOf<ChordLine>() }
-            val pending = mutableListOf<ChordLine>()
+            val before = Array(lyric.size) { mutableListOf<Extra>() }
+            val pending = mutableListOf<Extra>()
             var last = -1
             fun lineAt(ms: Long): Int? = lyric.indices.firstOrNull { lyric[it].ms == ms && hasWords[it] && !taken[it] }
                 ?: lyric.indices.firstOrNull { lyric[it].ms == ms && hasWords[it] }
@@ -47,7 +53,7 @@ data class ChordLyrics(val lines: List<LineChords>) {
                     line.kind == ChordKind.Blank -> {}
                     line.kind == ChordKind.Words && row.ms != null && !row.estimated -> {
                         val j = lineAt(row.ms)
-                        if (j == null) { pending += line; continue }
+                        if (j == null) { pending += Extra(line, row.ms); continue }
                         before[j] += pending
                         pending.clear()
                         sheetFor[j] += line
@@ -57,7 +63,7 @@ data class ChordLyrics(val lines: List<LineChords>) {
                     // A sheet line without a time of its own: the rest of the line before it (the sheet broke one lyric line in
                     // two), or a line only the sheet has, shown as an extra row.
                     line.kind == ChordKind.Words && last >= 0 && pending.isEmpty() && continues(sheetFor[last], line, reach(last)) -> sheetFor[last] += line
-                    else -> pending += line
+                    else -> pending += Extra(line, row.ms)
                 }
             }
             val out = lyric.indices.map { LineChords(before = before[it].toList()) }.toMutableList()

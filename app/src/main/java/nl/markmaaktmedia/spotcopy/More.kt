@@ -343,7 +343,22 @@ private fun LyricList(
     // Where each line sits in the list (not moved by the panel's slide), for the lyric card's lines to start from.
     val box = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val density = LocalDensity.current
-    val at = if (words.synced) words.lines.indexOfLast { it.ms <= Now.millis + 300 } else -1
+    val sungAt = if (words.synced) words.lines.indexOfLast { it.ms <= Now.millis + 300 } else -1
+    // With chords on, an intro or a line of only chords lights up in its turn (the time the sheet's timing gave it): then it
+    // is the row played now, not the lyric line before it.
+    val extras = remember(chords) {
+        chords?.lines?.flatMapIndexed { i, l ->
+            l.before.mapIndexed { n, e -> Triple(i, n, e) } + l.after.mapIndexed { n, e -> Triple(i, 1000 + n, e) }
+        }?.filter { it.third.ms != null && (it.third.kind == ChordKind.Chords || it.third.kind == ChordKind.Words) }.orEmpty()
+    }
+    val extraNow = if (chords == null || !Chords.on || !words.synced) null else {
+        val t = Now.millis + 300
+        val since = if (sungAt >= 0) words.lines[sungAt].ms else Long.MIN_VALUE
+        extras.lastOrNull { it.third.ms!! <= t && it.third.ms!! > since }
+    }
+    val lineNow = if (extraNow != null) -1 else sungAt
+    // The row the list holds in the middle: the lyric line sung now, or the one an extra row played now sits with.
+    val at = extraNow?.first ?: sungAt
     // Spotify keeps the line being sung with its top 325 dp below the top bar (the middle of the list), and glides there.
     val hold = with(density) { (324.6.dp - 22.9.dp).toPx() }
     var settled by remember { mutableStateOf(false) }
@@ -377,25 +392,29 @@ private fun LyricList(
     }
     LazyColumn(Modifier.onGloballyPositioned { box[0] = it }, state = list, contentPadding = PaddingValues(start = 16.4.dp, end = textEnd, top = 22.9.dp, bottom = 400.dp)) {
         itemsIndexed(words.lines) { i, line ->
-            val now = words.synced && i == at
+            val now = words.synced && i == lineNow
             val color by animateColorAsState(if (now || !words.synced) Color.White else dim, tween(160), label = "line")
             val size by androidx.compose.animation.core.animateFloatAsState(if (now) 25f else 20.7f, tween(250), label = "size")
             val lc = chords?.get(i)
             if (lc != null) {
-                // The same line as without chords; the chords open above it (and the sheet's extra rows around it).
+                // The same line as without chords; the chords open above it (and the sheet's extra rows around it). With
+                // chords on every line keeps one size: the line sung now only lights up, so it never wraps anew while the
+                // list glides (Mark, 2026-11-30); switching, it shrinks or grows along with the chords.
+                val k = unfold()
+                val shown = size + (20.7f - size) * k
                 Column {
-                    lc.before.forEach { ChordExtraRow(it, dim, unfold) }
-                    ChordLyricLine(line, i, words.synced, now, color, size, dim, lc.chords, unfold, tops, box)
-                    lc.after.forEach { ChordExtraRow(it, dim, unfold) }
+                    lc.before.forEachIndexed { n, e -> ChordExtraRow(e.line, dim, unfold, extraNow?.first == i && extraNow.second == n) }
+                    ChordLyricLine(line, i, words.synced, now, color, shown, dim, lc.chords, unfold, tops, box)
+                    lc.after.forEachIndexed { n, e -> ChordExtraRow(e.line, dim, unfold, extraNow?.first == i && extraNow.second == 1000 + n) }
                 }
                 return@itemsIndexed
             }
-            androidx.compose.material3.Text(
-                line.text.ifBlank { "\u266A" },
-                Modifier.fillMaxWidth().padding(bottom = 16.dp)
+            // Drawn word by word, so a line that wraps anew as it grows glides into its new lines (Mark, 2026-11-30).
+            LyricLineView(
+                line.text, size, color,
+                Modifier.padding(bottom = 16.dp)
                     .then(if (tops == null) Modifier else Modifier.onGloballyPositioned { c -> box[0]?.let { b -> val y = b.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).y; if (tops[i] != y) tops[i] = y } })
                     .then(if (words.synced) Modifier.press(0.98f) { Now.seekMs(line.ms) } else Modifier),
-                color = color, fontSize = size.sp, lineHeight = (size * 1.14f).sp, fontWeight = Bold, fontFamily = Sans, style = androidx.compose.ui.text.TextStyle(textGeometricTransform = narrow),
             )
         }
         if (!words.synced) item { Txt("These lyrics aren't synced to the song.", 13f, Modifier.padding(top = 24.dp), color = dim, lines = 2) }
@@ -412,50 +431,25 @@ private fun ChordLyricLine(
     line: Line, i: Int, synced: Boolean, now: Boolean, color: Color, size: Float, dim: Color, chords: List<ChordLyrics.Placed>, unfold: () -> Float,
     tops: androidx.compose.runtime.snapshots.SnapshotStateMap<Int, Float>?, box: Array<androidx.compose.ui.layout.LayoutCoordinates?>,
 ) {
-    val density = LocalDensity.current
     val has = chords.isNotEmpty()
-    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    // The chords and their room grow with the line: bigger on the line sung now (Mark, 2026-11-30).
-    val grow = size / 20.7f
-    val style = ChordOverStyle.copy(fontSize = (ChordOverStyle.fontSize.value * grow).sp)
-    val room = with(density) { (CHORD_ROOM_SP * grow).sp.toPx() }
-    val gap = with(density) { 6.dp.toPx() }
-    val reach = with(density) { 8.dp.toPx() }
+    val reach = with(LocalDensity.current) { 8.dp.toPx() }
     // As the sheet's: chords in the words' colour and green on the line sung now, or all green (Settings).
     val chordColor by animateColorAsState(
         if (!Chords.allGreen) (if (now) C.green else dim) else if (now) C.green else C.green.copy(alpha = 0.8f), tween(160), label = "chordover",
     )
     val down = remember { floatArrayOf(0f, 0f) }
-    val k = if (has) unfold() else 0f
-    androidx.compose.material3.Text(
-        line.text.ifBlank { "\u266A" },
-        Modifier.fillMaxWidth().padding(bottom = 16.dp)
+    val hits = remember { arrayOf<List<Pair<androidx.compose.ui.geometry.Rect, String>>>(emptyList()) }
+    LyricLineView(
+        line.text, size, color,
+        Modifier.padding(bottom = 16.dp)
             .then(if (tops == null) Modifier else Modifier.onGloballyPositioned { c -> box[0]?.let { b -> val y = b.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).y; if (tops[i] != y) tops[i] = y } })
             .then(if (has) Modifier.pointerInput(Unit) { awaitEachGesture { val d = awaitFirstDown(requireUnconsumed = false); down[0] = d.position.x; down[1] = d.position.y } } else Modifier)
             .then(if (synced || has) Modifier.press(0.98f) {
-                val hit = if (has && unfold() > 0.5f) layout?.let { l ->
-                    chordSpots(l, chords, 1f, measurer, style, room, gap).firstOrNull { s ->
-                        down[0] >= s.x - reach && down[0] <= s.x + s.text.size.width + reach && down[1] >= s.y - reach && down[1] <= s.y + s.text.size.height + reach
-                    }
-                } else null
-                if (hit != null) Chords.card = hit.name else if (synced) Now.seekMs(line.ms)
-            } else Modifier)
-            .then(if (has) Modifier.drawWithContent {
-                drawContent()
-                val l = layout ?: return@drawWithContent
-                val f = unfold()
-                if (f <= 0f) return@drawWithContent
-                for (s in chordSpots(l, chords, f, measurer, style, room, gap)) {
-                    drawText(s.text, color = chordColor, topLeft = androidx.compose.ui.geometry.Offset(s.x, s.y), alpha = f * f)
-                }
+                // A tap on a chord shows how to play it; anywhere else goes to the line, as always.
+                val hit = if (has && unfold() > 0.5f) hits[0].firstOrNull { (r, _) -> r.inflate(reach).contains(androidx.compose.ui.geometry.Offset(down[0], down[1])) } else null
+                if (hit != null) Chords.card = hit.second else if (synced) Now.seekMs(line.ms)
             } else Modifier),
-        color = color, fontSize = size.sp, lineHeight = (size * 1.14f + CHORD_ROOM_SP * grow * k).sp, fontWeight = Bold, fontFamily = Sans,
-        style = androidx.compose.ui.text.TextStyle(
-            textGeometricTransform = narrow,
-            lineHeightStyle = if (has) androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Bottom, androidx.compose.ui.text.style.LineHeightStyle.Trim.None) else null,
-        ),
-        onTextLayout = { layout = it },
+        chords = chords, chordColor = chordColor, unfold = unfold, spots = { hits[0] = it },
     )
 }
 
