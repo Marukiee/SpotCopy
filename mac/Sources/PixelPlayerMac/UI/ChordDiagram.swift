@@ -25,6 +25,11 @@ struct ChordName: View {
                 over = inside
                 settle()
             }
+            // A click opens the card at once, rather than going to the line the chord is on.
+            .onTapGesture {
+                guard !Debug.active else { return }
+                shown = true
+            }
             // Counted while open, so the lyrics hold still under the card; uncounted however it goes away.
             .onChange(of: shown) { _, open in count(open) }
             .onDisappear { count(false); shown = false }

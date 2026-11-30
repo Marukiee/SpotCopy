@@ -66,4 +66,23 @@ func chordLyricsChecks() {
     let plain = Lyrics(lines: [Lyrics.Line(text: "Tonight the city sleeps")])
     check(ChordLyrics.make(timeline: ChordTimeline.make(sheet: ChordPro.parse("[G]Tonight the city [D]sleeps"), lyrics: plain), lyrics: plain) == nil,
           "without synced lyrics the sheet is shown on its own")
+
+    // The line cut up for the Mac's layout: words in pieces where a chord falls inside one.
+    func placed(_ list: [(Int, String)]) -> [ChordLyrics.Placed] { list.map { ChordLyrics.Placed(at: $0.0, chord: $0.1) } }
+    let f1 = ChordFlow.make("Paper boats along", chords: placed([(0, "Am"), (13, "F")]))
+    check(f1.pieces.map(\.text) == ["Paper", "boats", "a", "long"], "a word is cut where a chord falls inside it")
+    check(f1.pieces.map(\.word) == [0, 1, 2, 2], "and both pieces stay one word, so it wraps whole")
+    check(f1.spots.map(\.piece) == [0, 3] && f1.spots.allSatisfy { !$0.end }, "each chord over the start of its piece")
+    check(f1.pieces.map(\.text).joined() == "Paperboatsalong", "no letter lost or doubled")
+    let f2 = ChordFlow.make("Your coat still", chords: placed([(4, "G"), (15, "D")]))
+    check(f2.spots.first.map { $0.piece == 0 && $0.end && !$0.last } == true, "a chord in the space after a word goes right after that word")
+    check(f2.spots.last.map { $0.piece == 2 && $0.end && $0.last } == true, "a chord after the last word goes after the line")
+    let f3 = ChordFlow.make("Slow down", chords: placed([(0, "C"), (0, "G")]))
+    check(f3.spots.count == 2 && f3.spots.allSatisfy { $0.piece == 0 }, "two chords on one letter both stay (the second moves right when drawn)")
+    check(ChordFlow.make("   ", chords: placed([(0, "C")])).pieces.isEmpty, "a line of only spaces has no pieces")
+
+    // The motion of the chords coming in: FastOutSlowIn, as on the phone.
+    check(ChordFlow.fastOutSlowIn(0) == 0 && ChordFlow.fastOutSlowIn(1) == 1, "the motion starts at 0 and ends at 1")
+    check(abs(ChordFlow.fastOutSlowIn(0.5) - 0.7742) < 0.01, "halfway in time it is about three quarters along")
+    check((1...99).allSatisfy { ChordFlow.fastOutSlowIn(Double($0) / 100) > ChordFlow.fastOutSlowIn(Double($0 - 1) / 100) }, "it only goes forward")
 }

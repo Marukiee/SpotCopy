@@ -8,48 +8,31 @@ final class ChordsModel {
     static let shared = ChordsModel()
     private static let env = ProcessInfo.processInfo.environment
 
-    /// Chords on or off as chosen (the button); `mounted` keeps the chords on screen while they go, `reveal` is how far
-    /// they have come in (0 to 1), animated: the plain lyrics give way to the sheet's words in the same place, then the
-    /// chords grow open between the lines (Mark, 2026-11-30: "nu is het zomaar ineens").
+    /// Chords on or off as chosen (the button).
     var on: Bool { didSet { if !Debug.active { UserDefaults.standard.set(on, forKey: "chords.on") } } }
-    var mounted: Bool
+    /// How far the chords have come in over the lyrics (0 to 1). Set frame by frame while they open or close, never by a
+    /// SwiftUI animation, so the views read a plain number and the line sung now stays in place each frame.
     var reveal: Double
-    /// Bumped with every arrival or leaving, so the lines keep the one played now in its place meanwhile.
-    var revealTick = 0
 
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    /// The chord lines opening (520 ms after 60 ms) and closing (300 ms), as on the phone.
-    static func revealCurve(arriving: Bool) -> Animation {
-        arriving ? .timingCurve(0.4, 0, 0.2, 1, duration: 0.52 * Motion.slow).delay(0.06 * Motion.slow)
-            : .timingCurve(0.4, 0, 0.2, 1, duration: 0.3 * Motion.slow)
-    }
-    /// The words of the lyrics and of the sheet changing places: short and even, so there is never a moment without
-    /// text and never long two texts over each other (Mark, 2026-11-30).
-    static var crossfade: Animation { .linear(duration: 0.16 * Motion.slow) }
+    private let clock = FrameClock()
 
-    /// Chords on or off from the button: animated, or at once with Reduce motion.
+    /// Chords on or off from the button: the chords open over the lyrics in 520 ms and close in 380 ms (FastOutSlowIn, as
+    /// on the phone); at once with Reduce motion. Only switching moves anything: opening the lyrics shows them as they are.
     func setOn(_ value: Bool, animated: Bool = true) {
         guard value != on else { return }
-        if !animated || Self.reduceMotion {
-            on = value; mounted = value; reveal = value ? 1 : 0
+        let target: Double = value ? 1 : 0
+        guard animated, !Self.reduceMotion else {
+            clock.stop()
+            on = value
+            reveal = target
             return
         }
-        if value {
-            // The words change places at once (short crossfade) while the chord lines open.
-            reveal = 0
-            withAnimation(Self.crossfade) { on = true; mounted = true }
-            DispatchQueue.main.async {
-                withAnimation(Self.revealCurve(arriving: true)) { self.reveal = 1; self.revealTick += 1 }
-            }
-        } else {
-            // The chord lines close first, then the words change back.
-            withAnimation(.easeOut(duration: 0.22 * Motion.slow)) { on = false }
-            withAnimation(Self.revealCurve(arriving: false)) {
-                reveal = 0; revealTick += 1
-            } completion: {
-                guard !self.on else { return }
-                withAnimation(Self.crossfade) { self.mounted = false }
-            }
+        // The sheet on its own (a song without synced lyrics) swaps with the lyrics in a short fade.
+        withAnimation(Motion.fade) { on = value }
+        let from = reveal
+        clock.run(duration: (value ? 0.52 : 0.38) * Motion.slow) { [weak self] t in
+            self?.reveal = from + (target - from) * ChordFlow.fastOutSlowIn(t)
         }
     }
     /// Every chord in Spotify's green; off (the default), the chords take the colour of the words and the line playing
@@ -84,7 +67,6 @@ final class ChordsModel {
         let startOn = Debug.active ? false : defaults.bool(forKey: "chords.on")
         on = startOn
         // Opening the lyrics with chords on shows them at once; only switching animates.
-        mounted = startOn
         reveal = startOn ? 1 : 0
         allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
         if Debug.active {
@@ -143,6 +125,7 @@ final class ChordsModel {
                 self.sharedPlays = others
                 self.found.removeAll()
                 self.timelines.removeAll()
+                self.laidOut.removeAll()
                 // This Mac's own file, also the first time a folder is chosen (it takes along what was set before).
                 self.writePlays()
             }
@@ -179,6 +162,7 @@ final class ChordsModel {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         plays[Self.songKey(song)] = PlayStates.State(capo: capo, transpose: transpose, changed: max(now, (play(for: song)?.changed ?? 0) + 1))
         timelines.removeAll()
+        laidOut.removeAll()
         writePlays()
     }
 
@@ -293,10 +277,28 @@ final class ChordsModel {
     /// tick of the position.
     func timeline(for song: Song, lyrics: Lyrics?) -> ChordTimeline? {
         guard let sheet = shapes(for: song) else { return nil }
-        let key = "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
+        let key = timelineKey(song, sheet: sheet, lyrics: lyrics)
         if let known = timelines[key] { return known }
         let made = ChordTimeline.make(sheet: sheet, lyrics: lyrics, duration: Double(song.seconds))
         timelines[key] = made
+        return made
+    }
+
+    private func timelineKey(_ song: Song, sheet: ChordSheet, lyrics: Lyrics?) -> String {
+        "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
+    }
+
+    /// The song's chords laid on the lyrics' own lines, for synced lyrics; nil when there are none or the sheet doesn't
+    /// fit them (then the sheet is shown on its own). The same whether chords are on or off, so switching them changes
+    /// no line. Worked out once per song, capo, transposition and lyrics; read again with the folder.
+    @ObservationIgnored private var laidOut: [String: ChordLyrics?] = [:]
+
+    func laid(for song: Song, lyrics: Lyrics?) -> ChordLyrics? {
+        guard let lyrics, lyrics.isSynced, let sheet = shapes(for: song) else { return nil }
+        let key = timelineKey(song, sheet: sheet, lyrics: lyrics)
+        if let known = laidOut[key] { return known }
+        let made = timeline(for: song, lyrics: lyrics).flatMap { ChordLyrics.make(timeline: $0, lyrics: lyrics) }
+        laidOut[key] = .some(made)
         return made
     }
 
@@ -363,23 +365,21 @@ let sampleTimedLyrics = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Lin
 
 // MARK: The lines
 
-/// Chord names in small over the words, each over the letter it is played on; the line played now in full colour, the
-/// way the lyrics show it. Synced lyrics give the times; without them the sheet is shown whole.
+/// The chord sheet on its own, for a song whose lyrics aren't synced (or that has none): chord names in small over the
+/// words, each over the letter it is played on. Synced lyrics get their chords on their own lines instead
+/// (ChordLyricText), so this shows only untimed sheets in practice; it follows the song as far as it is along.
 struct ChordLines: View {
     let timeline: ChordTimeline
     let current: Int?
     /// How far the song is (0 to 1), so an untimed sheet scrolls along with it.
     var progress: Double = 0
     var size: CGFloat = 30
-    /// Hidden until scrolled to the line played now, when the lyrics open with chords on. Switched on, it shows at once:
-    /// its words take the place of the lyrics' words, so there is never a moment without text.
-    @LocalState private var placed = ChordsModel.shared.reveal < 1
+    @LocalState private var placed = false
 
     var body: some View {
         let follow = timeline.synced
         ScrollViewReader { proxy in
-            // The same spacing and resting place as the plain lyrics, so the words land where the lyrics were.
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: size * 0.55) {
                 if follow {
                     Color.clear
                         .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.35 - size * 0.55) }
@@ -387,14 +387,9 @@ struct ChordLines: View {
                 }
                 ForEach(timeline.rows.indices, id: \.self) { i in
                     let row = timeline.rows[i]
-                    // The gap before a line: the lyrics' gap before words, and before what only the chords bring (part
-                    // names, chord lines, blank lines, tab) a gap that grows with them, so the words start where the
-                    // lyrics' words were.
-                    let words = row.line.kind == .words
-                    ChordRow(row: row, size: size,
+                    ChordRow(line: row.line, time: row.time, size: size,
                              state: !follow || i == current ? .now : i < (current ?? -1) ? .sung : .coming,
-                             playing: follow && i == current, reveal: ChordsModel.shared.reveal)
-                        .padding(.top, i == 0 && !follow ? 0 : size * 0.55 * (words ? 1 : ChordsModel.shared.reveal))
+                             playing: follow && i == current)
                         .id(i)
                 }
             }
@@ -409,14 +404,6 @@ struct ChordLines: View {
                 guard follow, ChordsModel.shared.openCards == 0 else { return }
                 withAnimation(Motion.panel) {
                     if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
-                }
-            }
-            // While the chords grow open or close, the line played now stays where it is: the scroll moves along with
-            // the same curve.
-            .onChange(of: ChordsModel.shared.revealTick) { _, _ in
-                guard follow, let current else { return }
-                withAnimation(ChordsModel.revealCurve(arriving: ChordsModel.shared.reveal > 0.5)) {
-                    proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35))
                 }
             }
             // And catch up when a card closes.
@@ -438,31 +425,30 @@ struct ChordLines: View {
 
 enum LineState { case sung, now, coming }
 
-/// One row of a chord sheet: a part's name, a line of chords, or words with their chords over them.
-private struct ChordRow: View {
-    let row: ChordTimeline.Row
+/// One row of a chord sheet: a part's name, a line of chords, tab, or words with their chords over them. A row with a
+/// time is a place in the song: a click goes there.
+struct ChordRow: View {
+    let line: ChordSheet.Line
+    var time: Double? = nil
     let size: CGFloat
     let state: LineState
     /// The line played now (only when the sheet follows the song).
     var playing = false
-    /// How far the chords have come in: what only the chords bring (their names, part names, chord lines) grows from
-    /// nothing; the words stand as they are.
-    var reveal: Double = 1
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
-    private var chordSize: CGFloat { (size * 0.52).rounded() }
+    private var chordSize: CGFloat { ChordLyricStyle.chordSize(size) }
 
     var body: some View {
         content
             .contentShape(Rectangle())
             .onHover { inside in
-                guard row.time != nil, !Debug.active else { return }
+                guard time != nil, !Debug.active else { return }
                 hovering = inside
                 if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
             }
             .onTapGesture {
-                guard let time = row.time else { return }
+                guard let time else { return }
                 model.seek(to: time)
                 if !model.isPlaying { model.setPlaying(true) }
             }
@@ -470,37 +456,20 @@ private struct ChordRow: View {
     }
 
     @ViewBuilder private var content: some View {
-        let line = row.line
         switch line.kind {
         case .section:
-            GrowLayout(progress: reveal) {
-                Text(line.text)
-                    .font(.mix(size * 0.5, .bold))
-                    .foregroundStyle(state == .now ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
-                    .padding(.top, size * 0.35)
-            }
-            .opacity(reveal * reveal)
+            Text(line.text)
+                .font(.mix(size * 0.5, .bold))
+                .foregroundStyle(state == .now ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                .padding(.top, size * 0.35)
         case .blank:
             Color.clear.frame(height: 1)
         case .tab:
-            GrowLayout(progress: reveal) {
-                Text(line.text)
-                    .font(.system(size: size * 0.45, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-            }
-            .opacity(reveal * reveal)
+            Text(line.text)
+                .font(.system(size: size * 0.45, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .fixedSize()
         case .chords:
-            GrowLayout(progress: reveal) {
-                chordLine(line)
-            }
-            .opacity(reveal * reveal)
-        case .words:
-            wordsLine(line)
-        }
-    }
-
-    private func chordLine(_ line: ChordSheet.Line) -> some View {
             FlowLayout(spacing: chordSize * 0.9, lineSpacing: 4) {
                 ForEach(Array(line.parts.enumerated()), id: \.offset) { _, part in
                     if let chord = part.chord {
@@ -512,36 +481,35 @@ private struct ChordRow: View {
                     }
                 }
             }
+        case .words:
+            wordsLine
+        }
     }
 
-    @ViewBuilder private func wordsLine(_ line: ChordSheet.Line) -> some View {
-            let hasChords = !line.chords.isEmpty
-            FlowLayout(spacing: size * 0.26, lineSpacing: size * 0.12) {
-                ForEach(Array(ChordWords.split(line.parts).enumerated()), id: \.offset) { _, word in
-                    HStack(alignment: .top, spacing: 0) {
-                        ForEach(Array(word.enumerated()), id: \.offset) { _, piece in
-                            VStack(alignment: .leading, spacing: 0) {
-                                if hasChords {
-                                    // The chord comes down onto its syllable as its line grows open.
-                                    GrowLayout(progress: reveal, widthToo: true) {
-                                        if let chord = piece.chord {
-                                            ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
-                                                .padding(.trailing, chordSize * 0.4)
-                                        } else {
-                                            Text(" ").font(.mix(chordSize, .bold)).fixedSize()
-                                        }
-                                    }
-                                    .opacity(reveal * reveal)
+    private var wordsLine: some View {
+        let hasChords = !line.chords.isEmpty
+        return FlowLayout(spacing: size * 0.26, lineSpacing: size * 0.12) {
+            ForEach(Array(ChordWords.split(line.parts).enumerated()), id: \.offset) { _, word in
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(word.enumerated()), id: \.offset) { _, piece in
+                        VStack(alignment: .leading, spacing: 0) {
+                            if hasChords {
+                                if let chord = piece.chord {
+                                    ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
+                                        .padding(.trailing, chordSize * 0.4)
+                                } else {
+                                    Text(" ").font(.mix(chordSize, .bold)).fixedSize()
                                 }
-                                Text(piece.text)
-                                    .font(.mix(size, .bold))
-                                    .foregroundStyle(textStyle)
-                                    .fixedSize()
                             }
+                            Text(piece.text)
+                                .font(.mix(size, .bold))
+                                .foregroundStyle(textStyle)
+                                .fixedSize()
                         }
                     }
                 }
             }
+        }
     }
 
     private var textStyle: AnyShapeStyle {
@@ -600,13 +568,10 @@ enum ChordWords {
     }
 }
 
-
-/// Lays out its one view at a share of its height (0 nothing, 1 all), bottom aligned, so the chords grow open between the
-/// lines when they come in and close when they go. With `widthToo` it takes no room across either until it grows, so the
-/// words stand where the plain lyrics had them.
+/// Lays out its one view at a share of its height (0 nothing, 1 all), bottom aligned, so what only the chords bring grows
+/// open between the lyric lines when they come in and closes when they go.
 struct GrowLayout: Layout {
     var progress: Double
-    var widthToo = false
 
     var animatableData: Double {
         get { progress }
@@ -617,7 +582,7 @@ struct GrowLayout: Layout {
         guard let child = subviews.first else { return .zero }
         let size = child.sizeThatFits(proposal)
         let share = CGFloat(max(0, min(1, progress)))
-        return CGSize(width: widthToo ? size.width * share : size.width, height: size.height * share)
+        return CGSize(width: size.width, height: size.height * share)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

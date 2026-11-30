@@ -52,7 +52,8 @@ enum LyricsLoader {
 }
 
 /// Lyrics in large type: the line sung now in full colour, the ones before it faded, the ones after it waiting.
-/// Synced lyrics follow the song and keep the current line in view; plain lyrics are shown whole.
+/// Synced lyrics follow the song and keep the current line in view; plain lyrics are shown whole. A song with chords
+/// has them on the lyrics' own lines (synced lyrics), or shows its chord sheet in their place (no synced lyrics).
 struct LyricsLines: View {
     var size: CGFloat = 40
     @Environment(PlayerModel.self) private var model
@@ -67,17 +68,13 @@ struct LyricsLines: View {
 
     var body: some View {
         let song = model.current
+        let chords = ChordsModel.shared
         VStack(alignment: .leading, spacing: 0) {
-            if ChordsModel.shared.mounted, Library.shared.isSample || loaded?.songID == song.id,
-               let timeline = ChordsModel.shared.timeline(for: song, lyrics: Library.shared.isSample ? sampleTimedLyrics : loaded?.lyrics) {
-                // Chords over the words, timed by the lyrics when they are synced; otherwise the sheet scrolls along.
-                // The words as large as the plain lyrics, so switching keeps them in place.
-                let at = Library.shared.isSample ? 21 : model.position + 0.1
-                ChordLines(timeline: timeline, current: timeline.index(at: at),
-                           progress: song.seconds > 0 ? at / Double(song.seconds) : 0, size: size)
-                    .transition(.opacity)
-            } else if Library.shared.isSample {
-                if ProcessInfo.processInfo.environment["PP_SAMPLE_SYNCED"] != nil {
+            if Library.shared.isSample {
+                if let laid = chords.laid(for: song, lyrics: sampleTimedLyrics) {
+                    // The sample chords on the sample lyrics, halfway through the song, for the design shots.
+                    lines(sampleTimedLyrics, current: sampleTimedLyrics.index(at: 21), follow: true, chords: laid, fixed: 21)
+                } else if ProcessInfo.processInfo.environment["PP_SAMPLE_SYNCED"] != nil {
                     // A scripted check of opening synced lyrics halfway through a song: a line every 12 seconds.
                     let timed = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Line(time: Double($0.offset * 12), text: $0.element) })
                     lines(timed, current: timed.index(at: model.position + 0.1), follow: true)
@@ -88,7 +85,16 @@ struct LyricsLines: View {
             } else if song.id.isEmpty {
                 empty
             } else if let loaded, loaded.songID == song.id {
-                if let lyrics = loaded.lyrics {
+                if let lyrics = loaded.lyrics, let laid = chords.laid(for: song, lyrics: lyrics) {
+                    // The same lines with chords on or off: switching only opens or closes room above them.
+                    lines(lyrics, current: lyrics.index(at: model.position + 0.1), follow: true, chords: laid)
+                        .transition(.opacity)
+                } else if chords.on, let timeline = chords.timeline(for: song, lyrics: loaded.lyrics) {
+                    // No synced lyrics to lay the chords on: the sheet on its own, scrolling along with the song.
+                    ChordLines(timeline: timeline, current: timeline.index(at: model.position + 0.1),
+                               progress: song.seconds > 0 ? (model.position + 0.1) / Double(song.seconds) : 0, size: size)
+                        .transition(.opacity)
+                } else if let lyrics = loaded.lyrics {
                     lines(lyrics, current: lyrics.index(at: model.position + 0.1), follow: lyrics.isSynced)
                         .transition(.opacity)
                 } else {
@@ -113,7 +119,9 @@ struct LyricsLines: View {
             .foregroundStyle(.secondary)
     }
 
-    private func lines(_ lyrics: Lyrics, current: Int?, follow: Bool) -> some View {
+    /// The lines. With `chords`, each line has its chords over its own words and the sheet's extra rows around it; they
+    /// open and close with the chords. `fixed` is the moment shown instead of the song's (the design shots).
+    private func lines(_ lyrics: Lyrics, current: Int?, follow: Bool, chords: ChordLyrics? = nil, fixed: Double? = nil) -> some View {
         // Plain lyrics have no line that is sung now: all of it reads in full colour.
         let plain = !lyrics.isSynced && current == nil
         return ScrollViewReader { proxy in
@@ -126,19 +134,34 @@ struct LyricsLines: View {
                         .id(-1)
                 }
                 ForEach(lyrics.lines.indices, id: \.self) { i in
-                    LyricLine(line: lyrics.lines[i], size: size,
-                              state: plain || i == current ? .now : i < (current ?? -1) ? .sung : .coming)
-                        .id(i)
+                    let state: LyricLine.State = plain || i == current ? .now : i < (current ?? -1) ? .sung : .coming
+                    if let laid = chords?[i], !laid.isEmpty {
+                        let sung = (current ?? -1) >= i
+                        VStack(alignment: .leading, spacing: 0) {
+                            ChordExtraRows(lines: laid.before, size: size, sung: sung)
+                            if !laid.chords.isEmpty { ChordRoom(size: size) }
+                            LyricLine(line: lyrics.lines[i], size: size, state: state, chords: laid.chords)
+                                .id(i)
+                            ChordExtraRows(lines: laid.after, size: size, sung: sung, after: true)
+                        }
+                    } else {
+                        LyricLine(line: lyrics.lines[i], size: size, state: state)
+                            .id(i)
+                    }
                 }
             }
             .opacity(follow && !placed ? 0 : 1)
+            // While the chords open or close, the line sung now stays where it is.
+            .background {
+                if follow, chords != nil { ChordHold(proxy: proxy, current: current) }
+            }
             .onAppear {
                 guard follow else { placed = true; return }
                 placed = false
                 // The line sung at that moment, read again each time: the panel is still sliding in at first, and a scroll
                 // asked for before it is laid out is lost, so the lyrics started at the top (Mark, 2026-11-29).
                 let land = {
-                    if let line = lyrics.index(at: model.position + 0.1) { proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.35)) }
+                    if let line = lyrics.index(at: fixed ?? model.position + 0.1) { proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.35)) }
                     else { proxy.scrollTo(-1, anchor: .top) }
                 }
                 land()
@@ -151,9 +174,17 @@ struct LyricsLines: View {
             }
             .onDisappear { placed = false }
             .onChange(of: current) { _, line in
-                guard follow else { return }
+                // While a chord card is open the lines hold still, so the card stays by its chord.
+                guard follow, ChordsModel.shared.openCards == 0 else { return }
                 withAnimation(Motion.panel) {
                     if let line { proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
+                }
+            }
+            // And catch up when a card closes.
+            .onChange(of: ChordsModel.shared.openCards) { _, open in
+                guard follow, open == 0 else { return }
+                withAnimation(Motion.panel) {
+                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
         }
@@ -161,32 +192,51 @@ struct LyricsLines: View {
 }
 
 /// One line of lyrics. A timed line is a place in the song: a click goes there, and under the pointer it lights up a little.
+/// With chords, its words are laid out with the chords over them; the words stay exactly where they are as the chords come
+/// and go.
 private struct LyricLine: View {
     enum State { case sung, now, coming }
     let line: Lyrics.Line
     let size: CGFloat
     let state: State
+    var chords: [ChordLyrics.Placed] = []
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
     var body: some View {
-        // A timed empty line is a pause in the singing.
-        Text(line.text.isEmpty && line.time != nil ? "\u{266A}" : line.text)
-            .font(.mix(size, .bold))
-            .foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
-            .contentShape(Rectangle())
-            .onHover { inside in
-                guard line.time != nil, !Debug.active else { return }
-                hovering = inside
-                if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-            }
-            .onTapGesture {
-                guard let time = line.time else { return }
-                model.seek(to: time)
-                if !model.isPlaying { model.setPlaying(true) }
-            }
-            .animation(Motion.fade, value: hovering)
+        if chords.isEmpty {
+            // A timed empty line is a pause in the singing.
+            Text(line.text.isEmpty && line.time != nil ? "\u{266A}" : line.text)
+                .font(.mix(size, .bold))
+                .foregroundStyle(color)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+                .onHover(perform: hover)
+                .onTapGesture(perform: seek)
+                .animation(Motion.fade, value: hovering)
+        } else {
+            // The words take the pointer and clicks as a plain line does; a chord shows how to play it.
+            ChordLyricText(text: line.text, chords: chords, size: size, color: color, chordStyle: chordStyle)
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onHover(perform: hover)
+                        .onTapGesture(perform: seek)
+                }
+                .animation(Motion.fade, value: hovering)
+        }
+    }
+
+    private func hover(_ inside: Bool) {
+        guard line.time != nil, !Debug.active else { return }
+        hovering = inside
+        if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+    }
+
+    private func seek() {
+        guard let time = line.time else { return }
+        model.seek(to: time)
+        if !model.isPlaying { model.setPlaying(true) }
     }
 
     private var color: AnyShapeStyle {
@@ -194,6 +244,16 @@ private struct LyricLine: View {
         case .now: AnyShapeStyle(.primary)
         case .sung: hovering ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary)
         case .coming: hovering ? AnyShapeStyle(Color.primary.opacity(0.8)) : AnyShapeStyle(.secondary)
+        }
+    }
+
+    /// As on the chord sheet: the chords in the colour of the words and green on the line sung now, or all green (Settings).
+    private var chordStyle: AnyShapeStyle {
+        guard ChordsModel.shared.allGreen else { return state == .now ? AnyShapeStyle(PP.primary) : color }
+        switch state {
+        case .now: return AnyShapeStyle(PP.primary)
+        case .sung: return AnyShapeStyle(PP.primary.opacity(0.45))
+        case .coming: return AnyShapeStyle(PP.primary.opacity(0.75))
         }
     }
 }

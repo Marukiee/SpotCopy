@@ -211,3 +211,75 @@ public struct ChordLyrics: Equatable, Sendable {
         return result.map { list in list.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element) }
     }
 }
+
+/// A lyric line cut up for the chords: its words in pieces, each piece starting where a chord is played inside a word,
+/// and each chord with the piece it goes over.
+public struct ChordFlow: Equatable, Sendable {
+    public struct Piece: Equatable, Sendable {
+        public var word: Int
+        public var text: String
+    }
+
+    public struct Spot: Equatable, Sendable {
+        public var piece: Int
+        public var end: Bool
+        public var last: Bool
+        public var chord: String
+    }
+
+    public var pieces: [Piece] = []
+    public var spots: [Spot] = []
+
+    public static func make(_ text: String, chords: [ChordLyrics.Placed]) -> ChordFlow {
+        let characters = Array(text)
+        var words: [(start: Int, end: Int)] = []
+        var i = 0
+        while i < characters.count {
+            if characters[i].isWhitespace { i += 1; continue }
+            let start = i
+            while i < characters.count, !characters[i].isWhitespace { i += 1 }
+            words.append((start, i))
+        }
+        guard !words.isEmpty else { return ChordFlow() }
+        var out = ChordFlow()
+        // Where each piece starts in the text, and each word's last piece.
+        var pieceAt: [Int: Int] = [:]
+        var lastPiece: [Int] = []
+        for (w, word) in words.enumerated() {
+            let cuts = Set(chords.map(\.at).filter { $0 > word.start && $0 < word.end }).sorted()
+            var from = word.start
+            for cut in cuts + [word.end] {
+                pieceAt[from] = out.pieces.count
+                out.pieces.append(Piece(word: w, text: String(characters[from..<cut])))
+                from = cut
+            }
+            lastPiece.append(out.pieces.count - 1)
+        }
+        for placed in chords {
+            let at = max(0, placed.at)
+            if let piece = pieceAt[at] {
+                out.spots.append(Spot(piece: piece, end: false, last: false, chord: placed.chord))
+            } else if at < words[0].start {
+                out.spots.append(Spot(piece: 0, end: false, last: false, chord: placed.chord))
+            } else {
+                // In the spaces after a word, or after the last one: right after that word.
+                let w = words.lastIndex { $0.end <= at } ?? 0
+                out.spots.append(Spot(piece: lastPiece[w], end: true, last: w == words.count - 1, chord: placed.chord))
+            }
+        }
+        return out
+    }
+
+    /// Android's FastOutSlowIn, cubic-bezier(0.4, 0, 0.2, 1): how far along the motion is at share `x` of its time.
+    public static func fastOutSlowIn(_ x: Double) -> Double {
+        guard x > 0 else { return 0 }
+        guard x < 1 else { return 1 }
+        func curve(_ t: Double, _ a: Double, _ b: Double) -> Double { 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t }
+        var low = 0.0, high = 1.0
+        for _ in 0..<40 {
+            let mid = (low + high) / 2
+            if curve(mid, 0.4, 0.2) < x { low = mid } else { high = mid }
+        }
+        return curve((low + high) / 2, 0, 1)
+    }
+}
