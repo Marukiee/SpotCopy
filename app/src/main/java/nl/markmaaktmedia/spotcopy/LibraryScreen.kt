@@ -5,6 +5,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,12 +110,18 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onCreate: () -> Unit
             }
         }
         if (Lib.empty) { Empty(start); return@Column }
+        // As Spotify's: 10 dp more under the chips, where the list ends; once it scrolls, a line with a soft edge there.
+        Spacer(Modifier.height(10.dp))
         // The sort row is the list's first row, so it scrolls away with the list while the title and chips stay (Spotify).
         val sortRow: @Composable () -> Unit = { SortRow(sort, grid) { grid = !grid } }
         val nothing = query.isNotEmpty() && shelf.isEmpty()
+        val gridState = rememberLazyListState()
+        val scrolled by remember { androidx.compose.runtime.derivedStateOf { (if (grid) gridState else list).let { it.firstVisibleItemIndex > 0 || it.firstVisibleItemScrollOffset > 0 } } }
+        val edge by androidx.compose.animation.core.animateFloatAsState(if (scrolled) 1f else 0f, androidx.compose.animation.core.tween(160), label = "edge")
+        Box(Modifier.fillMaxSize()) {
         AnimatedContent(grid, transitionSpec = { fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut) }, label = "shelf") { g ->
             if (g) {
-                val state = rememberLazyListState()
+                val state = gridState
                 ScrollsToTop(2, state)
                 KeyboardAwayOnScroll(state)
                 LazyColumn(state = state, contentPadding = PaddingValues(bottom = 190.dp)) {
@@ -137,6 +145,11 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onCreate: () -> Unit
                         LibraryRow(c, pick.pinned) { open(c.ref) }
                     }
                 }
+            }
+        }
+            if (edge > 0f) Column(Modifier.fillMaxWidth().graphicsLayer { alpha = edge }) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black))
+                Box(Modifier.fillMaxWidth().height(6.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
             }
         }
     }
@@ -171,7 +184,8 @@ private fun ShelfPick.matches(q: String): Boolean {
 @Composable
 private fun SortRow(sort: Int, grid: Boolean, onGrid: () -> Unit) {
     // 32 dp of room under 21.5 dp: the 44 dp row stands out 6 dp above and below it, its middle where it always was.
-    Box(Modifier.fillMaxWidth().padding(top = 21.5.dp).height(32.dp)) {
+    // 10 dp of the room above is now under the chips (the list starts there), so the row sits where it always did.
+    Box(Modifier.fillMaxWidth().padding(top = 11.5.dp).height(32.dp)) {
         Row(Modifier.fillMaxWidth().requiredHeight(44.dp).padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.height(44.dp).label("Sort by").press(0.95f) { Ask.open = Ask.Kind.Sort }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(G.Sort, 16.dp)
