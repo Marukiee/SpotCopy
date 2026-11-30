@@ -10,8 +10,8 @@ android {
         applicationId = "nl.markmaaktmedia.spotcopy"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.5.2"
+        versionCode = 8
+        versionName = "0.5.3"
     }
     buildTypes {
         // Releases are signed with the key every build on Mark's phone had so far (this Mac's debug key, also v0.3.0 and

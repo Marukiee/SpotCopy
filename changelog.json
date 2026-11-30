@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.5.3",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Sonos groups up close",
+      "new": [
+        "A group shows its rooms with volume",
+        "Swipe search songs into the queue"
+      ]
+    },
+    "nl": {
+      "title": "Sonos-groepen van dichtbij",
+      "new": [
+        "Een groep toont zijn kamers met volume",
+        "Nummers in Zoeken naar de wachtrij vegen"
+      ]
+    }
+  },
+  {
     "version": "0.5.2",
     "date": "2026-11-30",
     "en": {
