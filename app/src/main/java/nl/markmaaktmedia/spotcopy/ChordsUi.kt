@@ -520,6 +520,9 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
         }
         ChordKind.Words -> {
             val hasChords = line.chords.isNotEmpty()
+            // The line played now is as big as in the lyrics (25) while the chord rows are closed, and grows or shrinks to
+            // the sheet's size along with them, so switching chords never makes it jump (Mark, 2026-11-30).
+            val wordSize = if (playing) 25f + (20.7f - 25f) * unfold() else 20.7f
             FlowRow(modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.5.dp)) {
                 chordWords(line.parts).forEach { word ->
                     Row {
@@ -530,7 +533,7 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
                                     color = chord, fontSize = 15.sp, lineHeight = 18.sp, style = style, softWrap = false,
                                 )
                                 androidx.compose.material3.Text(
-                                    piece.text, color = text, fontSize = 20.7.sp, lineHeight = (20.7f * 1.14f).sp, style = style, softWrap = false,
+                                    piece.text, color = text, fontSize = wordSize.sp, lineHeight = (wordSize * 1.14f).sp, style = style, softWrap = false,
                                 )
                             }
                         }
