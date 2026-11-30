@@ -314,8 +314,9 @@ fun RoomSheet(uuid: String, group: Boolean = false, from: String? = null, done: 
         }
         Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2A2A2A)))
         // The group as a whole: play on all its rooms, or take them apart.
-        if (Sonos.active?.uuid != room.uuid) RoomRow("Play here") { toConnect(); Sonos.expect("group:" + room.uuid, true); Sonos.playGroup(room) }
-        RoomRow("Ungroup") { toConnect(); rooms.filter { it.uuid != room.uuid }.forEach { Sonos.expect(it.uuid, false) }; Sonos.ungroup(room) }
+        // In line with the rooms' icons above them.
+        if (Sonos.active?.uuid != room.uuid) RoomRow("Play here", start = 20.dp) { toConnect(); Sonos.expect("group:" + room.uuid, true); Sonos.playGroup(room) }
+        RoomRow("Ungroup", start = 20.dp) { toConnect(); rooms.filter { it.uuid != room.uuid }.forEach { Sonos.expect(it.uuid, false) }; Sonos.ungroup(room) }
         Spacer(Modifier.height(8.dp))
         return
     }
@@ -329,8 +330,8 @@ fun RoomSheet(uuid: String, group: Boolean = false, from: String? = null, done: 
 }
 
 @Composable
-private fun RoomRow(text: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(horizontal = 12.2.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun RoomRow(text: String, start: androidx.compose.ui.unit.Dp = 12.2.dp, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f, onClick).padding(start = start, end = 12.2.dp), verticalAlignment = Alignment.CenterVertically) {
         Txt(text, 16f)
     }
 }
