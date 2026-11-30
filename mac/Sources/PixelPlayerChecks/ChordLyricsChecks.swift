@@ -1,0 +1,69 @@
+import Foundation
+@testable import PixelPlayerKit
+
+/// The sheet's chords moved onto the lyrics' own lines, so switching chords on changes no word. The same cases as
+/// Android's ChordLyricsTest. All made up.
+func chordLyricsChecks() {
+    func lrc(_ lines: [String]) -> Lyrics {
+        Lyrics(lines: lines.enumerated().map { Lyrics.Line(time: 10 + Double($0.offset) * 5, text: $0.element) })
+    }
+    func make(_ sheet: String, _ lyrics: Lyrics) -> ChordLyrics? {
+        ChordLyrics.make(timeline: ChordTimeline.make(sheet: ChordPro.parse(sheet), lyrics: lyrics), lyrics: lyrics)
+    }
+    /// The chords of a line as "chord@word": which word of the lyric line each one lands on.
+    func on(_ c: ChordLyrics?, _ i: Int, _ text: String) -> [String] {
+        let characters = Array(text)
+        return (c?[i]?.chords ?? []).map { p in
+            let rest = String(characters[min(p.at, characters.count)...])
+            let word = rest.split(separator: " ", omittingEmptySubsequences: false).first.map(String.init) ?? ""
+            return "\(p.chord)@\(word.isEmpty ? "end" : word)"
+        }
+    }
+
+    // The same words, the same letters.
+    let w1 = lrc(["Paper boats along the harbour wall", "Neon fading into blue"])
+    let c1 = make("[Am]Paper boats a[F]long the harbour [C]wall\n[G]Neon fading into [Am]blue", w1)
+    check(on(c1, 0, w1.lines[0].text) == ["Am@Paper", "F@long", "C@wall"], "chords land on the same words of the lyric line")
+    check(on(c1, 1, w1.lines[1].text) == ["G@Neon", "Am@blue"], "and on the next line")
+    let text1 = w1.lines[0].text
+    let along = text1.distance(from: text1.startIndex, to: text1.range(of: "along")!.lowerBound)
+    check((c1?[0]?.chords.count ?? 0) >= 2 && c1?[0]?.chords[1].at == along + 1, "a[F]long: on the second letter of along, as in the sheet")
+
+    // Other spellings, and a word only the sheet has.
+    let w2 = lrc(["Tonight the city sleeps", "Because you never called"])
+    let c2 = make("[G]Tonite the city [D]sleeps\n'Cause you [C]never, ever [G]called", w2)
+    check(on(c2, 0, w2.lines[0].text) == ["G@Tonight", "D@sleeps"], "a word spelt otherwise still takes its chord")
+    check(on(c2, 1, w2.lines[1].text) == ["C@never", "G@called"], "a word only the sheet has gives its chord to the nearest word")
+
+    // One sheet line for two lyric lines.
+    let w3 = lrc(["Paper boats along the harbour wall", "Neon fading into blue", "Slow down"])
+    let c3 = make("[Am]Paper boats along the harbour wall, [F]neon fading into [C]blue\n[G]Slow down", w3)
+    check(on(c3, 0, w3.lines[0].text) == ["Am@Paper"], "one sheet line for two: the first lyric line")
+    check(on(c3, 1, w3.lines[1].text) == ["F@Neon", "C@blue"], "and the second shares it")
+    check(on(c3, 2, w3.lines[2].text) == ["G@Slow"], "and the line after goes on as usual")
+
+    // Two sheet lines for one lyric line.
+    let w4 = lrc(["Slow down, the road will wait", "Stay a little longer"])
+    let c4 = make("[C]Slow down\nthe [G]road will wait\n[F]Stay a little [C]longer", w4)
+    check(on(c4, 0, w4.lines[0].text) == ["C@Slow", "G@road"], "two sheet lines for one lyric line")
+    check(on(c4, 1, w4.lines[1].text) == ["F@Stay", "C@longer"], "then the next line")
+    check(c4?[1]?.before.isEmpty == true, "the second half is not an extra row")
+
+    // Part names and lines of only chords come between the lines.
+    let w5 = lrc(["Your coat still on the chair", "Stay a little longer"])
+    let c5 = make("{comment: Intro}\n[G] [D] [Em]\n\n{comment: Verse}\n[Am]Your coat still on the [F]chair\n\n{comment: Chorus}\n[C]Stay a little [G]longer\n{comment: Outro}\n[G] [D]", w5)
+    check(c5?[0]?.before.map(\.kind) == [.section, .chords, .section], "intro, its chords and the verse's name before the first line")
+    check(c5?[1]?.before.map(\.text) == ["Chorus"], "the chorus's name before its line")
+    check(c5?[1]?.after.map(\.kind) == [.section, .chords], "the outro after the last line")
+    check(on(c5, 1, w5.lines[1].text) == ["C@Stay", "G@longer"], "and the chorus line's chords")
+
+    // A chord after the last word.
+    let w6 = lrc(["Your coat still on the chair", "Stay a little longer"])
+    let c6 = make("Your coat still on the chair [G]\n[C]Stay a little longer", w6)
+    check(c6?[0]?.chords.count == 1 && c6?[0]?.chords.first?.at == w6.lines[0].text.count, "a chord after the last word stays after the line")
+
+    // No times: not laid on the lyrics.
+    let plain = Lyrics(lines: [Lyrics.Line(text: "Tonight the city sleeps")])
+    check(ChordLyrics.make(timeline: ChordTimeline.make(sheet: ChordPro.parse("[G]Tonight the city [D]sleeps"), lyrics: plain), lyrics: plain) == nil,
+          "without synced lyrics the sheet is shown on its own")
+}
