@@ -111,6 +111,17 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
     val words0 = (state as? Lyrics.State.Found)?.words
     val chordTimeline = remember(chordSheet, words0) { chordSheet?.let { ChordTimeline.make(it, words0, item.track.seconds * 1000L) } }
     val chordsShown = Chords.on && chordTimeline != null && state !is Lyrics.State.Looking
+    // Chords switched on: the words cross over from the lyrics to the chord sheet's, then the chord rows open between them
+    // (switched off, the other way round). Only a switch animates; opening the page with chords on shows them at once.
+    val unfold = remember { androidx.compose.animation.core.Animatable(if (Chords.on) 1f else 0f) }
+    LaunchedEffect(Chords.on) {
+        val target = if (Chords.on) 1f else 0f
+        if (unfold.value == target) return@LaunchedEffect
+        if (Prefs.reduce) unfold.snapTo(target)
+        else unfold.animateTo(target, tween(if (Chords.on) 560 else 360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    val chordsMoving by remember { androidx.compose.runtime.derivedStateOf { unfold.value != (if (Chords.on) 1f else 0f) } }
+    val chordsLeft by remember { androidx.compose.runtime.derivedStateOf { unfold.value > 0f } }
     // The row of chips only for a song with chords (Add chords is in the menu); the list starts lower only then.
     val chips = if (chordSheet != null) 44.dp else 0.dp
     val back by animateColorAsState(if (state is Lyrics.State.Looking) Color(0xFF343434) else tintColor(item.album.tint, 0.45f, 0.5f), tween(350), label = "lyrics")
@@ -198,11 +209,19 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
                     Txt(if (Store.flag("lrclib", true)) "They aren't in the file, on your server or on LRCLIB." else "Allow looking online in Settings to find more.", 14f, color = dim, lines = 3, align = TextAlign.Center)
                 }
                 is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back)
-                    else if (chordsShown && chordTimeline != null) {
-                        // The chords stand ready at once, so the page may grow.
-                        LaunchedEffect(Unit) { LyricsOpen.ready = true }
-                        ChordList(chordTimeline, dim, (Chords.at ?: Now.millis) + 300)
-                    } else LyricList(state.words, dim, textEnd, tops) { LyricsOpen.ready = true }
+                    else Box(Modifier.fillMaxSize()) {
+                        // Both lists lie on top of each other while the chords come or go, each in its own place, so neither
+                        // starts over at the end of the switch.
+                        val chordsHere = chordTimeline != null && (chordsShown || chordsLeft)
+                        if (!chordsHere || !chordsShown || chordsMoving) Box(Modifier.fillMaxSize().graphicsLayer {
+                            alpha = if (!chordsHere) 1f else 1f - (unfold.value / 0.3f).coerceIn(0f, 1f)
+                        }) { LyricList(state.words, dim, textEnd, tops) { LyricsOpen.ready = true } }
+                        if (chordsHere && chordTimeline != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = (unfold.value / 0.35f).coerceIn(0f, 1f) }) {
+                            // The chords stand ready at once, so the page may grow.
+                            LaunchedEffect(Unit) { LyricsOpen.ready = true }
+                            ChordList(chordTimeline, dim, (Chords.at ?: Now.millis) + 300, unfold = { ((unfold.value - 0.2f) / 0.8f).coerceIn(0f, 1f) })
+                        }
+                    }
             }
         }
         if (picking) {

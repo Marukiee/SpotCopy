@@ -500,6 +500,10 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         var lastCard by remember { mutableStateOf<String?>(null) }
         if (card != null) lastCard = card
         androidx.activity.compose.BackHandler(enabled = card != null) { Chords.card = null }
+        // Over the same dark scrim as every sheet; a tap beside the card closes it (Mark, 2026-11-30).
+        AnimatedVisibility(card != null, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { Chords.card = null })
+        }
         Slide(card != null, onDismiss = { Chords.card = null }) { lastCard?.let { ChordCardSheet(it) } }
     }
     }

@@ -43,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import android.content.Context
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -399,30 +401,56 @@ fun ChordChips(item: Item, modifier: Modifier = Modifier) {
     Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // A song without chords shows nothing here: Add chords is in the menu behind the three dots.
         if (sheet == null) return@Row
+        val chip by animateColorAsState(if (Chords.on) C.green else Color.Black.copy(alpha = 0.29f), tween(220), label = "chordschip")
+        val chipText by animateColorAsState(if (Chords.on) Color.Black else Color.White, tween(220), label = "chordschiptext")
         Box(
-            Modifier.height(32.dp).clip(CircleShape).background(if (Chords.on) C.green else Color.Black.copy(alpha = 0.29f))
+            Modifier.height(32.dp).clip(CircleShape).background(chip)
                 .press(0.96f) { Chords.on = !Chords.on }.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
-        ) { Txt("Chords", 13f, color = if (Chords.on) Color.Black else Color.White, weight = Bold) }
-        if (Chords.on) {
-            val shift = Chords.shift(item)
-            val capo = Chords.capo(item, sheet)
-            Stepper("Transpose", if (shift == 0) null else "${if (shift > 0) "+" else ""}$shift", { Chords.setShift(item, shift - 1) }) { Chords.setShift(item, shift + 1) }
-            Stepper(if (capo == 0) "No capo" else "Capo", if (capo == 0) null else "$capo", { Chords.setCapo(item, capo - 1) }) { Chords.setCapo(item, capo + 1) }
+        ) { Txt("Chords", 13f, color = chipText, weight = Bold) }
+        // Transpose and capo slide out from under the Chords chip as the chords come in, and back as they go.
+        androidx.compose.animation.AnimatedVisibility(
+            Chords.on,
+            enter = androidx.compose.animation.fadeIn(tween(240, 90)) + androidx.compose.animation.expandHorizontally(tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = Alignment.Start),
+            exit = androidx.compose.animation.fadeOut(tween(140)) + androidx.compose.animation.shrinkHorizontally(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = Alignment.Start),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val shift = Chords.shift(item)
+                val capo = Chords.capo(item, sheet)
+                Stepper("Transpose", if (shift == 0) null else signed(shift), TRANSPOSE_WIDEST, { Chords.setShift(item, shift - 1) }) { Chords.setShift(item, shift + 1) }
+                Stepper(if (capo == 0) "No capo" else "Capo", if (capo == 0) null else "$capo", CAPO_WIDEST, { Chords.setCapo(item, capo - 1) }) { Chords.setCapo(item, capo + 1) }
+            }
         }
     }
 }
 
-/** A label between a minus and a plus, as one pill. */
+private fun signed(n: Int) = if (n > 0) "+$n" else "$n"
+
+/** Every label and number a stepper can show, so it keeps the width of the widest and never jumps (Mark, 2026-11-30). */
+private val TRANSPOSE_WIDEST = (-11..11).map { "Transpose" to (if (it == 0) null else signed(it)) }
+private val CAPO_WIDEST = (0..11).map { if (it == 0) "No capo" to null else "Capo" to "$it" }
+
+/** A label between a minus and a plus, as one pill, as wide as the widest of [widest] whatever it shows now. */
 @Composable
-private fun Stepper(label: String, value: String?, minus: () -> Unit, plus: () -> Unit) {
+private fun Stepper(label: String, value: String?, widest: List<Pair<String, String?>>, minus: () -> Unit, plus: () -> Unit) {
     Row(Modifier.height(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.29f)), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp, 32.dp).label("Lower").press(0.9f, minus), contentAlignment = Alignment.Center) {
             Box(Modifier.size(10.dp, 1.8.dp).background(Color.White))
         }
-        // The number set apart from the word, with room between them (Mark, 2026-11-30).
-        Txt(label, 13f, weight = Bold)
-        if (value != null) Txt(value, 13f, Modifier.padding(start = 7.dp), weight = Bold)
+        // The number set apart from the word, with room between them (Mark, 2026-11-30). Unseen copies of every possible
+        // text hold the widest width; the one shown sits in the middle of it.
+        Box(contentAlignment = Alignment.Center) {
+            widest.forEach { (l, v) ->
+                Row(Modifier.graphicsLayer { alpha = 0f }) {
+                    Txt(l, 13f, weight = Bold)
+                    if (v != null) Txt(v, 13f, Modifier.padding(start = 7.dp), weight = Bold)
+                }
+            }
+            Row {
+                Txt(label, 13f, weight = Bold)
+                if (value != null) Txt(value, 13f, Modifier.padding(start = 7.dp), weight = Bold)
+            }
+        }
         Box(Modifier.size(36.dp, 32.dp).label("Higher").press(0.9f, plus), contentAlignment = Alignment.Center) {
             Box(Modifier.size(10.dp, 1.8.dp).background(Color.White))
             Box(Modifier.size(1.8.dp, 10.dp).background(Color.White))
@@ -432,7 +460,7 @@ private fun Stepper(label: String, value: String?, minus: () -> Unit, plus: () -
 
 /** The chords over the words, the row played now white and held where the lyrics hold their line; tap a row to go there. */
 @Composable
-fun ChordList(timeline: ChordTimeline, dim: Color, atMs: Long, textEnd: androidx.compose.ui.unit.Dp = 24.dp) {
+fun ChordList(timeline: ChordTimeline, dim: Color, atMs: Long, textEnd: androidx.compose.ui.unit.Dp = 24.dp, unfold: () -> Float = { 1f }) {
     val list = rememberLazyListState()
     val density = LocalDensity.current
     val at = if (timeline.synced) timeline.index(atMs) else -1
@@ -444,19 +472,29 @@ fun ChordList(timeline: ChordTimeline, dim: Color, atMs: Long, textEnd: androidx
         else if (info != null) list.animateScrollBy(info.offset - hold, tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         else list.scrollToItem(at, -hold.toInt())
     }
+    // While the chord rows open or close, the line played now stays where it is held, instead of sliding down as the rows
+    // above it grow.
+    val atNow by androidx.compose.runtime.rememberUpdatedState(at)
+    LaunchedEffect(Unit) {
+        var moving = false
+        androidx.compose.runtime.snapshotFlow { unfold() }.collect { k ->
+            if (atNow >= 0 && (k < 1f || moving)) list.scrollToItem(atNow, -hold.toInt())
+            moving = k < 1f
+        }
+    }
     LazyColumn(state = list, contentPadding = PaddingValues(start = 16.4.dp, end = textEnd, top = 22.9.dp, bottom = 400.dp)) {
         itemsIndexed(timeline.rows) { i, row ->
             val now = !timeline.synced || i == at
             val sung = timeline.synced && at >= 0 && i < at
             val time = row.ms
-            ChordRowView(row.line, now, sung, dim, if (time != null && timeline.synced) Modifier.press(0.98f) { Now.seekMs(time) } else Modifier, playing = timeline.synced && i == at)
+            ChordRowView(row.line, now, sung, dim, if (time != null && timeline.synced) Modifier.press(0.98f) { Now.seekMs(time) } else Modifier, playing = timeline.synced && i == at, unfold = unfold)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Color, modifier: Modifier, playing: Boolean = false, tappable: Boolean = true) {
+private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Color, modifier: Modifier, playing: Boolean = false, tappable: Boolean = true, unfold: () -> Float = { 1f }) {
     val text by animateColorAsState(if (now) Color.White else dim, tween(160), label = "chordline")
     // By default the chords have the words' colour and the line playing now has them green; or all green (Settings).
     val chord by animateColorAsState(
@@ -468,13 +506,13 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
     val style = TextStyle(fontFamily = Sans, fontWeight = Bold, textGeometricTransform = narrow)
     when (line.kind) {
         ChordKind.Section -> androidx.compose.material3.Text(
-            line.text, modifier.padding(top = 8.dp, bottom = 6.dp), color = dim.copy(alpha = 0.8f), fontSize = 14.sp, style = style,
+            line.text, modifier.opening(unfold).padding(top = 8.dp, bottom = 6.dp), color = dim.copy(alpha = 0.8f), fontSize = 14.sp, style = style,
         )
         ChordKind.Blank -> Spacer(Modifier.height(4.dp))
         ChordKind.Tab -> androidx.compose.material3.Text(
             line.text, modifier.padding(bottom = 2.dp), color = dim, fontSize = 12.sp, style = TextStyle(fontFamily = FontFamily.Monospace), softWrap = false,
         )
-        ChordKind.Chords -> FlowRow(modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        ChordKind.Chords -> FlowRow(modifier.opening(unfold).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             line.parts.forEach { p ->
                 p.chord?.let { androidx.compose.material3.Text(it, Modifier.card(it), color = chord, fontSize = 16.sp, style = style) }
                 p.text.trim().takeIf { it.isNotEmpty() }?.let { androidx.compose.material3.Text(it, color = text, fontSize = 16.sp, style = style) }
@@ -488,7 +526,7 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
                         word.forEach { piece ->
                             Column {
                                 if (hasChords) androidx.compose.material3.Text(
-                                    piece.chord ?: " ", (piece.chord?.let { Modifier.card(it) } ?: Modifier).padding(end = if (piece.chord != null) 6.dp else 0.dp),
+                                    piece.chord ?: " ", (piece.chord?.let { Modifier.card(it) } ?: Modifier).opening(unfold).padding(end = if (piece.chord != null) 6.dp else 0.dp),
                                     color = chord, fontSize = 15.sp, lineHeight = 18.sp, style = style, softWrap = false,
                                 )
                                 androidx.compose.material3.Text(
@@ -501,6 +539,19 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
             }
         }
     }
+}
+
+/**
+ * A row of chords opening as the chords come in (and closing as they go): its room grows from nothing, so the words move
+ * apart smoothly, while the chords drop into that room from just above the words and fade in. Read while laying out, so
+ * the switch costs no recomposition.
+ */
+private fun Modifier.opening(f: () -> Float) = this.layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    val k = f()
+    if (k >= 1f) return@layout layout(p.width, p.height) { p.place(0, 0) }
+    val h = (p.height * k).roundToInt()
+    layout(p.width, h) { p.placeWithLayer(0, h - p.height) { alpha = k * k } }
 }
 
 /** A piece of a word: the chord played on its first letter, if any. */
