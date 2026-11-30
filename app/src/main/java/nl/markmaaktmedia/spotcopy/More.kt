@@ -211,15 +211,15 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
                 is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back)
                     else Box(Modifier.fillMaxSize()) {
                         // Both lists lie on top of each other while the chords come or go, each in its own place, so neither
-                        // starts over at the end of the switch.
+                        // starts over at the end of the switch. One fades out before the other fades in: never both words at once.
                         val chordsHere = chordTimeline != null && (chordsShown || chordsLeft)
                         if (!chordsHere || !chordsShown || chordsMoving) Box(Modifier.fillMaxSize().graphicsLayer {
-                            alpha = if (!chordsHere) 1f else 1f - (unfold.value / 0.3f).coerceIn(0f, 1f)
+                            alpha = if (!chordsHere) 1f else 1f - (unfold.value / 0.14f).coerceIn(0f, 1f)
                         }) { LyricList(state.words, dim, textEnd, tops) { LyricsOpen.ready = true } }
-                        if (chordsHere && chordTimeline != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = (unfold.value / 0.35f).coerceIn(0f, 1f) }) {
+                        if (chordsHere && chordTimeline != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((unfold.value - 0.14f) / 0.2f).coerceIn(0f, 1f) }) {
                             // The chords stand ready at once, so the page may grow.
                             LaunchedEffect(Unit) { LyricsOpen.ready = true }
-                            ChordList(chordTimeline, dim, (Chords.at ?: Now.millis) + 300, unfold = { ((unfold.value - 0.2f) / 0.8f).coerceIn(0f, 1f) })
+                            ChordList(chordTimeline, dim, (Chords.at ?: Now.millis) + 300, unfold = { ((unfold.value - 0.22f) / 0.78f).coerceIn(0f, 1f) })
                         }
                     }
             }

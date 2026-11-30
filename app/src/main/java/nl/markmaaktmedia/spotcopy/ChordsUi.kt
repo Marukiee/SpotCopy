@@ -408,11 +408,11 @@ fun ChordChips(item: Item, modifier: Modifier = Modifier) {
                 .press(0.96f) { Chords.on = !Chords.on }.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) { Txt("Chords", 13f, color = chipText, weight = Bold) }
-        // Transpose and capo slide out from under the Chords chip as the chords come in, and back as they go.
+        // Transpose and capo fade in as the chords come in, and out as they go (just a fade: Mark, 2026-11-30).
         androidx.compose.animation.AnimatedVisibility(
             Chords.on,
-            enter = androidx.compose.animation.fadeIn(tween(240, 90)) + androidx.compose.animation.expandHorizontally(tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = Alignment.Start),
-            exit = androidx.compose.animation.fadeOut(tween(140)) + androidx.compose.animation.shrinkHorizontally(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = Alignment.Start),
+            enter = androidx.compose.animation.fadeIn(tween(260, 60)),
+            exit = androidx.compose.animation.fadeOut(tween(180)),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val shift = Chords.shift(item)
