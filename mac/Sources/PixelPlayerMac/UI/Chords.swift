@@ -18,8 +18,14 @@ final class ChordsModel {
     var revealTick = 0
 
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    /// The chords coming in (560 ms) and going (360 ms), as on the phone.
-    static func revealCurve(arriving: Bool) -> Animation { .timingCurve(0.4, 0, 0.2, 1, duration: (arriving ? 0.56 : 0.36) * Motion.slow) }
+    /// The chord lines opening (520 ms after 60 ms) and closing (300 ms), as on the phone.
+    static func revealCurve(arriving: Bool) -> Animation {
+        arriving ? .timingCurve(0.4, 0, 0.2, 1, duration: 0.52 * Motion.slow).delay(0.06 * Motion.slow)
+            : .timingCurve(0.4, 0, 0.2, 1, duration: 0.3 * Motion.slow)
+    }
+    /// The words of the lyrics and of the sheet changing places: short and even, so there is never a moment without
+    /// text and never long two texts over each other (Mark, 2026-11-30).
+    static var crossfade: Animation { .linear(duration: 0.16 * Motion.slow) }
 
     /// Chords on or off from the button: animated, or at once with Reduce motion.
     func setOn(_ value: Bool, animated: Bool = true) {
@@ -29,18 +35,20 @@ final class ChordsModel {
             return
         }
         if value {
-            withAnimation(.easeOut(duration: 0.2 * Motion.slow)) { on = true; mounted = true }
+            // The words change places at once (short crossfade) while the chord lines open.
             reveal = 0
+            withAnimation(Self.crossfade) { on = true; mounted = true }
             DispatchQueue.main.async {
                 withAnimation(Self.revealCurve(arriving: true)) { self.reveal = 1; self.revealTick += 1 }
             }
         } else {
+            // The chord lines close first, then the words change back.
             withAnimation(.easeOut(duration: 0.22 * Motion.slow)) { on = false }
             withAnimation(Self.revealCurve(arriving: false)) {
                 reveal = 0; revealTick += 1
             } completion: {
                 guard !self.on else { return }
-                withAnimation(.easeOut(duration: 0.2 * Motion.slow)) { self.mounted = false }
+                withAnimation(Self.crossfade) { self.mounted = false }
             }
         }
     }
@@ -363,13 +371,15 @@ struct ChordLines: View {
     /// How far the song is (0 to 1), so an untimed sheet scrolls along with it.
     var progress: Double = 0
     var size: CGFloat = 30
-    @LocalState private var placed = false
+    /// Hidden until scrolled to the line played now, when the lyrics open with chords on. Switched on, it shows at once:
+    /// its words take the place of the lyrics' words, so there is never a moment without text.
+    @LocalState private var placed = ChordsModel.shared.reveal < 1
 
     var body: some View {
         let follow = timeline.synced
         ScrollViewReader { proxy in
             // The same spacing and resting place as the plain lyrics, so the words land where the lyrics were.
-            VStack(alignment: .leading, spacing: size * 0.55) {
+            VStack(alignment: .leading, spacing: 0) {
                 if follow {
                     Color.clear
                         .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.35 - size * 0.55) }
@@ -377,9 +387,14 @@ struct ChordLines: View {
                 }
                 ForEach(timeline.rows.indices, id: \.self) { i in
                     let row = timeline.rows[i]
+                    // The gap before a line: the lyrics' gap before words, and before what only the chords bring (part
+                    // names, chord lines, blank lines, tab) a gap that grows with them, so the words start where the
+                    // lyrics' words were.
+                    let words = row.line.kind == .words
                     ChordRow(row: row, size: size,
                              state: !follow || i == current ? .now : i < (current ?? -1) ? .sung : .coming,
                              playing: follow && i == current, reveal: ChordsModel.shared.reveal)
+                        .padding(.top, i == 0 && !follow ? 0 : size * 0.55 * (words ? 1 : ChordsModel.shared.reveal))
                         .id(i)
                 }
             }
@@ -677,11 +692,11 @@ struct ChordControls: View {
                     ChordStepper(label: "Transpose", value: shift == 0 ? nil : "\(shift > 0 ? "+" : "")\(shift)",
                                  widest: [("Transpose", "-11"), ("Transpose", "+11")],
                                  minus: { chords.setTranspose(shift - 1, for: song) }, plus: { chords.setTranspose(shift + 1, for: song) })
-                        .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
+                        .transition(Self.stepperFade)
                     ChordStepper(label: capo == 0 ? "No capo" : "Capo", value: capo == 0 ? nil : "\(capo)",
                                  widest: [("No capo", nil), ("Capo", "11")],
                                  minus: { chords.setCapo(capo - 1, for: song) }, plus: { chords.setCapo(capo + 1, for: song) })
-                        .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
+                        .transition(Self.stepperFade)
                 }
                 // On, it is Spotify's chosen chip: green with black text.
                 Button { chords.setOn(!chords.on) } label: {
@@ -698,6 +713,14 @@ struct ChordControls: View {
             }
         }
         .fixedSize()
+    }
+}
+
+extension ChordControls {
+    /// Transpose and Capo only fade (Mark, 2026-11-30: "dat kan gewoon een soort fade zijn"): in 260 ms after 60 ms, out 180 ms.
+    static var stepperFade: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.26 * Motion.slow).delay(0.06 * Motion.slow)),
+                    removal: .opacity.animation(.easeIn(duration: 0.18 * Motion.slow)))
     }
 }
 
