@@ -161,7 +161,7 @@ object Chords {
         val states = plays.toMap()
         Store.setText("chordPlay", PlayStates.encode(states, device.first))
         val ctx = context ?: return
-        if (ChordFolder.tree == null) return
+        if (!ChordFolder.shared) return
         val (name, id) = device
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.writePlays(ctx, states, name, id) }
     }
@@ -815,3 +815,56 @@ private fun versionDay(name: String): String {
 }
 
 private fun versionTime(name: String): String = ChordVersions.date(name)?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ENGLISH).format(java.util.Date(it)) }.orEmpty()
+
+/**
+ * Where the chords are kept, as a sheet like Sort's: the folders on the phone that hold chord files (a Syncthing folder
+ * shared with the Mac), the app's own folder, or another folder through Android's picker. Opening folders on the phone
+ * needs access to all files, which the user switches on in Android's settings; the sheet sees it when they come back.
+ * Looking for folders runs off the main thread and stops after a few seconds, so the sheet never hangs.
+ */
+@Composable
+fun ChordFolderSheet(done: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var allowed by remember { mutableStateOf(ChordFolder.canOpenAll()) }
+    // Back from Android's settings: the sheet notices the switch without being opened again.
+    LaunchedEffect(allowed) { while (!allowed) { kotlinx.coroutines.delay(500); allowed = ChordFolder.canOpenAll() } }
+    val found by androidx.compose.runtime.produceState<List<Pair<java.io.File, Int>>?>(null, allowed) {
+        value = if (allowed) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.found() } else emptyList()
+    }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { ChordFolder.choose(context, uri); Chords.reload(); done() }
+    }
+    val path = ChordFolder.path
+    Txt("Chords folder", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
+    if (!allowed) FolderRow("Find folders on this phone", "Allow access to your files first", false) {
+        runCatching { context.startActivity(ChordFolder.allFilesSettings(context)) }
+    }
+    val list = found
+    if (allowed && list == null) FolderRow("Looking for chords on this phone…", null, false) {}
+    list?.forEach { (dir, n) ->
+        FolderRow(dir.name, "${ChordFolder.place(dir)} • ${Lib.songs(n)}", dir.absolutePath == path?.absolutePath) {
+            ChordFolder.choosePath(dir); Chords.reload(); done()
+        }
+    }
+    if (allowed && list != null && list.isEmpty()) FolderRow("No chord files found on this phone", "Folders with .cho files show up here", false) {}
+    path?.takeIf { p -> list?.none { it.first.absolutePath == p.absolutePath } == true }?.let { p ->
+        FolderRow(p.name, ChordFolder.place(p), true) {}
+    }
+    FolderRow("In the app", "Only on this phone", !ChordFolder.shared) { ChordFolder.choose(context, null); Chords.reload(); done() }
+    FolderRow("Another folder", if (ChordFolder.tree != null) "${ChordFolder.label()} • with Android's folder picker" else "With Android's folder picker", ChordFolder.tree != null) {
+        runCatching { pick.launch(null) }
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
+/** A row of the folder sheet: name, where it is, and Sort's green with a tick for the one in use. */
+@Composable
+private fun FolderRow(title: String, sub: String?, chosen: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(if (sub == null) 52.dp else 62.dp).press(0.98f, onClick).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt(title, 16f, color = if (chosen) C.green else C.text)
+            if (sub != null) Txt(sub, 13.5f, color = C.sub)
+        }
+        if (chosen) Icon(G.Tick, 14.dp, C.green)
+    }
+}

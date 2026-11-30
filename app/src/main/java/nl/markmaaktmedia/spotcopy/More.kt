@@ -484,6 +484,8 @@ object Ask {
         data class Artists(val key: String) : Kind
         /** All of a song's credits. */
         data class Credits(val key: String) : Kind
+        /** Where the chords are kept: folders on the phone, the app's own, or Android's picker. */
+        data object ChordsFolder : Kind
     }
     var open by mutableStateOf<Kind?>(null)
 }
@@ -510,6 +512,7 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
             }
             is Ask.Kind.Artists -> ArtistsSheet(kind.key, open, done)
             is Ask.Kind.Credits -> CreditsSheet(kind.key, open, done)
+            Ask.Kind.ChordsFolder -> ChordFolderSheet(done)
             is Ask.Kind.Rename -> {
                 val name = Lists.yours().firstOrNull { it.first == kind.id }?.second ?: return@Sheet
                 NameField("Rename playlist", name, "Save", start = name) { Lists.rename(kind.id, it); done() }

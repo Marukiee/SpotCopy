@@ -3,34 +3,95 @@ package nl.markmaaktmedia.spotcopy
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import java.io.File
 
 /**
- * Where the chord files live: the app's own folder, or a folder the user picked with Android's folder picker (a Syncthing
- * folder shared with the Mac, for instance). A file is known by its [ref]: a path in the app's folder, or a document uri
- * in the picked one. Only reads and writes .cho files there; never touches music files.
+ * Where the chord files live: the app's own folder, a folder the user picked with Android's folder picker (a Syncthing
+ * folder shared with the Mac, for instance), or a folder on the phone's storage opened directly ([path], with access to all
+ * files; for phones whose folder picker shows nothing, as Mark's Oppo). A file is known by its [ref]: a path for the app's
+ * folder and [path], or a document uri in the picked one. Only reads and writes .cho files there; never touches music files.
  */
 object ChordFolder {
     private const val KEY = "chordsFolder"
+    private const val PATH = "chordsPath"
+
+    /** Counts every change of folder, so what shows the folder's name reads it again. */
+    var changed by androidx.compose.runtime.mutableIntStateOf(0)
 
     /** The picked folder, or null for the app's own. */
     val tree: Uri? get() = Store.text(KEY).takeIf { it.isNotEmpty() }?.toUri()
 
+    /** A folder on the phone's storage opened directly, or null. Only one of [tree] and [path] is ever set. */
+    val path: File? get() = if (tree != null) null else Store.text(PATH).takeIf { it.isNotEmpty() }?.let(::File)
+
+    /** A folder of the user's (picked or opened directly), not the app's own: shared with other devices. */
+    val shared: Boolean get() = tree != null || path != null
+
     fun own(context: Context) = File(context.filesDir, "chords")
+
+    /** The folder plain files go in: [path] when set, else the app's own. */
+    private fun base(context: Context) = path ?: own(context)
 
     /** Uses a picked folder from now on (keeping the right to read and write it after a restart), or the app's own. */
     fun choose(context: Context, uri: Uri?) {
         if (uri != null) runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
+        Store.setText(PATH, "")
         Store.setText(KEY, uri?.toString() ?: "")
+        changed++
     }
 
-    /** "Akkoorden" for a picked folder, "In the app" for the app's own. */
-    fun label(): String = tree?.let { DocumentsContract.getTreeDocumentId(it).substringAfterLast(':').substringAfterLast('/').ifEmpty { "Picked folder" } } ?: "In the app"
+    /** Uses a folder on the phone's storage from now on, opened directly. */
+    fun choosePath(dir: File) {
+        Store.setText(KEY, "")
+        Store.setText(PATH, dir.absolutePath)
+        changed++
+    }
+
+    /** "Akkoorden" for a picked or opened folder, "In the app" for the app's own. */
+    fun label(): String = path?.name
+        ?: tree?.let { DocumentsContract.getTreeDocumentId(it).substringAfterLast(':').substringAfterLast('/').ifEmpty { "Picked folder" } }
+        ?: "In the app"
+
+    /** Whether the app may open any folder on the phone's storage (Settings › Apps › Special access › All files access). */
+    fun canOpenAll(): Boolean = android.os.Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+
+    /** Android's page where the user lets the app open all files (the user switches it on there, the app can't). */
+    fun allFilesSettings(context: Context): Intent =
+        Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
+
+    /** The phone's storage, as the user sees it ("Music/Akkoorden" lies in it). */
+    val storage: File get() = Environment.getExternalStorageDirectory()
+
+    /** Where a folder lies, under the phone's storage: "Music" for Music/Akkoorden, "Phone" for one at the top. */
+    fun place(dir: File): String = dir.parentFile?.absolutePath?.removePrefix(storage.absolutePath)?.trim('/')?.ifEmpty { "Phone" } ?: "Phone"
+
+    /**
+     * Folders on the phone's storage with chord files in them, most files first: the top folders and two levels below
+     * (Music/Akkoorden, Syncthing/Mark/Akkoorden). Android's own folder and folders starting with a dot are skipped. It
+     * stops after [limit] folders or [maxMs], so a phone full of folders never keeps it waiting.
+     */
+    fun found(limit: Int = 4000, maxMs: Long = 2500): List<Pair<File, Int>> {
+        val until = System.currentTimeMillis() + maxMs
+        var seen = 0
+        val out = mutableListOf<Pair<File, Int>>()
+        fun walk(dir: File, depth: Int) {
+            if (seen++ > limit || System.currentTimeMillis() > until) return
+            val inside = dir.listFiles() ?: return
+            val sheets = inside.count { it.isFile && !it.name.startsWith(".") && it.name.substringAfterLast('.', "").lowercase() in ChordMatch.extensions }
+            if (sheets > 0) out += dir to sheets
+            if (depth > 0) for (d in inside) if (d.isDirectory && !d.name.startsWith(".")) walk(d, depth - 1)
+        }
+        runCatching { storage.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") && it.name != "Android" }.forEach { walk(it, 2) } }
+        return out.sortedByDescending { it.second }
+    }
 
     /** A file in the folder: its name, ref and when it last changed. */
     data class Item(val name: String, val ref: String, val changed: Long)
@@ -39,7 +100,7 @@ object ChordFolder {
     fun list(context: Context, folder: Uri? = tree): List<Pair<String, String>> = files(context, folder).map { it.name to it.ref }
 
     fun files(context: Context, folder: Uri? = tree): List<Item> {
-        if (folder == null) return own(context).listFiles().orEmpty().filter { it.isFile }.map { Item(it.name, it.absolutePath, it.lastModified()) }
+        if (folder == null) return base(context).listFiles().orEmpty().filter { it.isFile }.map { Item(it.name, it.absolutePath, it.lastModified()) }
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
         val out = mutableListOf<Item>()
         runCatching {
@@ -81,7 +142,7 @@ object ChordFolder {
         val free = uniqueName(name, taken)
         val folder = tree
         if (folder == null) {
-            val file = File(own(context).apply { mkdirs() }, free)
+            val file = File(base(context).apply { mkdirs() }, free)
             file.writeBytes(bytes)
             file.absolutePath
         } else {
@@ -120,7 +181,7 @@ object ChordFolder {
     private fun versionsDir(context: Context, stem: String, create: Boolean): Dir? {
         val folder = tree
         if (folder == null) {
-            val dir = File(File(own(context), ChordVersions.FOLDER), stem)
+            val dir = File(File(base(context), ChordVersions.FOLDER), stem)
             if (create) dir.mkdirs()
             return if (dir.isDirectory) Dir.Plain(dir) else null
         }
@@ -154,7 +215,7 @@ object ChordFolder {
     /** The names of all versions folders (one per chord file that ever had a version). */
     fun versionStems(context: Context): List<String> = runCatching {
         val folder = tree
-        if (folder == null) return File(own(context), ChordVersions.FOLDER).listFiles().orEmpty().filter { it.isDirectory }.map { it.name }
+        if (folder == null) return File(base(context), ChordVersions.FOLDER).listFiles().orEmpty().filter { it.isDirectory }.map { it.name }
         val root = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
         val versions = child(context, folder, root, ChordVersions.FOLDER, false) ?: return emptyList()
         val out = mutableListOf<String>()
@@ -193,6 +254,10 @@ object ChordFolder {
 
     /** Capo and transposition of every device, from the speelstand files in a picked folder (none in the app's own). */
     fun readPlays(context: Context): Map<String, PlayStates.State> = runCatching {
+        path?.let { dir ->
+            val files = File(dir, PlayStates.FOLDER).listFiles().orEmpty().filter { it.isFile && it.name.startsWith(PlayStates.PREFIX) && it.name.endsWith(".json") }.sortedBy { it.name }
+            return PlayStates.merge(files.mapNotNull { runCatching { it.readText() }.getOrNull() }.map(PlayStates::decode))
+        }
         val folder = tree ?: return emptyMap()
         val root = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
         val dir = child(context, folder, root, PlayStates.FOLDER, false) ?: return emptyMap()
@@ -203,9 +268,17 @@ object ChordFolder {
     /** Writes this device's own speelstand file in a picked folder, only when it says something new. */
     fun writePlays(context: Context, states: Map<String, PlayStates.State>, device: String, id: String) {
         runCatching {
+            val name = PlayStates.fileName(device, id)
+            path?.let { dir ->
+                val file = File(File(dir, PlayStates.FOLDER), name)
+                if (file.isFile && PlayStates.decode(file.readText()) == states) return
+                if (!file.isFile && states.isEmpty()) return
+                file.parentFile?.mkdirs()
+                file.writeBytes(PlayStates.encode(states, device).toByteArray(Charsets.UTF_8))
+                return
+            }
             val folder = tree ?: return
             val root = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
-            val name = PlayStates.fileName(device, id)
             val existingDir = child(context, folder, root, PlayStates.FOLDER, false)
             val existing = existingDir?.let { d -> filesIn(context, Dir.Doc(d)).firstOrNull { it.name == name } }
             if (existing != null && PlayStates.decode(read(context, existing.ref).orEmpty()) == states) return

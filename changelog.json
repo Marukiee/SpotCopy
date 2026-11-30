@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.6.1",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Your chords folder on any phone",
+      "fixed": [
+        "Chords folder works where the picker is empty"
+      ],
+      "better": [
+        "Finds folders with chords by itself"
+      ]
+    },
+    "nl": {
+      "title": "Je akkoordenmap op elke telefoon",
+      "fixed": [
+        "Akkoordenmap werkt waar de kiezer leeg is"
+      ],
+      "better": [
+        "Vindt mappen met akkoorden zelf"
+      ]
+    }
+  },
+  {
     "version": "0.6.0",
     "date": "2026-11-30",
     "en": {

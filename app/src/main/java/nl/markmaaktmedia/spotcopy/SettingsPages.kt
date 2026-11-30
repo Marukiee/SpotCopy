@@ -246,10 +246,8 @@ private fun PlaybackPage() {
 @Composable
 private fun ChordSettings() {
     val context = LocalContext.current
-    var folder by remember { mutableStateOf(ChordFolder.label()) }
-    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) { ChordFolder.choose(context, uri); folder = ChordFolder.label(); Chords.reload() }
-    }
+    // Read again whenever the folder sheet chose another folder.
+    val folder = remember(ChordFolder.changed) { ChordFolder.label() }
     val importFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) Chords.import(ChordFolder.list(context, uri).map { (name, ref) -> name to { ChordFolder.read(context, ref) } })
     }
@@ -257,10 +255,7 @@ private fun ChordSettings() {
         if (uris.isNotEmpty()) Chords.import(uris.map { uri -> ChordFolder.name(context, uri) to { ChordFolder.read(context, uri.toString()) } })
     }
     Group("Chords")
-    SettingRow("Chords folder", "$folder \u2022 ${Chords.entries.size} songs\nA folder Syncthing shares with your Mac gives both the same chords.", onClick = { pickFolder.launch(null) })
-    if (ChordFolder.tree != null) SettingRow("Use the app's own folder", "Stops using the picked folder. Its files stay where they are.", onClick = {
-        ChordFolder.choose(context, null); folder = ChordFolder.label(); Chords.reload()
-    })
+    SettingRow("Chords folder", "$folder \u2022 ${Chords.entries.size} songs\nA folder Syncthing shares with your Mac gives both the same chords.", onClick = { Ask.open = Ask.Kind.ChordsFolder })
     SettingRow("Import a folder of chords", "Text copied from Ultimate Guitar, ChordPro or JSON from an export. Each goes with the song of the same title and artist.", onClick = { importFolder.launch(null) })
     SettingRow("Import chord files", "The same, for files you pick.", onClick = { importFiles.launch(arrayOf("*/*")) })
     SettingRow("All chords green", "Off: the chords have the colour of the words, and the line playing now has them green.", toggle = Chords.allGreen) { Chords.allGreen = !Chords.allGreen }
