@@ -66,22 +66,28 @@ struct ChordRoom: View {
 }
 
 /// What only the sheet has, before or after a lyric line: a part's name, a line of only chords, tab, a line the lyrics
-/// don't have. It opens from nothing as the chords come in and closes as they go.
+/// don't have. It opens from nothing as the chords come in and closes as they go. An intro or a line of only chords
+/// lights up in its turn (`lit`), as the line sung now does.
 struct ChordExtraRows: View {
-    let lines: [ChordSheet.Line]
+    let extras: [ChordLyrics.Extra]
+    /// The lyric line they go with, and whether they come after it (the last line) rather than before it.
+    let line: Int
+    var after = false
     let size: CGFloat
     /// Before the line sung now (or the line itself): faded as the lines already sung.
     let sung: Bool
-    /// After the last line (room above the rows) rather than before a line (room under them).
-    var after = false
+    /// Which of them is played now.
+    var lit: Int? = nil
 
     var body: some View {
-        if !lines.isEmpty {
+        if !extras.isEmpty {
             let k = ChordsModel.shared.reveal
             GrowLayout(progress: k) {
                 VStack(alignment: .leading, spacing: size * 0.3) {
-                    ForEach(lines.indices, id: \.self) { n in
-                        ChordRow(line: lines[n], size: size, state: sung ? .sung : .coming)
+                    ForEach(extras.indices, id: \.self) { n in
+                        ChordRow(line: extras[n].line, time: extras[n].time, size: size,
+                                 state: n == lit ? .now : sung ? .sung : .coming, playing: n == lit)
+                            .id(ChordLyrics.RowSpot(line: line, after: after, index: n))
                     }
                 }
                 .padding(after ? .top : .bottom, size * 0.4)
@@ -267,20 +273,45 @@ struct ChordLineLayout: Layout {
     }
 }
 
-/// While the chords open or close, keeps the line sung now where it is: each frame the lines are scrolled back to it,
-/// in the same frame as the rooms grew.
+/// The row the lyrics hold in view: the line sung now, or the extra row played now (an intro, a line of only chords).
+struct ChordHeld: Equatable {
+    var current: Int?
+    var lit: ChordLyrics.RowSpot?
+
+    /// Scrolls it to where the line sung now rests: a little above the middle; before the singing, the top.
+    func scroll(_ proxy: ScrollViewProxy) {
+        if let lit { proxy.scrollTo(lit, anchor: UnitPoint(x: 0, y: 0.35)) }
+        else if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) }
+        else { proxy.scrollTo(-1, anchor: .top) }
+    }
+}
+
+/// While the chords open or close, keeps the row held before the switch where it is: each frame the lines are scrolled
+/// back to it, in the same frame as the rooms grew. When the switch is over, the lines glide to the row held now (which
+/// can differ: an intro lights up only with chords on).
 struct ChordHold: View {
     let proxy: ScrollViewProxy
-    let current: Int?
+    let held: ChordHeld
+    /// The row held when no switch was going on, and the one kept during a switch.
+    @LocalState private var settled: ChordHeld?
+    @LocalState private var pinned: ChordHeld?
 
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
-            .onChange(of: ChordsModel.shared.reveal) { _, _ in
+            .onAppear { settled = held }
+            .onChange(of: held) { _, now in
+                if !ChordsModel.shared.switching { settled = now }
+            }
+            .onChange(of: ChordsModel.shared.reveal) { _, k in
+                if pinned == nil { pinned = settled ?? held }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
+                withTransaction(transaction) { pinned?.scroll(proxy) }
+                if k <= 0 || k >= 1 {
+                    pinned = nil
+                    settled = held
+                    withAnimation(Motion.panel) { held.scroll(proxy) }
                 }
             }
     }

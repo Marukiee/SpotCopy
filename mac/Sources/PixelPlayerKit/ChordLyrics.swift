@@ -13,17 +13,61 @@ public struct ChordLyrics: Equatable, Sendable {
         public var chord: String
     }
 
+    /// An extra row of the sheet between the lyric lines, with the time the sheet's timing gave it (an intro or a line of
+    /// only chords lights up in its turn).
+    public struct Extra: Equatable, Sendable {
+        public var line: ChordSheet.Line
+        public var time: Double?
+        public var kind: ChordSheet.Kind { line.kind }
+        public var text: String { line.text }
+
+        public init(line: ChordSheet.Line, time: Double? = nil) {
+            self.line = line
+            self.time = time
+        }
+    }
+
     /// For one lyric line: extra rows before it, its chords, and (for the last line) extra rows after it.
     public struct LineChords: Equatable, Sendable {
-        public var before: [ChordSheet.Line] = []
+        public var before: [Extra] = []
         public var chords: [Placed] = []
-        public var after: [ChordSheet.Line] = []
+        public var after: [Extra] = []
         public var isEmpty: Bool { before.isEmpty && chords.isEmpty && after.isEmpty }
     }
 
     public var lines: [LineChords]
 
     public subscript(i: Int) -> LineChords? { lines.indices.contains(i) ? lines[i] : nil }
+
+    /// Where an extra row is: the lyric line it goes with, and its place among that line's rows before it or after it.
+    public struct RowSpot: Hashable, Sendable {
+        public var line: Int
+        public var after: Bool
+        public var index: Int
+
+        public init(line: Int, after: Bool, index: Int) {
+            self.line = line
+            self.after = after
+            self.index = index
+        }
+    }
+
+    /// The extra row played now: an intro, a line of only chords or a line only the sheet has, whose time (from the sheet's
+    /// timing) has come since lyric line `current` started. Then it lights up and is held in view, not that lyric line.
+    /// Nil while a lyric line is the one sung now. Part names have no time and never light up.
+    public func extraNow(at time: Double, lyrics: Lyrics, current: Int?) -> RowSpot? {
+        let since = current.flatMap { lyrics.lines.indices.contains($0) ? lyrics.lines[$0].time : nil } ?? -Double.infinity
+        var found: RowSpot?
+        func consider(_ extra: Extra, _ spot: RowSpot) {
+            guard extra.kind == .chords || extra.kind == .words, let start = extra.time, start <= time, start > since else { return }
+            found = spot
+        }
+        for (i, line) in lines.enumerated() {
+            for (n, extra) in line.before.enumerated() { consider(extra, RowSpot(line: i, after: false, index: n)) }
+            for (n, extra) in line.after.enumerated() { consider(extra, RowSpot(line: i, after: true, index: n)) }
+        }
+        return found
+    }
 
     /// Nil when the sheet couldn't be laid along synced lyrics: then the sheet is shown on its own.
     public static func make(timeline: ChordTimeline, lyrics: Lyrics) -> ChordLyrics? {
@@ -32,8 +76,8 @@ public struct ChordLyrics: Equatable, Sendable {
         let hasWords = lyric.map { !ChordTimeline.words($0.text).isEmpty }
         var taken = Array(repeating: false, count: lyric.count)
         var sheetFor = Array(repeating: [ChordSheet.Line](), count: lyric.count)
-        var before = Array(repeating: [ChordSheet.Line](), count: lyric.count)
-        var pending: [ChordSheet.Line] = []
+        var before = Array(repeating: [Extra](), count: lyric.count)
+        var pending: [Extra] = []
         var last = -1
         func lineAt(_ time: Double) -> Int? {
             lyric.indices.first { lyric[$0].time == time && hasWords[$0] && !taken[$0] }
@@ -54,7 +98,7 @@ public struct ChordLyrics: Equatable, Sendable {
             let line = row.line
             if line.kind == .blank { continue }
             if line.kind == .words, let time = row.time, !row.estimated {
-                guard let j = lineAt(time) else { pending.append(line); continue }
+                guard let j = lineAt(time) else { pending.append(Extra(line: line, time: row.time)); continue }
                 before[j] += pending
                 pending.removeAll()
                 sheetFor[j].append(line)
@@ -65,7 +109,7 @@ public struct ChordLyrics: Equatable, Sendable {
                 sheetFor[last].append(line)
             } else {
                 // A part name, a line of only chords, tab, or a line only the sheet has: an extra row.
-                pending.append(line)
+                pending.append(Extra(line: line, time: row.time))
             }
         }
         var out = lyric.indices.map { LineChords(before: before[$0]) }

@@ -124,6 +124,11 @@ struct LyricsLines: View {
     private func lines(_ lyrics: Lyrics, current: Int?, follow: Bool, chords: ChordLyrics? = nil, fixed: Double? = nil) -> some View {
         // Plain lyrics have no line that is sung now: all of it reads in full colour.
         let plain = !lyrics.isSynced && current == nil
+        // With chords on, an intro or a line of only chords lights up in its turn: then it is the row played now and held
+        // in view, not the lyric line before it.
+        let lit = follow && ChordsModel.shared.on ? chords?.extraNow(at: fixed ?? model.position + 0.1, lyrics: lyrics, current: current) : nil
+        let held = ChordHeld(current: current, lit: lit)
+        let sungNow = lit == nil ? current : nil
         return ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: size * 0.55) {
                 if follow {
@@ -134,15 +139,17 @@ struct LyricsLines: View {
                         .id(-1)
                 }
                 ForEach(lyrics.lines.indices, id: \.self) { i in
-                    let state: LyricLine.State = plain || i == current ? .now : i < (current ?? -1) ? .sung : .coming
+                    let state: LyricLine.State = plain || i == sungNow ? .now : i <= (current ?? -1) ? .sung : .coming
                     if let laid = chords?[i], !laid.isEmpty {
                         let sung = (current ?? -1) >= i
                         VStack(alignment: .leading, spacing: 0) {
-                            ChordExtraRows(lines: laid.before, size: size, sung: sung)
+                            ChordExtraRows(extras: laid.before, line: i, size: size, sung: sung,
+                                           lit: lit.flatMap { $0.line == i && !$0.after ? $0.index : nil })
                             if !laid.chords.isEmpty { ChordRoom(size: size) }
                             LyricLine(line: lyrics.lines[i], size: size, state: state, chords: laid.chords)
                                 .id(i)
-                            ChordExtraRows(lines: laid.after, size: size, sung: sung, after: true)
+                            ChordExtraRows(extras: laid.after, line: i, after: true, size: size, sung: sung,
+                                           lit: lit.flatMap { $0.line == i && $0.after ? $0.index : nil })
                         }
                     } else {
                         LyricLine(line: lyrics.lines[i], size: size, state: state)
@@ -151,9 +158,9 @@ struct LyricsLines: View {
                 }
             }
             .opacity(follow && !placed ? 0 : 1)
-            // While the chords open or close, the line sung now stays where it is.
+            // While the chords open or close, the row held before stays where it is.
             .background {
-                if follow, chords != nil { ChordHold(proxy: proxy, current: current) }
+                if follow, chords != nil { ChordHold(proxy: proxy, held: held) }
             }
             .onAppear {
                 guard follow else { placed = true; return }
@@ -161,8 +168,10 @@ struct LyricsLines: View {
                 // The line sung at that moment, read again each time: the panel is still sliding in at first, and a scroll
                 // asked for before it is laid out is lost, so the lyrics started at the top (Mark, 2026-11-29).
                 let land = {
-                    if let line = lyrics.index(at: fixed ?? model.position + 0.1) { proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.35)) }
-                    else { proxy.scrollTo(-1, anchor: .top) }
+                    let at = fixed ?? model.position + 0.1
+                    let line = lyrics.index(at: at)
+                    let lit = ChordsModel.shared.on ? chords?.extraNow(at: at, lyrics: lyrics, current: line) : nil
+                    ChordHeld(current: line, lit: lit).scroll(proxy)
                 }
                 land()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
@@ -173,19 +182,16 @@ struct LyricsLines: View {
                 }
             }
             .onDisappear { placed = false }
-            .onChange(of: current) { _, line in
-                // While a chord card is open the lines hold still, so the card stays by its chord.
-                guard follow, ChordsModel.shared.openCards == 0 else { return }
-                withAnimation(Motion.panel) {
-                    if let line { proxy.scrollTo(line, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
-                }
+            .onChange(of: held) { _, row in
+                // While a chord card is open the lines hold still, so the card stays by its chord; while the chords
+                // open or close, ChordHold keeps them in place.
+                guard follow, ChordsModel.shared.openCards == 0, !ChordsModel.shared.switching else { return }
+                withAnimation(Motion.panel) { row.scroll(proxy) }
             }
             // And catch up when a card closes.
             .onChange(of: ChordsModel.shared.openCards) { _, open in
                 guard follow, open == 0 else { return }
-                withAnimation(Motion.panel) {
-                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
-                }
+                withAnimation(Motion.panel) { held.scroll(proxy) }
             }
         }
     }

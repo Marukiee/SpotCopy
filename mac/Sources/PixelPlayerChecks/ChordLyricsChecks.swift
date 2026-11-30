@@ -65,6 +65,22 @@ func chordLyricsChecks() {
     check(c5?[1]?.after.map(\.kind) == [.section, .chords], "the outro after the last line")
     check(on(c5, 1, w5.lines[1].text) == ["C@Stay", "G@longer"], "and the chorus line's chords")
 
+    // An intro and a line of only chords light up in their turn, with the time the sheet's timing gave them.
+    if let c5 {
+        let intro = c5[0]?.before.firstIndex { $0.kind == .chords }
+        check(intro != nil && c5[0]?.before[intro!].time != nil, "the intro's chords get a time from the sheet's timing")
+        check(c5[0]?.before.first?.time == nil, "a part name gets none")
+        let introTime = c5[0]?.before[intro ?? 0].time ?? 0
+        check(c5.extraNow(at: introTime + 0.1, lyrics: w5, current: nil) == ChordLyrics.RowSpot(line: 0, after: false, index: intro ?? 0),
+              "before the first line is sung, the intro is the row played now")
+        check(c5.extraNow(at: 10.1, lyrics: w5, current: 0) == nil, "once the first line is sung, it is that line")
+        let outro = c5[1]?.after.firstIndex { $0.kind == .chords }
+        let outroTime = c5[1]?.after[outro ?? 0].time ?? 1000
+        check(c5.extraNow(at: outroTime + 0.1, lyrics: w5, current: 1) == ChordLyrics.RowSpot(line: 1, after: true, index: outro ?? 0),
+              "after the last line, the outro's chords in their turn")
+        check(c5.extraNow(at: outroTime - 0.1, lyrics: w5, current: 1) == nil, "but not before their time")
+    }
+
     // A chord after the last word.
     let w6 = lrc(["Your coat still on the chair", "Stay a little longer"])
     let c6 = make("Your coat still on the chair [G]\n[C]Stay a little longer", w6)
