@@ -416,8 +416,10 @@ private fun ChordLyricLine(
     val has = chords.isNotEmpty()
     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val style = ChordOverStyle
-    val room = with(density) { CHORD_ROOM_SP.sp.toPx() }
+    // The chords and their room grow with the line: bigger on the line sung now (Mark, 2026-11-30).
+    val grow = size / 20.7f
+    val style = ChordOverStyle.copy(fontSize = (ChordOverStyle.fontSize.value * grow).sp)
+    val room = with(density) { (CHORD_ROOM_SP * grow).sp.toPx() }
     val gap = with(density) { 6.dp.toPx() }
     val reach = with(density) { 8.dp.toPx() }
     // As the sheet's: chords in the words' colour and green on the line sung now, or all green (Settings).
@@ -448,7 +450,7 @@ private fun ChordLyricLine(
                     drawText(s.text, color = chordColor, topLeft = androidx.compose.ui.geometry.Offset(s.x, s.y), alpha = f * f)
                 }
             } else Modifier),
-        color = color, fontSize = size.sp, lineHeight = (size * 1.14f + CHORD_ROOM_SP * k).sp, fontWeight = Bold, fontFamily = Sans,
+        color = color, fontSize = size.sp, lineHeight = (size * 1.14f + CHORD_ROOM_SP * grow * k).sp, fontWeight = Bold, fontFamily = Sans,
         style = androidx.compose.ui.text.TextStyle(
             textGeometricTransform = narrow,
             lineHeightStyle = if (has) androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Bottom, androidx.compose.ui.text.style.LineHeightStyle.Trim.None) else null,

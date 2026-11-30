@@ -54,6 +54,23 @@ class ChordLyricsTest {
         assertEquals(listOf("C@Stay", "G@longer"), c.on(1, words.lines[1].text))
     }
 
+    @Test fun theSheetBreaksTwoSharedLinesElsewhere() {
+        // The sheet runs one line on into the next lyric line and puts its last word on a line of its own: that word is the
+        // end of the second lyric line, not an extra line.
+        val words = lrc("Paper boats along the harbour wall", "Neon fading into blue", "Slow down")
+        val c = make("[Am]Paper boats along the harbour [F]wall, neon fading into\n[C]blue\n[G]Slow down", words)
+        assertEquals(listOf("Am@Paper", "F@wall"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("C@blue"), c.on(1, words.lines[1].text))
+        assertTrue(c[1]!!.before.isEmpty() && c[2]!!.before.isEmpty())
+    }
+
+    @Test fun commaInTheTimes() {
+        val w = Lyrics.parse("[00:01,30]Paper boats\n[00:05.34]Neon fading\n[01:02:50]Slow down")
+        assertTrue(w.synced)
+        assertEquals(listOf(1_300L, 5_340L, 62_500L), w.lines.map { it.ms })
+        assertEquals("Paper boats", w.lines[0].text)
+    }
+
     @Test fun aChordAfterTheLastWord() {
         val words = lrc("Your coat still on the chair", "Stay a little longer")
         val c = make("Your coat still on the chair [G]\n[C]Stay a little longer", words)

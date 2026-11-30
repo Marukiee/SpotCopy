@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.6.2",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Chords fit the lyrics better",
+      "fixed": [
+        "Lyrics with commas in their times sync",
+        "No doubled word under split lines"
+      ],
+      "better": [
+        "Bigger chords on the line sung now"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden passen beter bij de songtekst",
+      "fixed": [
+        "Songteksten met komma-tijden lopen mee",
+        "Geen dubbel woord bij gesplitste regels"
+      ],
+      "better": [
+        "Grotere akkoorden op de regel die speelt"
+      ]
+    }
+  },
+  {
     "version": "0.6.1",
     "date": "2026-11-30",
     "en": {

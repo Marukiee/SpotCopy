@@ -31,6 +31,13 @@ data class ChordLyrics(val lines: List<LineChords>) {
             var last = -1
             fun lineAt(ms: Long): Int? = lyric.indices.firstOrNull { lyric[it].ms == ms && hasWords[it] && !taken[it] }
                 ?: lyric.indices.firstOrNull { lyric[it].ms == ms && hasWords[it] }
+            // The lyric lines that get a sheet line of their own; one that doesn't may share the sheet line before it.
+            val owned = timeline.rows.filter { it.line.kind == ChordKind.Words && it.ms != null && !it.estimated }.mapNotNull { r -> lyric.indices.firstOrNull { lyric[it].ms == r.ms && hasWords[it] } }.toSet()
+            /** The words a sheet line at lyric line [j] stands for: that line, and the next one when it shares the sheet line. */
+            fun reach(j: Int): String {
+                val next = (j + 1 until lyric.size).firstOrNull { hasWords[it] }?.takeIf { it !in owned }
+                return if (next == null) lyric[j].text else lyric[j].text + " " + lyric[next].text
+            }
             for (row in timeline.rows) {
                 val line = row.line
                 when {
@@ -46,7 +53,7 @@ data class ChordLyrics(val lines: List<LineChords>) {
                     }
                     // A sheet line without a time of its own: the rest of the line before it (the sheet broke one lyric line in
                     // two), or a line only the sheet has, shown as an extra row.
-                    line.kind == ChordKind.Words && last >= 0 && pending.isEmpty() && continues(sheetFor[last], line, lyric[last].text) -> sheetFor[last] += line
+                    line.kind == ChordKind.Words && last >= 0 && pending.isEmpty() && continues(sheetFor[last], line, reach(last)) -> sheetFor[last] += line
                     else -> pending += line
                 }
             }

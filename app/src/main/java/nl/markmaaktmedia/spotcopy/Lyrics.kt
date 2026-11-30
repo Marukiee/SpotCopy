@@ -76,9 +76,12 @@ object Lyrics {
         }
     }
 
-    /** "[01:02.50]words" lines become synced; anything else is plain text, one line per line. */
+    /**
+     * "[01:02.50]words" lines become synced; anything else is plain text, one line per line. The fraction may also follow
+     * a colon or a comma ("[00:01,30]", as some files write it).
+     */
     fun parse(text: String): Words {
-        val stamp = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
+        val stamp = Regex("""\[(\d{1,3}):(\d{2})(?:[.:,](\d{1,3}))?]""")
         val synced = mutableListOf<Line>()
         val plain = mutableListOf<Line>()
         text.lines().forEach { raw ->
