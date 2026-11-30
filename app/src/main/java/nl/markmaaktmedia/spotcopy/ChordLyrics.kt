@@ -8,8 +8,11 @@ package nl.markmaaktmedia.spotcopy
  * Plain Kotlin, tested on the computer.
  */
 data class ChordLyrics(val lines: List<LineChords>) {
-    /** A chord at a letter of a lyric line ([at] is its place in the line's text; the text's length means after its end). */
-    data class Placed(val at: Int, val chord: String)
+    /**
+     * A chord at a letter of a lyric line ([at] is its place in the line's text; the text's length means after its end).
+     * [exact]: its word was found in the lyric line; otherwise it went with the nearest word that was.
+     */
+    data class Placed(val at: Int, val chord: String, val exact: Boolean = true)
 
     /** For one lyric line: extra rows before it, its chords, and (for the last line) extra rows after it. */
     data class LineChords(val before: List<ChordLine> = emptyList(), val chords: List<Placed> = emptyList(), val after: List<ChordLine> = emptyList()) {
@@ -173,7 +176,7 @@ data class ChordLyrics(val lines: List<LineChords>) {
                         exact -> lw.start + letter.coerceAtMost(length - 1)
                         else -> lw.start
                     }
-                    result[lw.line] += Placed(at, chord)
+                    result[lw.line] += Placed(at, chord, exact)
                 }
             }
             return result.map { list -> list.sortedBy { it.at } }
