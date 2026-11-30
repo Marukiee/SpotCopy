@@ -72,6 +72,9 @@ private class Spot(val key: String, val at: Dp)
 /** Spotify's Liked Songs header on Android (measured on the Oppo): #233480 at the top, #121212 from 171 dp under the status bar. */
 private val LikedTop = Color(0xFF233480)
 private val LikedBar = Color(0xFF1C2A66)
+/** Songs with chords: the same page as Liked Songs, in green. */
+private val ChordsTop = Color(0xFF1B5E3C)
+private val ChordsBar = Color(0xFF164A30)
 
 /**
  * The page for an album, a playlist, a mix, Liked Songs or an artist, at Spotify's measures (dp under the status bar,
@@ -89,7 +92,8 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
 
     val artist = c.kind == Kind.Artist
     // Spotify's Liked Songs has no cover: the title straight on the colour.
-    val plain = c.ref == Ref.Liked || c.ref is Ref.LikedBy
+    val plain = c.ref == Ref.Liked || c.ref is Ref.LikedBy || c.ref == Ref.WithChords
+    val chordsList = c.ref == Ref.WithChords
     val findable = c.kind == Kind.Playlist && c.items.isNotEmpty()
     val ownId = (c.ref as? Ref.Playlist)?.id?.takeIf { Lists.editable(it) }
 
@@ -166,7 +170,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
     // The bar's title: fades in and rises 6 dp in 220 ms when the big title has gone under the bar, and back out.
     val titleIn = remember(c.ref) { Animatable(0f) }
     LaunchedEffect(titleUnder, titleIn) { titleIn.animateTo(if (titleUnder) 1f else 0f, tween(if (titleUnder) 220 else 160, easing = FastOutSlowInEasing)) }
-    val headColor = if (plain) LikedTop else tintColor(c.tint, 0.46f)
+    val headColor = if (chordsList) ChordsTop else if (plain) LikedTop else tintColor(c.tint, 0.46f)
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
         // Pulled down: the header's colour above it, so the page doesn't show black there.
@@ -179,7 +183,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
                 artist -> artistPage(c, top, { gone }, playingHere, shuffle, open)
                 plain -> {
                     item(key = "head") {
-                        LikedHead(c, top, playingHere, shuffle, genres, genre, { genre = it }, if (c.ref == Ref.Liked) ({ Layer.page = Layer.Page.Add(c.ref) }) else null)
+                        LikedHead(c, top, playingHere, shuffle, genres, genre, { genre = it }, if (c.ref == Ref.Liked) ({ Layer.page = Layer.Page.Add(c.ref) }) else null, headColor)
                     }
                     if (c.items.isEmpty()) item(key = "empty") { EmptyList(c) }
                     rows(view)
@@ -203,14 +207,14 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
         }
         // "Find in playlist" and Sort, coming out from under the bar as the page is pulled down.
         if (findable && reveal > 0f) FindRow(
-            if (plain) "Find in Liked Songs" else "Find in playlist",
+            if (chordsList) "Find in songs with chords" else if (plain) "Find in Liked Songs" else "Find in playlist",
             Modifier.offset { IntOffset(0, (with(density) { (top + 52.dp).toPx() } - findPx + reveal).roundToInt()) }.graphicsLayer { alpha = (reveal / findPx).coerceIn(0f, 1f) },
             onFind = { finding = true; reveal = 0f },
             onSort = { Layer.sheet = Layer.Sheet.Sort(c.ref) },
         )
         // The bar at the top: the colour once the header has gone (it takes taps then, so they don't fall through).
         Box(
-            Modifier.fillMaxWidth().height(top + 56.dp).graphicsLayer { alpha = barShown() }.background(if (plain) LikedBar else tintColor(c.tint, 0.3f))
+            Modifier.fillMaxWidth().height(top + 56.dp).graphicsLayer { alpha = barShown() }.background(if (chordsList) ChordsBar else if (plain) LikedBar else tintColor(c.tint, 0.3f))
                 .then(if (solid) Modifier.tap() else Modifier),
         )
         Box(
@@ -378,18 +382,26 @@ private fun Pill(icon: G?, label: String, onClick: () -> Unit) {
 @Composable
 private fun LikedHead(
     c: Collection, top: Dp, playingHere: Boolean, shuffle: () -> Unit,
-    genres: List<String>, genre: String?, onGenre: (String?) -> Unit, onAdd: (() -> Unit)?,
+    genres: List<String>, genre: String?, onGenre: (String?) -> Unit, onAdd: (() -> Unit)?, color: Color = LikedTop,
 ) {
     val end = with(LocalDensity.current) { (top + 171.4.dp).toPx() }
-    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to LikedTop, 1f to C.bg, startY = 0f, endY = end))) {
+    val chordsList = c.ref == Ref.WithChords
+    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to color, 1f to C.bg, startY = 0f, endY = end))) {
         Spacer(Modifier.height(top + 58.7.dp))
         Txt(c.title, 24f, Modifier.padding(horizontal = 16.dp).height(28.6.dp), weight = Bold, lines = 1)
         Spacer(Modifier.height(8.3.dp))
-        val line = if (c.ref is Ref.LikedBy) "${Lib.songs(c.items.size)} • ${c.ref.artist}" else Lib.songs(c.items.size)
+        val line = when {
+            c.ref is Ref.LikedBy -> "${Lib.songs(c.items.size)} • ${c.ref.artist}"
+            // When the chords folder was read last, so it's clear whether new sheets are in.
+            chordsList -> Lib.songs(c.items.size) + (if (Chords.readAt > 0) " • read " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(Chords.readAt)) else "")
+            else -> Lib.songs(c.items.size)
+        }
         Txt(line, 13f, Modifier.padding(horizontal = 16.dp).height(17.5.dp), color = C.sub)
         Spacer(Modifier.height(9.3.dp))
         Row(Modifier.fillMaxWidth().height(52.2.dp).padding(start = 4.dp, end = 20.2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (c.items.isNotEmpty()) DownloadButton(c)
+            // Read the chords folder again: new sheets (from Syncthing, say) come in; the arrows turn while it reads.
+            if (chordsList) RefreshButton(Chords.reading) { Chords.reload() }
             Spacer(Modifier.weight(1f))
             if (c.items.isNotEmpty()) {
                 ShuffleButton(Now.shuffle && playingHere, shuffle)
@@ -413,6 +425,19 @@ private fun LikedHead(
                 Txt("Add to this playlist", 16f, Modifier.padding(start = 13.dp))
             }
         }
+    }
+}
+
+/** The round arrows that read the chords folder again, turning while it reads. */
+@Composable
+private fun RefreshButton(reading: Boolean, onClick: () -> Unit) {
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(reading) {
+        if (reading) while (true) { turn.animateTo(turn.value + 360f, tween(700, easing = androidx.compose.animation.core.LinearEasing)) }
+        else turn.animateTo(kotlin.math.ceil(turn.value / 360f) * 360f, tween(250))
+    }
+    Box(Modifier.size(48.dp).label("Refresh").press(0.9f, onClick), contentAlignment = Alignment.Center) {
+        Icon(G.SetUpdates, 22.dp, C.sub, Modifier.graphicsLayer { rotationZ = turn.value })
     }
 }
 
@@ -447,10 +472,12 @@ fun plays(n: Int) = "%,d".format(n).replace(',', '.')
 @Composable
 private fun EmptyList(c: Collection) {
     Column(Modifier.fillMaxWidth().padding(top = 32.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Txt(if (c.ref == Ref.Liked) "Songs you like show up here" else "Nothing in here yet", 18f, weight = Bold, align = TextAlign.Center)
+        Txt(if (c.ref == Ref.Liked) "Songs you like show up here" else if (c.ref == Ref.WithChords) "Songs with chords show up here" else "Nothing in here yet", 18f, weight = Bold, align = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Txt(
-            if (c.ref == Ref.Liked) "Tap the plus beside a song to save it." else "Add songs with the three dots beside any song, or by holding it.",
+            if (c.ref == Ref.Liked) "Tap the plus beside a song to save it."
+            else if (c.ref == Ref.WithChords) "Choose your chords folder in Settings, or add chords from a song's lyrics."
+            else "Add songs with the three dots beside any song, or by holding it.",
             14f, color = C.sub, lines = 3, align = TextAlign.Center,
         )
     }

@@ -100,6 +100,7 @@ fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier
         }
         Art.Liked -> LikedCover(size, radius, modifier)
         is Art.Mix -> MixCover(art, size, radius, modifier)
+        Art.Chords -> ChordsCover(size, radius, modifier)
     }
 }
 
@@ -501,6 +502,29 @@ fun LikedCover(size: Dp, radius: Dp = size * 0.1f, modifier: Modifier = Modifier
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(size * 0.35f, size * 0.35f * 117f / 125f)) { drawPath(likedHeart(this.size.width), Color.White) }
+    }
+}
+
+/** Songs with chords: on a green gradient, a white chord grid (strings, frets and three dots) as on a chord card. */
+@Composable
+fun ChordsCover(size: Dp, radius: Dp = size * 0.1f, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(radius)).background(Brush.linearGradient(listOf(Color(0xFF0E5A3A), Color(0xFF1DB954), Color(0xFFB9F2CF)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(size * 0.36f, size * 0.42f)) {
+            val w = this.size.width
+            val h = this.size.height
+            val stroke = (w * 0.055f).coerceAtLeast(1f)
+            val top = h * 0.12f
+            // The nut, five strings, four frets.
+            drawLine(Color.White, androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Offset(w, top), stroke * 2f)
+            for (i in 0..4) { val x = w * i / 4f; drawLine(Color.White, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Offset(x, h), stroke) }
+            for (j in 1..4) { val y = top + (h - top) * j / 4f; drawLine(Color.White, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(w, y), stroke) }
+            val r = w * 0.11f
+            val fret = (h - top) / 4f
+            listOf(1 to 1, 3 to 2, 2 to 2).forEach { (s, f) -> drawCircle(Color.White, r, androidx.compose.ui.geometry.Offset(w * s / 4f, top + fret * (f - 0.5f))) }
+        }
     }
 }
 

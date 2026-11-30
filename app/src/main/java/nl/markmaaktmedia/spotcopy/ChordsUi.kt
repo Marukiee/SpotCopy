@@ -76,6 +76,14 @@ object Chords {
     /** The sheets in the chords folder, read in the background. */
     var entries by mutableStateOf<List<ChordEntry>>(emptyList())
         private set
+    /** While the folder is being read; and when it was read last (ms), for Songs with chords. */
+    var reading by mutableStateOf(false)
+        private set
+    var readAt by mutableStateOf(0L)
+        private set
+    /** Watches a folder opened directly, so sheets Syncthing brings in show up by themselves while the app is open. */
+    private var watcher: android.os.FileObserver? = null
+    private var soon: kotlinx.coroutines.Job? = null
     private val found = HashMap<String, ChordEntry?>()
     private var context: Context? = null
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
@@ -126,6 +134,8 @@ object Chords {
     fun reload() {
         val ctx = context ?: return
         val known = cache
+        reading = true
+        watch()
         scope.launch {
             val (read, kept) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val kept = HashMap<String, Pair<Long, ChordEntry?>>()
@@ -145,8 +155,27 @@ object Chords {
             // Capo and transposition of all devices, and this phone's own file (also the first time a folder is picked).
             sharedPlays = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.readPlays(ctx) }
             writePlays()
+            readAt = System.currentTimeMillis()
+            reading = false
         }
     }
+
+    /** Reads the folder again a moment after files in it changed (Syncthing writes a file in steps). */
+    private fun watch() {
+        val dir = ChordFolder.path
+        if (dir == null) { watcher?.stopWatching(); watcher = null; return }
+        if (watcher != null) return
+        val events = android.os.FileObserver.CLOSE_WRITE or android.os.FileObserver.MOVED_TO or android.os.FileObserver.MOVED_FROM or android.os.FileObserver.DELETE or android.os.FileObserver.CREATE
+        watcher = object : android.os.FileObserver(dir, events) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == null || path.startsWith(".")) return
+                scope.launch { soon?.cancel(); soon = scope.launch { kotlinx.coroutines.delay(1500); reload() } }
+            }
+        }.also { it.startWatching() }
+    }
+
+    /** A different folder was chosen: stop watching the old one (the next read watches the new one). */
+    fun folderChanged() { watcher?.stopWatching(); watcher = null }
 
     /** The phone's name and its own id (made once, then kept), for its speelstand file. */
     private val device: Pair<String, String> by lazy {
@@ -886,7 +915,7 @@ fun ChordFolderSheet(done: () -> Unit) {
         value = if (allowed) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.found() } else emptyList()
     }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) { ChordFolder.choose(context, uri); Chords.reload(); done() }
+        if (uri != null) { ChordFolder.choose(context, uri); Chords.folderChanged(); Chords.reload(); done() }
     }
     val path = ChordFolder.path
     Txt("Chords folder", 18f, Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp), weight = Bold)
@@ -897,14 +926,14 @@ fun ChordFolderSheet(done: () -> Unit) {
     if (allowed && list == null) FolderRow("Looking for chords on this phone…", null, false) {}
     list?.forEach { (dir, n) ->
         FolderRow(dir.name, "${ChordFolder.place(dir)} • ${Lib.songs(n)}", dir.absolutePath == path?.absolutePath) {
-            ChordFolder.choosePath(dir); Chords.reload(); done()
+            ChordFolder.choosePath(dir); Chords.folderChanged(); Chords.reload(); done()
         }
     }
     if (allowed && list != null && list.isEmpty()) FolderRow("No chord files found on this phone", "Folders with .cho files show up here", false) {}
     path?.takeIf { p -> list?.none { it.first.absolutePath == p.absolutePath } == true }?.let { p ->
         FolderRow(p.name, ChordFolder.place(p), true) {}
     }
-    FolderRow("In the app", "Only on this phone", !ChordFolder.shared) { ChordFolder.choose(context, null); Chords.reload(); done() }
+    FolderRow("In the app", "Only on this phone", !ChordFolder.shared) { ChordFolder.choose(context, null); Chords.folderChanged(); Chords.reload(); done() }
     FolderRow("Another folder", if (ChordFolder.tree != null) "${ChordFolder.label()} • with Android's folder picker" else "With Android's folder picker", ChordFolder.tree != null) {
         runCatching { pick.launch(null) }
     }

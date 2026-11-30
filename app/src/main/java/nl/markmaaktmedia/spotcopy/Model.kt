@@ -49,6 +49,8 @@ sealed interface Art {
     data class Mix(val model: Any?, val n: Int, val tint: Long, val label: String? = null) : Art
     /** A playlist with nothing in it yet. */
     data object Blank : Art
+    /** Songs with chords: a chord grid on green. */
+    data object Chords : Art
 }
 
 /** Where a tile or a row leads. */
@@ -65,6 +67,8 @@ sealed interface Ref {
     data class Search(val query: String) : Ref
     /** Your liked songs by one artist (the row on the artist page). */
     data class LikedBy(val artist: String) : Ref
+    /** Every song of the library that has chords in the chords folder. */
+    data object WithChords : Ref
 
     /** As text, to keep in the app's storage. */
     fun code(): String = when (this) {
@@ -77,6 +81,7 @@ sealed interface Ref {
         is Radio -> (if (song) "songradio:" else "radio:") + seed
         is Search -> "search:$query"
         is LikedBy -> "likedby:$artist"
+        WithChords -> "chords"
     }
 
     companion object {
@@ -93,6 +98,7 @@ sealed interface Ref {
                 "songradio" -> Radio(arg, true)
                 "search" -> Search(arg)
                 "likedby" -> LikedBy(arg)
+                "chords" -> WithChords
                 else -> null
             }
         }

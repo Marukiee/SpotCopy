@@ -44,6 +44,20 @@ object Lib {
         (mine + stars).distinctBy { it.key }.filter { it.key !in Store.unliked }
     }
     private val likedKeys: Set<String> by derivedStateOf { liked.map { it.key }.toSet() }
+
+    /**
+     * Songs with chords: the song of the library each sheet in the chords folder goes with (the same title and artist
+     * rules as the lyrics page), the phone's copy where there is one, by artist and title. Worked out again when the
+     * folder is read again or the library changes.
+     */
+    val withChords: List<Item> by derivedStateOf {
+        val sheets = Chords.entries
+        if (sheets.isEmpty()) emptyList() else {
+            val index = ChordMatch.SongIndex(albums.flatMap(::items)) { Chords.key(it) }
+            sheets.mapNotNull { e -> index.song(e.sheet.title.orEmpty(), e.sheet.artist.orEmpty()) }.map(::here).distinctBy { it.key }
+                .sortedWith(compareBy({ it.track.artist.lowercase() }, { it.track.title.lowercase() }))
+        }
+    }
     fun isLiked(i: Item) = here(i).key in likedKeys || (Navidrome.likes && onServer(i)?.key?.let { it in Navidrome.starred } ?: false)
     private val byId: Map<String, Album> by derivedStateOf { albums.associateBy { it.id } }
     /** The library's albums by name and artist, the phone's first, to find the copy of an album that is shown. */
@@ -151,6 +165,7 @@ object Lib {
         // Not a page of its own: kept out of the shortcuts, the Recents row and Your Library.
         is Ref.Search -> false
         is Ref.LikedBy -> likedBy(ref.artist).isNotEmpty()
+        Ref.WithChords -> Chords.entries.isNotEmpty()
     }
 
     private fun playlistExists(id: String) = Store.playlists.any { it.id == id } || Navidrome.playlists.any { "nd:" + it.id == id }
@@ -173,20 +188,27 @@ object Lib {
         val you = Store.name.ifBlank { "You" }
         val lists = Store.playlists.map { ShelfPick(Ref.Playlist(it.id), kind = Kind.Playlist, title = it.name, owner = you, added = it.created / 1000) } +
             Navidrome.playlists.filterNot(MixSync::isMix).map { ShelfPick(Ref.Playlist("nd:" + it.id), kind = Kind.Playlist, title = it.name, owner = it.owner, added = it.changed) }
-        val pinned = listOf(ShelfPick(Ref.Liked, pinned = true, kind = Kind.Playlist, title = "Liked Songs", owner = you, added = Long.MAX_VALUE)) + lists
-        // Opening a genre or another tile from Search doesn't save it, as on Spotify: only what you keep is in Your Library.
-        val rest = (Store.recents + newest.map { Ref.AlbumOf(it.id) } + artists.map { Ref.Artist(it) })
-            .filter { it !is Ref.LikedBy && it !is Ref.Tile && exists(it) }.map(::canon).distinct().filter { r -> pinned.none { it.ref == r } }
-            .map { r ->
-                when (r) {
-                    is Ref.AlbumOf -> album(r.id).let { a -> ShelfPick(r, kind = Kind.Album, local = a?.local == true, title = a?.title.orEmpty(), owner = a?.artist.orEmpty(), added = a?.added ?: 0) }
-                    is Ref.Artist -> albumsBy(r.name).let { l -> ShelfPick(r, kind = Kind.Artist, local = l.all { it.local }, title = r.name, owner = r.name, added = l.maxOfOrNull { it.added } ?: 0) }
-                    else -> ShelfPick(r, kind = Kind.Playlist, title = r.code())
-                }
+        val byRef = lists.associateBy { it.ref }
+        val liked = ShelfPick(Ref.Liked, kind = Kind.Playlist, title = "Liked Songs", owner = you, added = Long.MAX_VALUE)
+        // Songs with chords as soon as the chords folder has sheets, a playlist like the others (Mark, 2026-11-30).
+        val chords = if (Chords.entries.isEmpty()) null else ShelfPick(Ref.WithChords, kind = Kind.Playlist, title = "Songs with chords", owner = you, added = 0)
+        // As Spotify's Recents: what you played or opened last comes first, playlists too; then playlists never opened, then
+        // the newest albums and the artists. Opening a genre or another tile from Search doesn't save it, as on Spotify.
+        val order = (Store.recents.filter { it !is Ref.LikedBy && it !is Ref.Tile && it !is Ref.Search && exists(it) }.map(::canon) +
+            listOf(Ref.Liked) + lists.map { it.ref } + listOfNotNull(chords?.ref) + newest.map { Ref.AlbumOf(it.id) } + artists.map { Ref.Artist(it) }).distinct()
+        val picks = order.mapNotNull { r ->
+            when (r) {
+                Ref.Liked -> liked
+                Ref.WithChords -> chords
+                is Ref.Playlist -> byRef[r]
+                is Ref.AlbumOf -> album(r.id).let { a -> ShelfPick(r, kind = Kind.Album, local = a?.local == true, title = a?.title.orEmpty(), owner = a?.artist.orEmpty(), added = a?.added ?: 0) }
+                is Ref.Artist -> albumsBy(r.name).let { l -> ShelfPick(r, kind = Kind.Artist, local = l.all { it.local }, title = r.name, owner = r.name, added = l.maxOfOrNull { it.added } ?: 0) }
+                else -> ShelfPick(r, kind = Kind.Playlist, title = r.code())
             }
+        }
         // Pins (Liked Songs until you unpin it) carry the green pin and go on top in the order you pinned them.
         val pins = Store.pins.toList()
-        (pinned + rest).map { it.copy(pinned = it.ref.code() in pins) }
+        picks.map { it.copy(pinned = it.ref.code() in pins) }
             .sortedBy { p -> pins.indexOf(p.ref.code()).let { if (it < 0) Int.MAX_VALUE else it } }
     }
 
@@ -224,6 +246,7 @@ object Lib {
         // The player's "Playing from search" reads this, also after a restart when the results are gone.
         is Ref.Search -> open(ref)
         is Ref.LikedBy -> if (likedBy(ref.artist).isNotEmpty()) open(ref) else null
+        Ref.WithChords -> open(ref)
     }
 
     fun open(ref: Ref): Collection = when (ref) {
@@ -273,6 +296,7 @@ object Lib {
         }
         is Ref.Radio -> radio(ref)
         is Ref.LikedBy -> Collection(ref, Kind.Playlist, "Liked Songs", "Playlist • ${ref.artist}", Store.name.ifBlank { "You" }, Art.Liked, 0xFF5038E0, likedBy(ref.artist))
+        Ref.WithChords -> Collection(ref, Kind.Playlist, "Songs with chords", "Playlist • ${Store.name.ifBlank { "You" }}", Store.name.ifBlank { "You" }, Art.Chords, 0xFF1E6B45, withChords)
         is Ref.Tile -> {
             val t = (startTiles + genres).firstOrNull { it.title == ref.title }
             when {

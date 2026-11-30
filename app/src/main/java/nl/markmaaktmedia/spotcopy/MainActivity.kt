@@ -193,6 +193,8 @@ class MainActivity : ComponentActivity() {
         // New versions: at most every six hours on opening; back from "install unknown apps" the download goes on, and an
         // install that waited for the app to come forward asks now.
         nl.markmaaktmedia.markupdate.MarkUpdate.get().run { resume(); resumeConfirmation(); checkIfDueAsync() }
+        // The chords folder read again on coming back: sheets that arrived meanwhile (Syncthing) show up in Songs with chords.
+        Chords.reload()
         val now = granted()
         if (now && !access) rescan()
         access = now
