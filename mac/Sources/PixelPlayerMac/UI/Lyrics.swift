@@ -71,13 +71,13 @@ struct LyricsLines: View {
         let chords = ChordsModel.shared
         VStack(alignment: .leading, spacing: 0) {
             if Library.shared.isSample {
-                if let laid = chords.laid(for: song, lyrics: sampleTimedLyrics) {
-                    // The sample chords on the sample lyrics, halfway through the song, for the design shots.
-                    lines(sampleTimedLyrics, current: sampleTimedLyrics.index(at: 21), follow: true, chords: laid, fixed: 21)
-                } else if ProcessInfo.processInfo.environment["PP_SAMPLE_SYNCED"] != nil {
+                if ProcessInfo.processInfo.environment["PP_SAMPLE_SYNCED"] != nil {
                     // A scripted check of opening synced lyrics halfway through a song: a line every 12 seconds.
                     let timed = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Line(time: Double($0.offset * 12), text: $0.element) })
                     lines(timed, current: timed.index(at: model.position + 0.1), follow: true)
+                } else if let laid = chords.laid(for: song, lyrics: sampleTimedLyrics) {
+                    // The sample chords on the sample lyrics, halfway through the song, for the design shots.
+                    lines(sampleTimedLyrics, current: sampleTimedLyrics.index(at: 21), follow: true, chords: laid, fixed: 21)
                 } else {
                     lines(Lyrics(lines: sampleLyrics.map { Lyrics.Line(text: $0) }), current: 3, follow: false)
                         .transition(.opacity)
