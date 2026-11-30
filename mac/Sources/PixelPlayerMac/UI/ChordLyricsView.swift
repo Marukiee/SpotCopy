@@ -76,8 +76,11 @@ struct ChordExtraRows: View {
     let size: CGFloat
     /// Before the line sung now (or the line itself): faded as the lines already sung.
     let sung: Bool
-    /// Which of them is played now.
-    var lit: Int? = nil
+    /// The time of the row played now, when it is one of these: every row with that time lights up with it (a tab's
+    /// lines share one time).
+    var litTime: Double? = nil
+    /// The longest tab line of the sheet, for the one size all its tab lines share.
+    var tabChars = 0
 
     var body: some View {
         if !extras.isEmpty {
@@ -85,8 +88,9 @@ struct ChordExtraRows: View {
             GrowLayout(progress: k) {
                 VStack(alignment: .leading, spacing: size * 0.3) {
                     ForEach(extras.indices, id: \.self) { n in
+                        let lit = litTime != nil && extras[n].time == litTime
                         ChordRow(line: extras[n].line, time: extras[n].time, size: size,
-                                 state: n == lit ? .now : sung ? .sung : .coming, playing: n == lit)
+                                 state: lit ? .now : sung ? .sung : .coming, playing: lit, tabChars: tabChars)
                             .id(ChordLyrics.RowSpot(line: line, after: after, index: n))
                     }
                 }

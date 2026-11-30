@@ -128,6 +128,7 @@ struct LyricsLines: View {
         // in view, not the lyric line before it.
         let lit = follow && ChordsModel.shared.on ? chords?.extraNow(at: fixed ?? model.position + 0.1, lyrics: lyrics, current: current) : nil
         let held = ChordHeld(current: current, lit: lit)
+        let litTime = lit.flatMap { chords?.extra(at: $0)?.time }
         let sungNow = lit == nil ? current : nil
         return ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: size * 0.55) {
@@ -144,12 +145,12 @@ struct LyricsLines: View {
                         let sung = (current ?? -1) >= i
                         VStack(alignment: .leading, spacing: 0) {
                             ChordExtraRows(extras: laid.before, line: i, size: size, sung: sung,
-                                           lit: lit.flatMap { $0.line == i && !$0.after ? $0.index : nil })
+                                           litTime: lit?.line == i ? litTime : nil, tabChars: chords?.tabChars ?? 0)
                             if !laid.chords.isEmpty { ChordRoom(size: size) }
                             LyricLine(line: lyrics.lines[i], size: size, state: state, chords: laid.chords)
                                 .id(i)
                             ChordExtraRows(extras: laid.after, line: i, after: true, size: size, sung: sung,
-                                           lit: lit.flatMap { $0.line == i && $0.after ? $0.index : nil })
+                                           litTime: lit?.line == i ? litTime : nil, tabChars: chords?.tabChars ?? 0)
                         }
                     } else {
                         LyricLine(line: lyrics.lines[i], size: size, state: state)

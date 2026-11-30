@@ -445,6 +445,7 @@ struct ChordLines: View {
 
     var body: some View {
         let follow = timeline.synced
+        let tabChars = ChordLyrics.tabChars(timeline)
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: size * 0.55) {
                 if follow {
@@ -456,7 +457,7 @@ struct ChordLines: View {
                     let row = timeline.rows[i]
                     ChordRow(line: row.line, time: row.time, size: size,
                              state: !follow || i == current ? .now : i < (current ?? -1) ? .sung : .coming,
-                             playing: follow && i == current)
+                             playing: follow && i == current, tabChars: tabChars)
                         .id(i)
                 }
             }
@@ -492,6 +493,34 @@ struct ChordLines: View {
 
 enum LineState { case sung, now, coming }
 
+/// A line of tab in the one monospace size of its sheet: the size at which the sheet's longest tab line (`chars`) just
+/// fits the width, between `smallest` and `largest`, so the columns of all its lines stay under each other.
+struct TabLine: View {
+    let text: String
+    let chars: Int
+    let largest: CGFloat
+    let smallest: CGFloat
+    let style: AnyShapeStyle
+    @LocalState private var width: CGFloat = 0
+
+    /// The width of one character of the monospaced letter at 10 points.
+    private static let perChar = ("0" as NSString).size(withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)]).width
+
+    var body: some View {
+        var trimmed = Substring(text)
+        while trimmed.last?.isWhitespace == true { trimmed = trimmed.dropLast() }
+        let count = CGFloat(max(chars, trimmed.count, 1))
+        let size = width > 0 ? min(largest, max(smallest, 10 * width / (Self.perChar * count))) : largest
+        return Text(String(trimmed))
+            .font(.system(size: size, design: .monospaced))
+            .foregroundStyle(style)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
 /// One row of a chord sheet: a part's name, a line of chords, tab, or words with their chords over them. A row with a
 /// time is a place in the song: a click goes there.
 struct ChordRow: View {
@@ -501,6 +530,8 @@ struct ChordRow: View {
     let state: LineState
     /// The line played now (only when the sheet follows the song).
     var playing = false
+    /// The longest tab line of the sheet, for the one size all its tab lines share.
+    var tabChars = 0
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
@@ -532,10 +563,9 @@ struct ChordRow: View {
         case .blank:
             Color.clear.frame(height: 1)
         case .tab:
-            Text(line.text)
-                .font(.system(size: size * 0.45, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .fixedSize()
+            // Tab fits the width: every tab line of the sheet in the one size at which the longest fits (Mark, 2026-11-30:
+            // The Middle's intro was cut off on the phone).
+            TabLine(text: line.text, chars: tabChars, largest: size * 0.45, smallest: size * 0.3, style: textStyle)
         case .chords:
             FlowLayout(spacing: chordSize * 0.9, lineSpacing: 4) {
                 ForEach(Array(line.parts.enumerated()), id: \.offset) { _, part in

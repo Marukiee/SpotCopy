@@ -36,6 +36,8 @@ public struct ChordLyrics: Equatable, Sendable {
     }
 
     public var lines: [LineChords]
+    /// The longest tab line of the sheet (in characters), so all its tab lines can share the one size at which it fits.
+    public var tabChars = 0
 
     public subscript(i: Int) -> LineChords? { lines.indices.contains(i) ? lines[i] : nil }
 
@@ -54,12 +56,13 @@ public struct ChordLyrics: Equatable, Sendable {
 
     /// The extra row played now: an intro, a line of only chords or a line only the sheet has, whose time (from the sheet's
     /// timing) has come since lyric line `current` started. Then it lights up and is held in view, not that lyric line.
-    /// Nil while a lyric line is the one sung now. Part names have no time and never light up.
+    /// Nil while a lyric line is the one sung now. Part names have no time and never light up. The rows of that line
+    /// with the same time light up with it (a tab's lines share one time).
     public func extraNow(at time: Double, lyrics: Lyrics, current: Int?) -> RowSpot? {
         let since = current.flatMap { lyrics.lines.indices.contains($0) ? lyrics.lines[$0].time : nil } ?? -Double.infinity
         var found: RowSpot?
         func consider(_ extra: Extra, _ spot: RowSpot) {
-            guard extra.kind == .chords || extra.kind == .words, let start = extra.time, start <= time, start > since else { return }
+            guard extra.kind == .chords || extra.kind == .words || extra.kind == .tab, let start = extra.time, start <= time, start > since else { return }
             found = spot
         }
         for (i, line) in lines.enumerated() {
@@ -67,6 +70,13 @@ public struct ChordLyrics: Equatable, Sendable {
             for (n, extra) in line.after.enumerated() { consider(extra, RowSpot(line: i, after: true, index: n)) }
         }
         return found
+    }
+
+    /// The extra row at `spot`, if there is one.
+    public func extra(at spot: RowSpot) -> Extra? {
+        guard let line = self[spot.line] else { return nil }
+        let rows = spot.after ? line.after : line.before
+        return rows.indices.contains(spot.index) ? rows[spot.index] : nil
     }
 
     /// Nil when the sheet couldn't be laid along synced lyrics: then the sheet is shown on its own.
@@ -112,8 +122,22 @@ public struct ChordLyrics: Equatable, Sendable {
                 pending.append(Extra(line: line, time: row.time))
             }
         }
-        var out = lyric.indices.map { LineChords(before: before[$0]) }
-        if !pending.isEmpty { out[out.count - 1].after = pending }
+        // Tab has no time of its own: it plays with the chords of its part, or in the middle of the gap before the next
+        // lyric line (an intro from the start, after the last line 4 s on), so it lights up in its turn too (Jimmy Eat
+        // World, The Middle: an intro of only tab).
+        func timedTabs(_ list: [Extra], from: Double, to: Double?) -> [Extra] {
+            let start = list.compactMap(\.time).min() ?? (to.map { from <= 0 ? 0 : (from + $0) / 2 } ?? from + 4)
+            return list.map { extra in
+                var extra = extra
+                if extra.kind == .tab, extra.time == nil { extra.time = start }
+                return extra
+            }
+        }
+        var out = lyric.indices.map { i -> LineChords in
+            let previous = stride(from: i - 1, through: 0, by: -1).first { hasWords[$0] }
+            return LineChords(before: timedTabs(before[i], from: previous.flatMap { lyric[$0].time } ?? 0, to: lyric[i].time))
+        }
+        if !pending.isEmpty { out[out.count - 1].after = timedTabs(pending, from: lyric[lyric.count - 1].time ?? 0, to: nil) }
         var j = 0
         while j < lyric.count {
             let sheet = sheetFor[j]
@@ -126,7 +150,16 @@ public struct ChordLyrics: Equatable, Sendable {
             for (n, t) in targets.enumerated() { out[t].chords = placed[n] }
             j = (next ?? j) + 1
         }
-        return ChordLyrics(lines: out)
+        return ChordLyrics(lines: out, tabChars: tabChars(timeline))
+    }
+
+    /// The longest tab line of a sheet laid along the song, without the spaces at its end.
+    public static func tabChars(_ timeline: ChordTimeline) -> Int {
+        timeline.rows.filter { $0.line.kind == .tab }.map { line in
+            var text = Substring(line.line.text)
+            while text.last?.isWhitespace == true { text = text.dropLast() }
+            return text.count
+        }.max() ?? 0
     }
 
     /// Whether `line` is the rest of the lyric line the sheet lines `so` far went with: together they fit it better.

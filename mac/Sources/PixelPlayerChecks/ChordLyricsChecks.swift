@@ -81,6 +81,15 @@ func chordLyricsChecks() {
         check(c5.extraNow(at: outroTime - 0.1, lyrics: w5, current: 1) == nil, "but not before their time")
     }
 
+    // Tab lights up in its turn (Android's tabLightsUpInItsTurn): an intro of only tab plays from the start, a tab between
+    // two lines in the middle of the gap. Its width is known.
+    let w8 = lrc(["Your coat still on the chair", "Stay a little longer"])
+    let c8 = make("{comment: Intro}\n{start_of_tab}\ne|-----0-----|\nB|---1---1---|\n{end_of_tab}\n[Am]Your coat still on the [F]chair\n{start_of_tab}\ne|--3--|\n{end_of_tab}\n[C]Stay a little [G]longer", w8)
+    check(c8?[0]?.before.filter { $0.kind == .tab }.map(\.time) == [0, 0], "an intro of only tab plays from the start")
+    check(c8?[1]?.before.filter { $0.kind == .tab }.map(\.time) == [12.5], "a tab between two lines in the middle of the gap")
+    check(c8?.tabChars == 14, "the longest tab line of the sheet is known")
+    check(c8?.extraNow(at: 0.1, lyrics: w8, current: nil).flatMap { c8?.extra(at: $0)?.kind } == .tab, "the intro's tab is the row played now")
+
     // A chord after the last word.
     let w6 = lrc(["Your coat still on the chair", "Stay a little longer"])
     let c6 = make("Your coat still on the chair [G]\n[C]Stay a little longer", w6)
