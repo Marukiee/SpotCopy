@@ -355,6 +355,13 @@ private fun HitRow(h: Hit, open: (Ref) -> Unit, done: () -> Unit, onRemove: (() 
     }
     // Songs in the results get Spotify's three dots; recent searches keep their cross instead.
     val dots = h is Hit.Song && onRemove == null
+    // A song swipes right into the queue, as in every other list (Mark).
+    if (h is Hit.Song) Swipe(back = C.bg, right = queueSwipe(h.item)) { HitRowBody(h, art, title, sub, dots, open, done, onRemove, onSong) }
+    else HitRowBody(h, art, title, sub, dots, open, done, onRemove, onSong)
+}
+
+@Composable
+private fun HitRowBody(h: Hit, art: Art, title: String, sub: String, dots: Boolean, open: (Ref) -> Unit, done: () -> Unit, onRemove: (() -> Unit)?, onSong: ((Item) -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().hold(0.98f, onLong = { done(); Menus.open = h.menu() }) {
             done()

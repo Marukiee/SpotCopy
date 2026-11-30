@@ -380,8 +380,8 @@ object Sonos {
     val members: List<Speaker> get() = active?.let { a -> speakers.filter { it.coordinator == a.uuid }.sortedByDescending { it.uuid == a.uuid } }.orEmpty()
 
     /** Read every room's volume in the group that plays. */
-    fun readVolumes() {
-        members.forEach { m ->
+    fun readVolumes(of: List<Speaker> = members) {
+        of.forEach { m ->
             scope.launch { runCatching { call(m.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() }.getOrNull()?.let { volumes[m.uuid] = it } }
         }
     }

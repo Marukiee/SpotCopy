@@ -101,7 +101,8 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Row(
-                                    Modifier.then(if (active != null) Modifier.press(0.97f) { onClose(); Ask.open = Ask.Kind.Room(active.uuid) } else Modifier),
+                                    // A group opens its own sheet with its rooms, each with its volume and dots (Mark), a room its menu.
+                                    Modifier.then(if (active != null) Modifier.press(0.97f) { Connect.keepPlace = true; onClose(); Ask.open = Ask.Kind.Room(active.uuid, group = grouped) } else Modifier),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Txt(Now.device, 24f, Modifier.weight(1f, fill = false), weight = Bold)
@@ -284,33 +285,46 @@ private fun VolumeBar(value: Float, modifier: Modifier = Modifier, onChange: (Fl
     }
 }
 
-/** The dots next to a room, as Spotify's small speaker sheet: back to Connect, the room's name, and what you can do. */
+/**
+ * The dots next to a room, as Spotify's small speaker sheet: back, the room's name, and what you can do. A group's sheet
+ * ([group]) lists its rooms first, each with its own volume and its dots, so one can be set apart or taken out (Mark);
+ * a room's sheet opened from there ([from]) goes back to the group with its arrow.
+ */
 @Composable
-fun RoomSheet(uuid: String, group: Boolean = false, done: () -> Unit) {
+fun RoomSheet(uuid: String, group: Boolean = false, from: String? = null, done: () -> Unit) {
     val room = Sonos.speakers.firstOrNull { it.uuid == uuid } ?: return
     val fav = uuid in Store.sonosFavs()
-    val back = { Connect.keepPlace = true; done(); Connect.open = true }
+    val rooms = Sonos.speakers.filter { it.coordinator == room.uuid }.sortedBy { it.name }
+    // What changes the groups goes back to Connect, where you see it happen (the spinner, then the tick or the rows moving).
+    val toConnect = { Connect.keepPlace = true; done(); Connect.open = true }
+    val back: () -> Unit = if (from != null && Sonos.speakers.count { it.coordinator == from } > 1) { { Ask.open = Ask.Kind.Room(from, group = true) } } else toConnect
     androidx.activity.compose.BackHandler { back() }
-    val rooms = Sonos.speakers.filter { it.coordinator == room.uuid }
+    val asGroup = group && rooms.size > 1
     Box(Modifier.fillMaxWidth().height(56.dp)) {
         Box(Modifier.align(Alignment.CenterStart).size(48.dp).label("Back").press(0.9f) { back() }, contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
-        Txt(if (group) "${room.name} + ${rooms.size - 1}" else room.name, 18f, Modifier.align(Alignment.Center), weight = Bold)
+        Txt(if (asGroup) "${room.name} + ${rooms.size - 1}" else room.name, 18f, Modifier.align(Alignment.Center), weight = Bold)
     }
     Spacer(Modifier.height(8.dp))
-    // What you choose here, you then see happen in Connect (the spinner, then the tick or the rows moving).
-    // The group's row: play on all its rooms, or take them apart.
-    if (group) {
-        RoomRow("Play here") { back(); Sonos.expect("group:" + room.uuid, true); Sonos.playGroup(room) }
-        if (rooms.size > 1) RoomRow("Ungroup") { back(); rooms.filter { it.uuid != room.uuid }.forEach { Sonos.expect(it.uuid, false) }; Sonos.ungroup(room) }
+    if (asGroup) {
+        androidx.compose.runtime.LaunchedEffect(uuid) { Sonos.readVolumes(rooms) }
+        rooms.forEach { r ->
+            val open = { Ask.open = Ask.Kind.Room(r.uuid, from = room.uuid) }
+            DeviceRow(if (r.paired) G.DeviceGroup else G.DeviceSpeaker, r.name, on = false, more = open, back = Color(0xFF1F1F1F), onClick = open)
+            VolumeBar((Sonos.volumes[r.uuid] ?: Sonos.volume) / 100f, Modifier.padding(start = 56.4.dp, end = 20.dp, bottom = 8.dp)) { Sonos.setRoomVolume(r, (it * 100).toInt()) }
+        }
+        Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2A2A2A)))
+        // The group as a whole: play on all its rooms, or take them apart.
+        if (Sonos.active?.uuid != room.uuid) RoomRow("Play here") { toConnect(); Sonos.expect("group:" + room.uuid, true); Sonos.playGroup(room) }
+        RoomRow("Ungroup") { toConnect(); rooms.filter { it.uuid != room.uuid }.forEach { Sonos.expect(it.uuid, false) }; Sonos.ungroup(room) }
         Spacer(Modifier.height(8.dp))
         return
     }
     // On this room alone: out of its group first, so the rooms it was grouped with don't play along.
-    RoomRow("Play here") { back(); Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
-    if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { back(); Sonos.expect(room.uuid, true); Sonos.join(room) }
+    RoomRow("Play here") { toConnect(); Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
+    if (Sonos.active != null && Sonos.members.none { it.uuid == uuid }) RoomRow("Group rooms") { toConnect(); Sonos.expect(room.uuid, true); Sonos.join(room) }
     // Out of its Sonos group whenever it is in one, also when nothing plays here (Mark asked for this on every room in a group).
-    if (Sonos.speakers.count { it.coordinator == room.coordinator } > 1) RoomRow("Take out of the group") { back(); Sonos.expect(room.uuid, false); Sonos.leave(room) }
-    RoomRow(if (fav) "Remove from favourites" else "Add to favourites") { back(); Store.toggleSonosFav(uuid) }
+    if (Sonos.speakers.count { it.coordinator == room.coordinator } > 1) RoomRow("Take out of the group") { toConnect(); Sonos.expect(room.uuid, false); Sonos.leave(room) }
+    RoomRow(if (fav) "Remove from favourites" else "Add to favourites") { Store.toggleSonosFav(uuid); back() }
     Spacer(Modifier.height(8.dp))
 }
 
