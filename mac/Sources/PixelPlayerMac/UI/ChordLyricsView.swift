@@ -9,12 +9,13 @@ import PixelPlayerKit
 // not by a SwiftUI animation, so every view reads a plain number and the line sung now can be held in place each frame.
 // The same rules as Android (ChordsUi.kt and More.kt, since a45f020).
 
-/// The sizes of the chords over the lyrics, from the size of the words.
+/// The sizes of the chords over the lyrics, from the size of the words: in the same proportion as on the phone (chord
+/// 15 and room 20 to words of 20.7), where smaller chords read too small on the line sung now (Mark, 2026-11-30). The
+/// sheet's own chords use the same size.
 enum ChordLyricStyle {
-    /// As large as the chords of the sheet.
-    static func chordSize(_ size: CGFloat) -> CGFloat { (size * 0.52).rounded() }
+    static func chordSize(_ size: CGFloat) -> CGFloat { (size * 15 / 20.7).rounded() }
     /// The room above each row of words when the chords are in.
-    static func room(_ size: CGFloat) -> CGFloat { (chordSize(size) * 1.35).rounded() }
+    static func room(_ size: CGFloat) -> CGFloat { (size * 20 / 20.7).rounded() }
 }
 
 /// Calls a step on every frame of the screen for a while, with how far along it is (0 to 1).

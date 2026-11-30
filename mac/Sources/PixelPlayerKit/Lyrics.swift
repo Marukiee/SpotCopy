@@ -82,9 +82,11 @@ public enum LRC {
         return Lyrics(lines: lines)
     }
 
-    /// `mm:ss`, `mm:ss.xx`, `mm:ss.xxx`, `mm:ss:xx` or `h:mm:ss.xx` in seconds.
+    /// `mm:ss`, `mm:ss.xx`, `mm:ss.xxx`, `mm:ss:xx` or `h:mm:ss.xx` in seconds; a comma for the point too (`mm:ss,xx`, as in
+    /// some Swedish lyrics, Mark 2026-11-30), and minutes of up to three figures.
     static func time(_ tag: Substring) -> Double? {
-        let parts = tag.split(separator: ":", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        let parts = tag.replacingOccurrences(of: ",", with: ".")
+            .split(separator: ":", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
         guard parts.count == 2 || parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isNumber || $0 == "." } }) else { return nil }
         func seconds(_ text: String) -> Double? { Double(text.hasPrefix(".") ? "0" + text : text) }
         if parts.count == 2 {

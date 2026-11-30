@@ -49,6 +49,14 @@ func chordLyricsChecks() {
     check(on(c4, 1, w4.lines[1].text) == ["F@Stay", "C@longer"], "then the next line")
     check(c4?[1]?.before.isEmpty == true, "the second half is not an extra row")
 
+    // The sheet runs one line on into the next lyric line and puts its last word on a line of its own: that word is the
+    // end of the second lyric line, not an extra line (Android's theSheetBreaksTwoSharedLinesElsewhere).
+    let w7 = lrc(["Paper boats along the harbour wall", "Neon fading into blue", "Slow down"])
+    let c7 = make("[Am]Paper boats along the harbour [F]wall, neon fading into\n[C]blue\n[G]Slow down", w7)
+    check(on(c7, 0, w7.lines[0].text) == ["Am@Paper", "F@wall"], "a sheet line shared by two lyric lines: the first")
+    check(on(c7, 1, w7.lines[1].text) == ["C@blue"], "its last word on a line of its own ends the second lyric line")
+    check(c7?[1]?.before.isEmpty == true && c7?[2]?.before.isEmpty == true, "and is not shown again as an extra row")
+
     // Part names and lines of only chords come between the lines.
     let w5 = lrc(["Your coat still on the chair", "Stay a little longer"])
     let c5 = make("{comment: Intro}\n[G] [D] [Em]\n\n{comment: Verse}\n[Am]Your coat still on the [F]chair\n\n{comment: Chorus}\n[C]Stay a little [G]longer\n{comment: Outro}\n[G] [D]", w5)

@@ -39,6 +39,17 @@ public struct ChordLyrics: Equatable, Sendable {
             lyric.indices.first { lyric[$0].time == time && hasWords[$0] && !taken[$0] }
                 ?? lyric.indices.first { lyric[$0].time == time && hasWords[$0] }
         }
+        // The lyric lines that get a sheet line of their own; one that doesn't may share the sheet line before it.
+        let owned = Set(timeline.rows.compactMap { row -> Int? in
+            guard row.line.kind == .words, let time = row.time, !row.estimated else { return nil }
+            return lyric.indices.first { lyric[$0].time == time && hasWords[$0] }
+        })
+        /// The words a sheet line at lyric line `j` stands for: that line, and the next one when it shares the sheet line
+        /// (Douwe Bob, This world is our home: the sheet runs on into the next lyric line and puts "Tide" on its own line).
+        func reach(_ j: Int) -> String {
+            guard let next = (j + 1..<lyric.count).first(where: { hasWords[$0] }), !owned.contains(next) else { return lyric[j].text }
+            return lyric[j].text + " " + lyric[next].text
+        }
         for row in timeline.rows {
             let line = row.line
             if line.kind == .blank { continue }
@@ -49,7 +60,7 @@ public struct ChordLyrics: Equatable, Sendable {
                 sheetFor[j].append(line)
                 taken[j] = true
                 last = j
-            } else if line.kind == .words, last >= 0, pending.isEmpty, continues(sheetFor[last], line, lyric[last].text) {
+            } else if line.kind == .words, last >= 0, pending.isEmpty, continues(sheetFor[last], line, reach(last)) {
                 // The rest of the lyric line before it (the sheet broke one lyric line in two).
                 sheetFor[last].append(line)
             } else {

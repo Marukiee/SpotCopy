@@ -32,6 +32,12 @@ func libraryChecks() {
     check(LRC.parse("[Chorus]\nla la").lines.map(\.text) == ["[Chorus]", "la la"], "a bracket that is not a time stays text")
     check(LRC.parse("[ar:Someone]\n[length: 03:20]\n").isEmpty, "only information tags is no lyrics")
     check(LRC.parse("\u{FEFF}[00:01.00]Byte order mark").lines.first?.text == "Byte order mark", "a byte order mark is ignored")
+    let comma = LRC.parse("[00:01,30]Paper boats\n[00:05.34]Neon fading\n[01:02:50]Slow down\n[100:00.00]Long")
+    check(comma.isSynced && comma.lines.map(\.text) == ["Paper boats", "Neon fading", "Slow down", "Long"],
+          "a comma in the times still syncs, and the times stay out of the words")
+    check(zip(comma.lines.compactMap(\.time), [1.3, 5.34, 62.5, 6000]).allSatisfy { abs($0 - $1) < 0.001 },
+          "mm:ss,xx, mm:ss.xx, mm:ss:xx and three figures of minutes")
+    check(LRC.parse("[Chorus, x2]\nla la").lines.map(\.text) == ["[Chorus, x2]", "la la"], "a bracket with a comma that is not a time stays text")
 
     check(LocalLyrics.sidecar(for: "01 Song.flac", in: ["01 Song.FLAC", "cover.jpg", "01 song.LRC", "02 Other.lrc"]) == "01 song.LRC",
           "the .lrc beside a file is found whatever its case")
