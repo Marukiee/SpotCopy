@@ -392,7 +392,7 @@ final class Library {
     init() {
         let env = ProcessInfo.processInfo.environment
         if Debug.active, let server = env["PP_LIVE_SERVER"], let url = URL(string: server) {
-            // A scripted run against a fake server: the login comes from the run, not the keychain.
+            // A scripted run against a fake server: the login comes from the run, not the saved settings.
             client = SubsonicClient(config: SubsonicConfig(server: url, user: env["PP_LIVE_USER"] ?? "test", password: env["PP_LIVE_PASSWORD"] ?? "test"))
             FavoritesSync.shared.use(account: "\(server)|test")
             Task { await loadServerCache(account: "\(server)|test"); await scanLocal(); await reload() }

@@ -50,6 +50,18 @@ for size in 16 32 128 256 512; do
 done
 rm "$ICONSET/base.png"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+# The icon in the new form (Resources/AppIcon.icon, as Icon Composer writes it): macOS draws an icon of the old form with a
+# layer of glass that pales its green, and this one flat, with the green in Display P3 as Spotify's own icon has it.
+# Without an actool that knows the form, the drawn icon above stays.
+ICONSOURCE="Resources/AppIcon.icon"
+[ -d branding.local/AppIcon.icon ] && ICONSOURCE="branding.local/AppIcon.icon"
+CAR="$(mktemp -d)"
+if xcrun actool "$ICONSOURCE" --compile "$CAR" --platform macosx --minimum-deployment-target 26.0 --app-icon AppIcon \
+     --output-partial-info-plist "$CAR/partial.plist" >/dev/null 2>&1 && [ -f "$CAR/Assets.car" ] && [ -f "$CAR/AppIcon.icns" ]; then
+  cp "$CAR/Assets.car" "$CAR/AppIcon.icns" "$APP/Contents/Resources/"
+  plutil -replace CFBundleIconName -string AppIcon "$PLIST"
+fi
+rm -rf "$CAR"
 # One lasting identity, so Local Network and Bluetooth permissions survive every new build.
 ./scripts/mac-signing.sh sign "$APP" >/dev/null
 echo "built $APP"

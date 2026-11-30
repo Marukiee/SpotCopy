@@ -2,8 +2,10 @@
 # Permanent code signing for the Mac app, without an Apple Developer account.
 #
 # Updates only keep their permissions (Bluetooth, local network, notifications,
-# accessibility) and Keychain items when every build is signed by the same
-# certificate. So the certificate is made once, kept in ~/keystores, and used for
+# accessibility) when every build is signed by the same certificate. Keychain
+# items are not kept: without an Apple team the keychain knows each build by its
+# own hash and asks for the login password after every update, so the app keeps
+# its logins in its settings instead. So the certificate is made once, kept in ~/keystores, and used for
 # every release. It lives in its own keychain file so the login keychain is never
 # touched.
 #

@@ -56,8 +56,9 @@ final class SpotifyAccount {
     private var sample: Bool { Debug.active && env["PP_SPOTIFY_SAMPLE"] != nil }
     private var accountsBase: URL { stubBase ?? URL(string: "https://accounts.spotify.com")! }
     private var apiBase: URL { stubBase ?? URL(string: "https://api.spotify.com")! }
-    /// Kept apart per build, so a test build never reads the real app's login.
-    private var keychainAccount: String { "spotify.tokens." + (Bundle.main.bundleIdentifier ?? "app") }
+    /// The login is kept in the app's settings, as the Navidrome login is: the keychain asks for the login password after
+    /// every update of this app (see `ServerSettings`). A test build has settings of its own, so it never reads this one.
+    private static let tokensKey = "spotify.tokens"
 
     private init() {
         if sample {
@@ -67,8 +68,7 @@ final class SpotifyAccount {
             return
         }
         if Debug.active, stubBase == nil { return }
-        if let text = Keychain.password(for: keychainAccount), let data = text.data(using: .utf8),
-           let saved = try? JSONDecoder().decode(SpotifyTokens.self, from: data) {
+        if let data = UserDefaults.standard.data(forKey: Self.tokensKey), let saved = try? JSONDecoder().decode(SpotifyTokens.self, from: data) {
             tokens = saved
             loggedIn = true
             displayName = UserDefaults.standard.string(forKey: "spotify.name")
@@ -128,13 +128,13 @@ final class SpotifyAccount {
         displayName = nil
         found = [:]
         UserDefaults.standard.removeObject(forKey: "spotify.name")
-        if !Debug.active { Keychain.remove(for: keychainAccount) }
+        if !Debug.active { UserDefaults.standard.removeObject(forKey: Self.tokensKey) }
     }
 
     private func save(_ new: SpotifyTokens) {
         tokens = new
-        guard !Debug.active || stubBase != nil, let data = try? JSONEncoder().encode(new), let text = String(data: data, encoding: .utf8) else { return }
-        if !Debug.active { Keychain.setPassword(text, for: keychainAccount) }
+        guard !Debug.active, let data = try? JSONEncoder().encode(new) else { return }
+        UserDefaults.standard.set(data, forKey: Self.tokensKey)
     }
 
     /// A good access token, refreshed when it ran out. A refresh token lasts about half a year: after that, log in again.
