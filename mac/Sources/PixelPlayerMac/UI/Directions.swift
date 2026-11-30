@@ -486,6 +486,8 @@ private struct RailCover: View {
 
 enum Artwork {
     case liked, songs
+    /// Songs with chords: a white chord grid on green.
+    case chords
     case album(Album), collage([Album]), artist(Album)
     /// A Daily Mix from Navidrome: its name, colour pair and the cover of its first artist.
     case dailyMix(String, Int, Album?)
@@ -507,6 +509,18 @@ struct ArtworkView: View {
             .aspectRatio(1, contentMode: .fit)
         case .songs:
             tile(colors: [Color(hex: 0x0058CA), Color(hex: 0x74B0FF)], symbol: "music.note")
+        case .chords:
+            // As SpotCopy's: on a green gradient, a white chord grid (nut, five strings, four frets, three dots).
+            GeometryReader { geo in
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0x0E5A3A), Color(hex: 0x1DB954), Color(hex: 0xB9F2CF)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        ChordGrid().fill(.white)
+                            .frame(width: geo.size.width * 0.36, height: geo.size.width * 0.42)
+                    }
+            }
+            .aspectRatio(1, contentMode: .fit)
         case .album(let album):
             CoverArt(album: album, radius: radius)
         case .collage(let albums):
@@ -542,6 +556,32 @@ extension Color {
             func mix(_ shift: UInt32) -> Double { part(a, shift) + (part(b, shift) - part(a, shift)) * t }
             return Color(.sRGB, red: mix(16), green: mix(8), blue: mix(0))
         }
+    }
+}
+
+/// The cover of Songs with chords: a chord grid as on a chord card, the nut thick, then five strings, four frets and three
+/// dots, drawn as one filled shape so it scales with the tile.
+struct ChordGrid: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        let stroke = max(1, w * 0.055)
+        let top = h * 0.12
+        var path = Path()
+        path.addRect(CGRect(x: rect.minX, y: rect.minY + top - stroke, width: w, height: stroke * 2))
+        for i in 0...4 {
+            let x = rect.minX + w * CGFloat(i) / 4
+            path.addRect(CGRect(x: x - stroke / 2, y: rect.minY + top, width: stroke, height: h - top))
+        }
+        for j in 1...4 {
+            let y = rect.minY + top + (h - top) * CGFloat(j) / 4
+            path.addRect(CGRect(x: rect.minX, y: y - stroke / 2, width: w, height: stroke))
+        }
+        let r = w * 0.11, fret = (h - top) / 4
+        for (string, at) in [(1, 1), (3, 2), (2, 2)] {
+            let center = CGPoint(x: rect.minX + w * CGFloat(string) / 4, y: rect.minY + top + fret * (CGFloat(at) - 0.5))
+            path.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+        }
+        return path
     }
 }
 
@@ -583,7 +623,12 @@ struct LibraryItem: Identifiable {
             LibraryItem(route: .liked, title: "Liked Songs", subtitle: "Playlist • \(songCount(library.likedIDs.count))", art: .liked, kind: .playlists),
             LibraryItem(route: .songs, title: "All Songs", subtitle: "Library • \(songCount(library.songs.count))", art: .songs, kind: .playlists),
         ]
-        let everything = fixed + library.collectionItems
+        // Songs with chords as soon as the chords folder has sheets: a playlist like the others (Mark, 2026-11-30).
+        let chords = ChordsModel.shared.hasSongsWithChords
+            ? [LibraryItem(route: .chords, title: "Songs with chords", subtitle: "Playlist • \(songCount(ChordsModel.shared.songsWithChords.count))",
+                           art: .chords, kind: .playlists)]
+            : []
+        let everything = fixed + library.collectionItems + chords
         guard !library.pinned.isEmpty else { return everything }
         let byKey = Dictionary(everything.map { ($0.route.key, $0) }, uniquingKeysWith: { first, _ in first })
         let pins = library.pinned.compactMap { byKey[$0] }
@@ -801,7 +846,9 @@ extension LibraryItem {
             let pinned = items.filter { library.isPinned($0.route) }
             let rest = items.filter { !library.isPinned($0.route) }
             let recent = rest.filter { rank[$0.route.key] != nil }.sorted { rank[$0.route.key]! < rank[$1.route.key]! }
-            return pinned + recent + rest.filter { rank[$0.route.key] == nil }
+            // Then, as Spotify: the playlists never opened (Songs with chords among them), then the albums and artists.
+            let unopened = rest.filter { rank[$0.route.key] == nil }
+            return pinned + recent + unopened.filter { $0.kind == .playlists } + unopened.filter { $0.kind != .playlists }
         }
         let library = Library.shared
         let pinned = items.filter { library.isPinned($0.route) }

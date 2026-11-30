@@ -13,6 +13,8 @@ final class ChordsModel {
     /// How far the chords have come in over the lyrics (0 to 1). Set frame by frame while they open or close, never by a
     /// SwiftUI animation, so the views read a plain number and the line sung now stays in place each frame.
     var reveal: Double
+    /// While the chords are opening or closing.
+    private(set) var switching = false
 
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     private let clock = FrameClock()
@@ -24,15 +26,19 @@ final class ChordsModel {
         let target: Double = value ? 1 : 0
         guard animated, !Self.reduceMotion else {
             clock.stop()
+            switching = false
             on = value
             reveal = target
             return
         }
+        switching = true
         // The sheet on its own (a song without synced lyrics) swaps with the lyrics in a short fade.
         withAnimation(Motion.fade) { on = value }
         let from = reveal
         clock.run(duration: (value ? 0.52 : 0.38) * Motion.slow) { [weak self] t in
-            self?.reveal = from + (target - from) * ChordFlow.fastOutSlowIn(t)
+            guard let self else { return }
+            self.reveal = from + (target - from) * ChordFlow.fastOutSlowIn(t)
+            if t >= 1 { self.switching = false }
         }
     }
     /// Every chord in Spotify's green; off (the default), the chords take the colour of the words and the line playing
@@ -61,6 +67,13 @@ final class ChordsModel {
     var openCards = 0
     /// What the last import found, while its list shows.
     var imported: [ChordImportSheet.Item]?
+    /// While the folder is being read, and when it was read last (for Songs with chords).
+    private(set) var isReading = false
+    private(set) var readAt: Date?
+    /// Watches a chosen folder, so sheets Syncthing brings in show up by themselves while the app is open.
+    @ObservationIgnored private var watch: FolderWatch?
+    @ObservationIgnored private var watched: URL?
+    @ObservationIgnored private var withChordsCache: (key: String, songs: [Song])?
 
     private init() {
         let defaults = UserDefaults.standard
@@ -84,6 +97,12 @@ final class ChordsModel {
         variants = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.shapes") as? [String: String] ?? [:])
         if let path = Self.env["PP_CHORDS_FOLDER"] { chosenFolder = URL(fileURLWithPath: path) }
         else if !Debug.active, let path = defaults.string(forKey: "chords.folder") { chosenFolder = URL(fileURLWithPath: path) }
+        if !Debug.active {
+            // Read again on coming back to the app: sheets that arrived meanwhile show up.
+            NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reload() }
+            }
+        }
         reload()
     }
 
@@ -110,6 +129,8 @@ final class ChordsModel {
     /// Reads the folder again, off the main thread: new files from the phone (through Syncthing) show up.
     func reload() {
         let library = self.library, known = cache
+        isReading = true
+        watchFolder()
         reading += 1
         let turn = reading
         let sharing = chosenFolder
@@ -126,10 +147,56 @@ final class ChordsModel {
                 self.found.removeAll()
                 self.timelines.removeAll()
                 self.laidOut.removeAll()
+                self.withChordsCache = nil
+                self.isReading = false
+                self.readAt = Date()
                 // This Mac's own file, also the first time a folder is chosen (it takes along what was set before).
                 self.writePlays()
             }
         }
+    }
+
+    /// Starts watching the chosen folder (and stops watching one no longer chosen); the app's own folder only changes
+    /// through the app. A burst of changes reads the folder again once, 1.5 s later.
+    private func watchFolder() {
+        guard !Debug.active, let folder = chosenFolder else {
+            watch = nil
+            watched = nil
+            return
+        }
+        guard watched != folder else { return }
+        watched = folder
+        watch = FolderWatch(folder: folder) { [weak self] in self?.reload() }
+    }
+
+    /// Songs with chords: the song of the library each sheet goes with (the same title and artist rules as the lyrics
+    /// page), by artist and title. Worked out again when the folder is read again or the library changes.
+    var songsWithChords: [Song] {
+        let songs = Library.shared.songs
+        if Library.shared.isSample, entries.isEmpty { return songs.filter { $0.title == "Blue Hour" } }
+        let key = "\(entries.count)|\(songs.count)|\(songs.first?.id ?? "")"
+        if let cache = withChordsCache, cache.key == key { return cache.songs }
+        let byID = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let index = ChordMatch.SongIndex(songs.map(\.chordKey))
+        var seen = Set<String>()
+        let list = entries.compactMap { entry -> Song? in
+            guard let found = index.song(title: entry.sheet.title ?? "", artist: entry.sheet.artist ?? ""), let song = byID[found.id] else { return nil }
+            return seen.insert(song.id).inserted ? song : nil
+        }
+        .sorted { ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased()) }
+        withChordsCache = (key, list)
+        return list
+    }
+
+    /// Whether Songs with chords is in Your Library: as soon as the folder has sheets.
+    var hasSongsWithChords: Bool { !entries.isEmpty || Library.shared.isSample }
+
+    /// "12 songs • read 14:05", under the title of Songs with chords.
+    func withChordsLine(_ count: Int) -> String {
+        guard let readAt else { return songCount(count) }
+        let format = DateFormatter()
+        format.dateFormat = "HH:mm"
+        return "\(songCount(count)) • read \(format.string(from: readAt))"
     }
 
     /// The device's name and its own id (made once, then kept), for its speelstand file.

@@ -15,6 +15,8 @@ enum Route: Hashable {
     case mix(String)
     /// Everything on one shelf, from its Show all: `mixes`, `recent`, `more-album:<id>`, `more-artist:<name>`, `albums:<search>`.
     case shelf(String)
+    /// Songs with chords: every song of the library with a sheet in the chords folder.
+    case chords
 
     /// A stable text form, the same one `init?(script:)` reads: for pins and anything else that is stored.
     var key: String {
@@ -29,6 +31,7 @@ enum Route: Hashable {
         case .genre(let name): "genre:\(name)"
         case .mix(let id): "mix:\(id)"
         case .shelf(let key): "shelf:\(key)"
+        case .chords: "chords"
         }
     }
 
@@ -47,6 +50,7 @@ enum Route: Hashable {
         case "genre": guard let id else { return nil }; self = .genre(id)
         case "mix": guard let id else { return nil }; self = .mix(id)
         case "shelf": guard id != nil else { return nil }; self = .shelf(parts.dropFirst().joined(separator: ":"))
+        case "chords": self = .chords
         default: return nil
         }
     }
@@ -415,6 +419,7 @@ final class PlayerModel {
            Set(library.songs(for: .artist(artist)).map(\.id)) == ids { return .artist(artist) }
         if Set(library.liked.map(\.id)) == ids { return .liked }
         if ids.count == library.songs.count { return .songs }
+        if Set(ChordsModel.shared.songsWithChords.map(\.id)) == ids { return .chords }
         for list in library.playlists where Set(list.songs.map(\.id)) == ids { return .playlist(list.id) }
         return nil
     }
@@ -432,6 +437,7 @@ final class PlayerModel {
         if ids.count == library.songs.count { return "All Songs" }
         if Set(library.liked.map(\.id)) == ids { return "Liked Songs" }
         for list in library.playlists where Set(list.songs.map(\.id)) == ids { return list.title }
+        if Set(ChordsModel.shared.songsWithChords.map(\.id)) == ids { return "Songs with chords" }
         for mix in library.mixes where Set(library.songs(for: mix).map(\.id)) == ids { return mix.title }
         return ""
     }
@@ -504,6 +510,11 @@ final class PlayerModel {
         fullPlayer = false
         selectedSong = nil
         self.route = route
+        // As Spotify's Recents: a list of Your Library you open comes to the top too, not only one you play.
+        switch route {
+        case .liked, .songs, .playlist, .album, .artist, .chords: notePlayed(route)
+        case .home, .search, .genre, .mix, .shelf: break
+        }
     }
 
     private var clock: Timer?

@@ -74,6 +74,14 @@ struct RouteContent: View {
                               firstOrder: mix?.pair != nil ? .custom : .added, share: mix?.title)
             case .shelf(let key):
                 ShelfPage(key: key)
+            case .chords:
+                // The Liked Songs page in green: every song with chords, by artist, with when the folder was read and a
+                // button that reads it again (SpotCopy's Songs with chords).
+                let chords = ChordsModel.shared
+                let songs = chords.songsWithChords
+                TrackListPage(header: TrackHeader(kind: "Playlist", title: "Songs with chords", meta: chords.withChordsLine(songs.count),
+                                                  art: .chords, tint: Color(hex: 0x1B5E3C)),
+                              songs: songs, firstOrder: .artist, refresh: { chords.reload() }, refreshing: chords.isReading)
             }
         }
     }
@@ -244,6 +252,23 @@ struct PlainIconButton: View {
             .buttonStyle(PressStyle())
             .onHover { hovering = $0 && !Debug.active }
             .help(label)
+    }
+}
+
+/// Reads the chords folder again (Songs with chords): round arrows, turning while it reads.
+struct RefreshButton: View {
+    let reading: Bool
+    let action: () -> Void
+    @LocalState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            PlainIcon(symbol: "arrow.clockwise", hovering: hovering)
+                .symbolEffect(.rotate, isActive: reading)
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hovering = $0 && !Debug.active }
+        .help("Read the chords folder again")
     }
 }
 
@@ -537,6 +562,9 @@ struct TrackListPage: View {
     var moreLink = "Show all"
     /// A grey line under the songs: an album's release year, as Spotify's release date.
     var footer: String? = nil
+    /// Songs with chords: a button beside the others that reads the chords folder again, turning while it reads.
+    var refresh: (() -> Void)? = nil
+    var refreshing = false
     @Environment(PlayerModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @LocalState private var width: CGFloat = 900
@@ -621,6 +649,7 @@ struct TrackListPage: View {
                     ShuffleToggle(on: model.shuffle && model.isPlaying(from: header.title) { songs })
                     DownloadedMark(songs: self.songs)
                     RoundMenu(songs: songs, share: share)
+                    if let refresh { RefreshButton(reading: refreshing, action: refresh) }
                     Spacer()
                     ListSearch(text: $filterText, open: $searching, placeholder: "Search in \(header.kind.lowercased())")
                     // Sort by and View as in one menu, as in Spotify; the column titles sort too.

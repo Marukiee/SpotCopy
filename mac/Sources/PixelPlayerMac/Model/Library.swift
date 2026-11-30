@@ -67,8 +67,9 @@ final class Library {
     var recentAlbums: [Album] = []
     /// Playlists, albums and artists for Your Library, made once per rebuild rather than on every draw of the sidebar.
     var collectionItems: [LibraryItem] = []
-    /// Pinned items of Your Library, by route key, in the order they were pinned.
-    var pinned: [String] = Store.defaults.stringArray(forKey: "library.pinned") ?? [] {
+    /// Pinned items of Your Library, by route key, in the order they were pinned. Liked Songs until you unpin it, as on
+    /// Spotify and in SpotCopy.
+    var pinned: [String] = Store.defaults.stringArray(forKey: "library.pinned") ?? ["liked"] {
         didSet { Store.defaults.set(pinned, forKey: "library.pinned") }
     }
 
@@ -772,6 +773,7 @@ final class Library {
         case .artist(let name): return TrackOrder.album.sorted(songs.filter { $0.artist == name || $0.album.artist == name }, fields: \.orderFields)
         case .genre(let name): return TrackOrder.artist.sorted(songs.filter { $0.album.genre == name }, fields: \.orderFields)
         case .mix(let id): return mixes.first { $0.id == id }.map { songs(for: $0) } ?? []
+        case .chords: return ChordsModel.shared.songsWithChords
         case .home, .search, .shelf: return []
         }
     }
