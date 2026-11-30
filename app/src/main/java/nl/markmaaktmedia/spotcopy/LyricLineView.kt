@@ -121,7 +121,8 @@ fun LyricLineView(
                         if (x < right + gap) x = right + gap
                         right = x + t.size.width
                         val rowTop = placed[w].y + word.firstBaseline - (para.getLineBaseline(rows[w]) - para.getLineTop(rows[w])) - room
-                        val y = rowTop - roomFull * (1f - k) + (roomFull - t.size.height) / 2f
+                        // In the upper part of its room, so there is air between a chord and its word.
+                        val y = rowTop - roomFull * (1f - k) + (roomFull - t.size.height) * 0.25f
                         drawText(t, color = chordColor, topLeft = Offset(x, y), alpha = k * k)
                         hits += Rect(x, y, x + t.size.width, y + t.size.height) to c.chord
                     }

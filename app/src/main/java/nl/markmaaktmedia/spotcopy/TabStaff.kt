@@ -88,13 +88,14 @@ fun TabStaffView(staff: TabStaff, color: Color, modifier: Modifier = Modifier) {
         val width = constraints.maxWidth.toFloat()
         val fret = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 12.sp, textGeometricTransform = narrow)
         val small = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 10.sp, textGeometricTransform = narrow)
-        val gapLine = with(density) { 13.dp.toPx() }
+        // A little more room between the strings and between the notes (Mark, 2026-12-01).
+        val gapLine = with(density) { 15.dp.toPx() }
         val lane = if (staff.marks.isEmpty()) 0f else with(density) { 18.dp.toPx() }
-        val rowGap = with(density) { 22.dp.toPx() }
+        val rowGap = with(density) { 26.dp.toPx() }
         val namesW = staff.names.maxOf { measurer.measure(it, small).size.width } + with(density) { 10.dp.toPx() }
         // As many bars on a row as fit with at least 6.5 dp a column; the row then spreads to the full width (at most 11 dp).
-        val minUnit = with(density) { 6.5.dp.toPx() }
-        val maxUnit = with(density) { 11.dp.toPx() }
+        val minUnit = with(density) { 7.5.dp.toPx() }
+        val maxUnit = with(density) { 12.dp.toPx() }
         val pad = with(density) { 6.dp.toPx() }
         val room = width - namesW
         val rows = remember(staff, room) {

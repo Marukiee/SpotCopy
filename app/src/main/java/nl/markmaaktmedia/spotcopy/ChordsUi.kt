@@ -573,7 +573,7 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
                         word.forEach { piece ->
                             Column {
                                 if (hasChords) androidx.compose.material3.Text(
-                                    piece.chord ?: " ", (piece.chord?.let { Modifier.card(it) } ?: Modifier).opening(unfold).padding(end = if (piece.chord != null) 6.dp else 0.dp),
+                                    piece.chord ?: " ", (piece.chord?.let { Modifier.card(it) } ?: Modifier).opening(unfold).padding(end = if (piece.chord != null) 6.dp else 0.dp, bottom = 3.dp),
                                     color = chord, fontSize = 15.sp, lineHeight = 18.sp, style = style, softWrap = false,
                                 )
                                 androidx.compose.material3.Text(
@@ -1050,7 +1050,8 @@ fun ChordExtraRow(line: ChordLine, dim: Color, unfold: () -> Float, now: Boolean
 
 /** Chords over the lyrics: as big and bold as the sheet's, in a room this high above each line of text. */
 val ChordOverStyle: TextStyle get() = TextStyle(fontFamily = Sans, fontWeight = Bold, textGeometricTransform = narrow, fontSize = 15.sp)
-const val CHORD_ROOM_SP = 20f
+/** The room a line of chords takes above its words: a little more than the chords are high, so they don't crowd the words. */
+const val CHORD_ROOM_SP = 24f
 
 /** A chord drawn over a lyric line: its name, where (top left) and its measured text. */
 class ChordSpot(val name: String, val x: Float, val y: Float, val text: androidx.compose.ui.text.TextLayoutResult)
