@@ -4,7 +4,8 @@ package nl.markmaaktmedia.spotcopy
  * A chord sheet laid along the song: its lines in the order they are sung, each with the moment it starts, borrowed from
  * the synced lyrics by comparing the words. Nobody times anything by hand. The same rules as the Mac (ChordTiming.swift).
  *
- * The sheet's own lines are shown (its chords sit at exact places in its own words); the lyrics only give the times. A part
+ * With synced lyrics the lyrics page shows the lyrics' own lines with the chords moved onto them (ChordLyrics, Android
+ * since 2026-11-30), so switching chords changes no word; the sheet's own lines are shown only without synced lyrics. A part
  * the sheet writes once and the song sings three times (a chorus) is shown each time. Lines without words (intro, solo)
  * get a time between their neighbours. Without synced lyrics the sheet is shown as it is, untimed.
  */

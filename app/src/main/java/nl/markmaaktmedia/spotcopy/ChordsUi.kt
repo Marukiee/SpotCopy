@@ -922,3 +922,47 @@ private fun FolderRow(title: String, sub: String?, chosen: Boolean, onClick: () 
         if (chosen) Icon(G.Tick, 14.dp, C.green)
     }
 }
+
+/**
+ * An extra row of the sheet between the lyric lines (a part's name, a line of only chords, tab, a line only the sheet
+ * has): it opens from nothing as the chords come in, and closes as they go.
+ */
+@Composable
+fun ChordExtraRow(line: ChordLine, dim: Color, unfold: () -> Float) {
+    Box(Modifier.opening(unfold)) { ChordRowView(line, now = false, sung = false, dim = dim, modifier = Modifier) }
+}
+
+/** Chords over the lyrics: as big and bold as the sheet's, in a room this high above each line of text. */
+val ChordOverStyle: TextStyle get() = TextStyle(fontFamily = Sans, fontWeight = Bold, textGeometricTransform = narrow, fontSize = 15.sp)
+const val CHORD_ROOM_SP = 20f
+
+/** A chord drawn over a lyric line: its name, where (top left) and its measured text. */
+class ChordSpot(val name: String, val x: Float, val y: Float, val text: androidx.compose.ui.text.TextLayoutResult)
+
+/**
+ * Where a lyric line's chords go: over their letter, in the room above that line of text. With [k] below 1 the room is
+ * still opening and the chords sit higher, coming down into it. Two chords never overlap: the later one moves right; the
+ * words never move for them.
+ */
+fun chordSpots(
+    layout: androidx.compose.ui.text.TextLayoutResult, chords: List<ChordLyrics.Placed>, k: Float,
+    measurer: androidx.compose.ui.text.TextMeasurer, style: TextStyle, room: Float, gap: Float,
+): List<ChordSpot> {
+    val length = layout.layoutInput.text.length
+    if (length == 0) return emptyList()
+    val out = ArrayList<ChordSpot>(chords.size)
+    var lastLine = -1
+    var right = Float.NEGATIVE_INFINITY
+    for (c in chords) {
+        val at = c.at.coerceIn(0, length)
+        val line = layout.getLineForOffset(at.coerceAtMost(length - 1))
+        val text = measurer.measure(c.chord, style)
+        var x = if (at >= length) layout.getLineRight(line) + gap else layout.getHorizontalPosition(at, true)
+        if (line != lastLine) { lastLine = line; right = Float.NEGATIVE_INFINITY }
+        if (x < right + gap) x = right + gap
+        right = x + text.size.width
+        val y = layout.getLineTop(line) - room * (1f - k) + (room - text.size.height) / 2f
+        out += ChordSpot(c.chord, x, y, text)
+    }
+    return out
+}

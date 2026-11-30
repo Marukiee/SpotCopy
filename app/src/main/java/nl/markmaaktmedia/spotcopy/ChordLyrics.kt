@@ -1,0 +1,175 @@
+package nl.markmaaktmedia.spotcopy
+
+/**
+ * The chords laid on the lyrics' own lines, so switching chords on changes no word: room opens above the lines and the
+ * chords appear in it, on the same word and letter as in the sheet (Mark, 2026-11-30: "zorg dat je nergens een duidelijke
+ * overgang ziet"). Part names, lines of only chords, tab and sheet lines the lyrics don't have come as extra rows between
+ * the lines. Which sheet line goes with which lyric line is [ChordTimeline]'s work; this only moves the chords across.
+ * Plain Kotlin, tested on the computer.
+ */
+data class ChordLyrics(val lines: List<LineChords>) {
+    /** A chord at a letter of a lyric line ([at] is its place in the line's text; the text's length means after its end). */
+    data class Placed(val at: Int, val chord: String)
+
+    /** For one lyric line: extra rows before it, its chords, and (for the last line) extra rows after it. */
+    data class LineChords(val before: List<ChordLine> = emptyList(), val chords: List<Placed> = emptyList(), val after: List<ChordLine> = emptyList()) {
+        val isEmpty get() = before.isEmpty() && chords.isEmpty() && after.isEmpty()
+    }
+
+    operator fun get(i: Int): LineChords? = lines.getOrNull(i)
+
+    companion object {
+        /** Null when the sheet couldn't be laid along synced lyrics: then the sheet is shown on its own. */
+        fun make(timeline: ChordTimeline, words: Words): ChordLyrics? {
+            if (!timeline.synced || !words.synced || words.lines.isEmpty()) return null
+            val lyric = words.lines
+            val hasWords = lyric.map { foldWords(it.text).isNotEmpty() }
+            val taken = BooleanArray(lyric.size)
+            val sheetFor = Array(lyric.size) { mutableListOf<ChordLine>() }
+            val before = Array(lyric.size) { mutableListOf<ChordLine>() }
+            val pending = mutableListOf<ChordLine>()
+            var last = -1
+            fun lineAt(ms: Long): Int? = lyric.indices.firstOrNull { lyric[it].ms == ms && hasWords[it] && !taken[it] }
+                ?: lyric.indices.firstOrNull { lyric[it].ms == ms && hasWords[it] }
+            for (row in timeline.rows) {
+                val line = row.line
+                when {
+                    line.kind == ChordKind.Blank -> {}
+                    line.kind == ChordKind.Words && row.ms != null && !row.estimated -> {
+                        val j = lineAt(row.ms)
+                        if (j == null) { pending += line; continue }
+                        before[j] += pending
+                        pending.clear()
+                        sheetFor[j] += line
+                        taken[j] = true
+                        last = j
+                    }
+                    // A sheet line without a time of its own: the rest of the line before it (the sheet broke one lyric line in
+                    // two), or a line only the sheet has, shown as an extra row.
+                    line.kind == ChordKind.Words && last >= 0 && pending.isEmpty() && continues(sheetFor[last], line, lyric[last].text) -> sheetFor[last] += line
+                    else -> pending += line
+                }
+            }
+            val out = lyric.indices.map { LineChords(before = before[it].toList()) }.toMutableList()
+            if (pending.isNotEmpty()) out[out.lastIndex] = out.last().copy(after = pending.toList())
+            var j = 0
+            while (j < lyric.size) {
+                val sheet = sheetFor[j]
+                if (sheet.isEmpty() || sheet.none { it.chords.isNotEmpty() }) { j++; continue }
+                // One sheet line for two lyric lines: the next line with words that got no sheet line of its own shares it.
+                val next = (j + 1 until lyric.size).firstOrNull { hasWords[it] }?.takeIf { sheetFor[it].isEmpty() && !taken[it] }
+                val targets = listOfNotNull(j, next)
+                val placed = place(sheet, targets.map { lyric[it].text })
+                targets.forEachIndexed { n, t -> out[t] = out[t].copy(chords = placed[n]) }
+                j = (next ?: j) + 1
+            }
+            return ChordLyrics(out)
+        }
+
+        /** Whether [line] is the rest of the lyric line the sheet lines [so] far went with: together they fit it better. */
+        private fun continues(so: List<ChordLine>, line: ChordLine, lyric: String): Boolean {
+            if (so.isEmpty()) return false
+            val target = foldWords(lyric)
+            val now = foldWords(so.joinToString(" ") { it.text })
+            val with = now + foldWords(line.text)
+            return ChordTimeline.likeness(with, target) > ChordTimeline.likeness(now, target) + 0.05
+        }
+
+        /** A word of the sheet: as compared, how long it is, and its chords at letters of it ([Int] the letter, its length = after it). */
+        private class SheetWord(val fold: String, val length: Int, val chords: List<Pair<Int, String>>)
+
+        /** A word of a lyric line: where it starts and ends in its line's text, and as compared. */
+        private class LyricWord(val line: Int, val start: Int, val end: Int, val fold: String)
+
+        private fun fold(word: String) = foldWords(word).joinToString("")
+
+        private fun sheetWords(lines: List<ChordLine>): List<SheetWord> {
+            val out = mutableListOf<SheetWord>()
+            for (line in lines) {
+                var word = StringBuilder()
+                var chords = mutableListOf<Pair<Int, String>>()
+                val waiting = mutableListOf<String>()
+                fun end() {
+                    if (word.isEmpty()) return
+                    out += SheetWord(fold(word.toString()), word.length, chords)
+                    word = StringBuilder()
+                    chords = mutableListOf()
+                }
+                for (part in line.parts) {
+                    part.chord?.let { waiting += it }
+                    for (c in part.text) {
+                        if (c.isWhitespace()) { end(); continue }
+                        if (waiting.isNotEmpty()) { waiting.forEach { chords += word.length to it }; waiting.clear() }
+                        word.append(c)
+                    }
+                }
+                // Chords after the last word belong after it.
+                if (waiting.isNotEmpty()) {
+                    if (word.isNotEmpty()) waiting.forEach { chords += word.length to it }
+                    else if (out.isNotEmpty()) { val w = out.removeAt(out.lastIndex); out += SheetWord(w.fold, w.length, w.chords + waiting.map { w.length to it }) }
+                }
+                end()
+            }
+            return out
+        }
+
+        private fun lyricWords(texts: List<String>): List<LyricWord> = texts.flatMapIndexed { n, text ->
+            Regex("\\S+").findAll(text).map { LyricWord(n, it.range.first, it.range.last + 1, fold(it.value)) }.toList()
+        }
+
+        private fun same(a: String, b: String) = a.isNotEmpty() && (a == b || ChordTimeline.near(a, b))
+
+        /**
+         * The sheet's chords moved onto lyric lines [texts]: each sheet word matched to a lyric word in order (the longest
+         * run of equal words), a chord to the same letter of its word; a word without a match goes with its nearest matched
+         * neighbour's place. One list of chords per text.
+         */
+        private fun place(sheet: List<ChordLine>, texts: List<String>): List<List<Placed>> {
+            val a = sheetWords(sheet)
+            val b = lyricWords(texts)
+            val result = texts.map { mutableListOf<Placed>() }
+            if (a.isEmpty() || b.isEmpty()) return result
+            val n = a.size
+            val m = b.size
+            val best = Array(n + 1) { IntArray(m + 1) }
+            for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) {
+                best[i][j] = if (same(a[i].fold, b[j].fold)) best[i + 1][j + 1] + 1 else maxOf(best[i + 1][j], best[i][j + 1])
+            }
+            val match = IntArray(n) { -1 }
+            var i = 0
+            var j = 0
+            while (i < n && j < m) {
+                when {
+                    same(a[i].fold, b[j].fold) && best[i][j] == best[i + 1][j + 1] + 1 -> { match[i] = j; i++; j++ }
+                    best[i + 1][j] >= best[i][j + 1] -> i++
+                    else -> j++
+                }
+            }
+            val matched = match.indices.filter { match[it] >= 0 }
+            for (s in 0 until n) {
+                val word = a[s]
+                if (word.chords.isEmpty()) continue
+                val exact = match[s] >= 0
+                val target = when {
+                    exact -> match[s]
+                    matched.isEmpty() -> if (n == 1) 0 else Math.round(s.toDouble() * (m - 1) / (n - 1)).toInt()
+                    else -> {
+                        val near = matched.minWith(compareBy<Int>({ kotlin.math.abs(it - s) }, { if (it < s) 0 else 1 }))
+                        (match[near] + (s - near)).coerceIn(0, m - 1)
+                    }
+                }
+                val lw = b[target]
+                val length = lw.end - lw.start
+                for ((letter, chord) in word.chords) {
+                    val at = when {
+                        letter >= word.length -> lw.end
+                        exact -> lw.start + letter.coerceAtMost(length - 1)
+                        else -> lw.start
+                    }
+                    result[lw.line] += Placed(at, chord)
+                }
+            }
+            return result.map { list -> list.sortedBy { it.at } }
+        }
+    }
+}
