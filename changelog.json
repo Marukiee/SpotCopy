@@ -3,21 +3,31 @@
     "version": "0.6.1",
     "date": "2026-11-30",
     "en": {
-      "title": "Your chords folder on any phone",
+      "title": "Chords open over your lyrics",
+      "new": [
+        "Chords open smoothly over your lyrics"
+      ],
       "fixed": [
-        "Chords folder works where the picker is empty"
+        "Chords folder works where the picker is empty",
+        "Tap beside a chord card closes it"
       ],
       "better": [
-        "Finds folders with chords by itself"
+        "Finds folders with chords by itself",
+        "Capo and Transpose keep their width"
       ]
     },
     "nl": {
-      "title": "Je akkoordenmap op elke telefoon",
+      "title": "Akkoorden openen boven je songtekst",
+      "new": [
+        "Akkoorden openen soepel boven je songtekst"
+      ],
       "fixed": [
-        "Akkoordenmap werkt waar de kiezer leeg is"
+        "Akkoordenmap werkt waar de kiezer leeg is",
+        "Tik naast een greepkaart sluit hem"
       ],
       "better": [
-        "Vindt mappen met akkoorden zelf"
+        "Vindt mappen met akkoorden zelf",
+        "Capo en Transpose houden hun breedte"
       ]
     }
   },
