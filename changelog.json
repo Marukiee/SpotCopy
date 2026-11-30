@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.6.4",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Tab fits the screen",
+      "fixed": [
+        "Tab fits the screen, nothing cut off"
+      ],
+      "better": [
+        "Tab lights up in its turn"
+      ]
+    },
+    "nl": {
+      "title": "Tab past op het scherm",
+      "fixed": [
+        "Tab past op het scherm, niets afgesneden"
+      ],
+      "better": [
+        "Tab licht op als hij aan de beurt is"
+      ]
+    }
+  },
+  {
     "version": "0.6.3",
     "date": "2026-11-30",
     "en": {

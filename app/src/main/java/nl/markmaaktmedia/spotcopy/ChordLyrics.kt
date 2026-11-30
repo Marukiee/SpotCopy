@@ -7,7 +7,7 @@ package nl.markmaaktmedia.spotcopy
  * the lines. Which sheet line goes with which lyric line is [ChordTimeline]'s work; this only moves the chords across.
  * Plain Kotlin, tested on the computer.
  */
-data class ChordLyrics(val lines: List<LineChords>) {
+data class ChordLyrics(val lines: List<LineChords>, val tabChars: Int = 0) {
     /**
      * A chord at a letter of a lyric line ([at] is its place in the line's text; the text's length means after its end).
      * [exact]: its word was found in the lyric line; otherwise it went with the nearest word that was.
@@ -66,8 +66,17 @@ data class ChordLyrics(val lines: List<LineChords>) {
                     else -> pending += Extra(line, row.ms)
                 }
             }
-            val out = lyric.indices.map { LineChords(before = before[it].toList()) }.toMutableList()
-            if (pending.isNotEmpty()) out[out.lastIndex] = out.last().copy(after = pending.toList())
+            // Tab has no time of its own: it plays with the chords of its part, or in the middle of the gap before the next
+            // lyric line (an intro from the start), so it lights up in its turn too.
+            fun timedTabs(list: List<Extra>, from: Long, to: Long?): List<Extra> {
+                val start = list.mapNotNull { it.ms }.minOrNull() ?: if (to == null) from + 4_000 else if (from <= 0) 0 else (from + to) / 2
+                return list.map { if (it.kind == ChordKind.Tab && it.ms == null) it.copy(ms = start) else it }
+            }
+            val out = lyric.indices.map { i ->
+                val previous = (i - 1 downTo 0).firstOrNull { hasWords[it] }
+                LineChords(before = timedTabs(before[i], previous?.let { lyric[it].ms } ?: 0, lyric[i].ms))
+            }.toMutableList()
+            if (pending.isNotEmpty()) out[out.lastIndex] = out.last().copy(after = timedTabs(pending.toList(), lyric.last().ms, null))
             var j = 0
             while (j < lyric.size) {
                 val sheet = sheetFor[j]
@@ -79,7 +88,8 @@ data class ChordLyrics(val lines: List<LineChords>) {
                 targets.forEachIndexed { n, t -> out[t] = out[t].copy(chords = placed[n]) }
                 j = (next ?: j) + 1
             }
-            return ChordLyrics(out)
+            val tabChars = timeline.rows.filter { it.line.kind == ChordKind.Tab }.maxOfOrNull { it.line.text.trimEnd().length } ?: 0
+            return ChordLyrics(out, tabChars)
         }
 
         /** Whether [line] is the rest of the lyric line the sheet lines [so] far went with: together they fit it better. */

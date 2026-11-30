@@ -511,6 +511,8 @@ fun ChordList(timeline: ChordTimeline, dim: Color, atMs: Long, textEnd: androidx
             moving = k < 1f
         }
     }
+    val tabChars = remember(timeline) { timeline.rows.filter { it.line.kind == ChordKind.Tab }.maxOfOrNull { it.line.text.trimEnd().length } ?: 0 }
+    androidx.compose.runtime.CompositionLocalProvider(LocalTabChars provides tabChars) {
     LazyColumn(state = list, contentPadding = PaddingValues(start = 16.4.dp, end = textEnd, top = 22.9.dp, bottom = 400.dp)) {
         itemsIndexed(timeline.rows) { i, row ->
             val now = !timeline.synced || i == at
@@ -518,6 +520,7 @@ fun ChordList(timeline: ChordTimeline, dim: Color, atMs: Long, textEnd: androidx
             val time = row.ms
             ChordRowView(row.line, now, sung, dim, if (time != null && timeline.synced) Modifier.press(0.98f) { Now.seekMs(time) } else Modifier, playing = timeline.synced && i == at, unfold = unfold)
         }
+    }
     }
 }
 
@@ -538,9 +541,17 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
             line.text, modifier.opening(unfold).padding(top = 8.dp, bottom = 6.dp), color = dim.copy(alpha = 0.8f), fontSize = 14.sp, style = style,
         )
         ChordKind.Blank -> Spacer(Modifier.height(4.dp))
-        ChordKind.Tab -> androidx.compose.material3.Text(
-            line.text, modifier.padding(bottom = 2.dp), color = dim, fontSize = 12.sp, style = TextStyle(fontFamily = FontFamily.Monospace), softWrap = false,
-        )
+        // Tab fits the screen: every tab line of the sheet gets the one size at which the widest fits (Mark, 2026-11-30).
+        ChordKind.Tab -> androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+            val perChar = remember(measurer) { measurer.measure("0".repeat(20), mono).size.width / 20f }
+            val chars = maxOf(LocalTabChars.current, line.text.trimEnd().length, 1)
+            val size = (10f * constraints.maxWidth / (perChar * chars)).coerceIn(6.5f, 12f)
+            androidx.compose.material3.Text(
+                line.text.trimEnd(), color = text, fontSize = size.sp, lineHeight = (size * 1.3f).sp, style = TextStyle(fontFamily = FontFamily.Monospace), softWrap = false, maxLines = 1,
+            )
+        }
         ChordKind.Chords -> FlowRow(modifier.opening(unfold).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             line.parts.forEach { p ->
                 p.chord?.let { androidx.compose.material3.Text(it, Modifier.card(it), color = chord, fontSize = 16.sp, style = style) }
@@ -585,6 +596,9 @@ private fun Modifier.opening(f: () -> Float) = this.layout { measurable, constra
     val h = (p.height * k).roundToInt()
     layout(p.width, h) { p.placeWithLayer(0, h - p.height) { alpha = k * k } }
 }
+
+/** The longest tab line of the sheet on screen, so all its tab lines share the one size that fits the widest. */
+val LocalTabChars = androidx.compose.runtime.compositionLocalOf { 0 }
 
 /** A piece of a word: the chord played on its first letter, if any. */
 data class ChordPiece(val chord: String?, val text: String)

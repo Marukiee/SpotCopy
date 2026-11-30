@@ -349,7 +349,7 @@ private fun LyricList(
     val extras = remember(chords) {
         chords?.lines?.flatMapIndexed { i, l ->
             l.before.mapIndexed { n, e -> Triple(i, n, e) } + l.after.mapIndexed { n, e -> Triple(i, 1000 + n, e) }
-        }?.filter { it.third.ms != null && (it.third.kind == ChordKind.Chords || it.third.kind == ChordKind.Words) }.orEmpty()
+        }?.filter { it.third.ms != null && (it.third.kind == ChordKind.Chords || it.third.kind == ChordKind.Words || it.third.kind == ChordKind.Tab) }.orEmpty()
     }
     val extraNow = if (chords == null || !Chords.on || !words.synced) null else {
         val t = Now.millis + 300
@@ -402,10 +402,14 @@ private fun LyricList(
                 // list glides (Mark, 2026-11-30); switching, it shrinks or grows along with the chords.
                 val k = unfold()
                 val shown = size + (20.7f - size) * k
-                Column {
-                    lc.before.forEachIndexed { n, e -> ChordExtraRow(e.line, dim, unfold, extraNow?.first == i && extraNow.second == n) }
-                    ChordLyricLine(line, i, words.synced, now, color, shown, dim, lc.chords, unfold, tops, box)
-                    lc.after.forEachIndexed { n, e -> ChordExtraRow(e.line, dim, unfold, extraNow?.first == i && extraNow.second == 1000 + n) }
+                // The rows of the part played now light up together (a tab's lines share one time).
+                fun lit(e: ChordLyrics.Extra) = extraNow != null && extraNow.first == i && e.ms != null && e.ms == extraNow.third.ms
+                androidx.compose.runtime.CompositionLocalProvider(LocalTabChars provides chords.tabChars) {
+                    Column {
+                        lc.before.forEach { e -> ChordExtraRow(e.line, dim, unfold, lit(e)) }
+                        ChordLyricLine(line, i, words.synced, now, color, shown, dim, lc.chords, unfold, tops, box)
+                        lc.after.forEach { e -> ChordExtraRow(e.line, dim, unfold, lit(e)) }
+                    }
                 }
                 return@itemsIndexed
             }
