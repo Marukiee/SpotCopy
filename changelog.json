@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.6.3",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Songs with chords in one list",
+      "new": [
+        "Songs with chords, with a refresh button"
+      ],
+      "better": [
+        "Lines glide when they wrap anew",
+        "Intros light up with their chords",
+        "Your Library ordered by last played"
+      ]
+    },
+    "nl": {
+      "title": "Nummers met akkoorden in een lijst",
+      "new": [
+        "Songs with chords, met een ververs-knop"
+      ],
+      "better": [
+        "Regels glijden als ze anders afbreken",
+        "Intro's lichten op met hun akkoorden",
+        "Your Library op laatst afgespeeld"
+      ]
+    }
+  },
+  {
     "version": "0.6.2",
     "date": "2026-11-30",
     "en": {
