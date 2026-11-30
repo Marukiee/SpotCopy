@@ -246,11 +246,8 @@ struct NowPlayingView: View {
                 ChordControls(song: model.current)
                 LyricsMore(song: model.current)
             }
-            .padding(.bottom, ChordsModel.shared.on && chordStrip != nil ? 16 : 28)
+            .padding(.bottom, 28)
             .onAppear { ChordsModel.shared.reload() }
-            if ChordsModel.shared.on, let chordStrip {
-                ChordStrip(chords: chordStrip).padding(.bottom, 20).transition(.opacity)
-            }
             ScrollView {
                 LyricsLines(size: 40)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -258,11 +255,19 @@ struct NowPlayingView: View {
                     .padding(.bottom, 48)
             }
             .scrollIndicators(.never)
-            // Lines fade out under the title instead of being cut off by it.
+            // Lines fade out under the title (and under the row of chords) instead of being cut off by it.
             .mask {
                 VStack(spacing: 0) {
+                    if ChordsModel.shared.on, chordStrip != nil { Color.clear.frame(height: 30) }
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 36)
                     Color.black
+                }
+                .animation(.easeOut(duration: 0.22 * Motion.slow), value: ChordsModel.shared.on)
+            }
+            // The song's chords over the top of the lines, not above them, so turning chords on moves no line.
+            .overlay(alignment: .topLeading) {
+                if ChordsModel.shared.on, let chordStrip {
+                    ChordStrip(chords: chordStrip).transition(.opacity)
                 }
             }
         }

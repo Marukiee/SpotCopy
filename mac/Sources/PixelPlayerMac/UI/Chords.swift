@@ -8,7 +8,42 @@ final class ChordsModel {
     static let shared = ChordsModel()
     private static let env = ProcessInfo.processInfo.environment
 
+    /// Chords on or off as chosen (the button); `mounted` keeps the chords on screen while they go, `reveal` is how far
+    /// they have come in (0 to 1), animated: the plain lyrics give way to the sheet's words in the same place, then the
+    /// chords grow open between the lines (Mark, 2026-11-30: "nu is het zomaar ineens").
     var on: Bool { didSet { if !Debug.active { UserDefaults.standard.set(on, forKey: "chords.on") } } }
+    var mounted: Bool
+    var reveal: Double
+    /// Bumped with every arrival or leaving, so the lines keep the one played now in its place meanwhile.
+    var revealTick = 0
+
+    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// The chords coming in (560 ms) and going (360 ms), as on the phone.
+    static func revealCurve(arriving: Bool) -> Animation { .timingCurve(0.4, 0, 0.2, 1, duration: (arriving ? 0.56 : 0.36) * Motion.slow) }
+
+    /// Chords on or off from the button: animated, or at once with Reduce motion.
+    func setOn(_ value: Bool, animated: Bool = true) {
+        guard value != on else { return }
+        if !animated || Self.reduceMotion {
+            on = value; mounted = value; reveal = value ? 1 : 0
+            return
+        }
+        if value {
+            withAnimation(.easeOut(duration: 0.2 * Motion.slow)) { on = true; mounted = true }
+            reveal = 0
+            DispatchQueue.main.async {
+                withAnimation(Self.revealCurve(arriving: true)) { self.reveal = 1; self.revealTick += 1 }
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.22 * Motion.slow)) { on = false }
+            withAnimation(Self.revealCurve(arriving: false)) {
+                reveal = 0; revealTick += 1
+            } completion: {
+                guard !self.on else { return }
+                withAnimation(.easeOut(duration: 0.2 * Motion.slow)) { self.mounted = false }
+            }
+        }
+    }
     /// Every chord in Spotify's green; off (the default), the chords take the colour of the words and the line playing
     /// now has them green.
     var allGreen: Bool { didSet { if !Debug.active { UserDefaults.standard.set(allGreen, forKey: "chords.allGreen") } } }
@@ -38,7 +73,11 @@ final class ChordsModel {
 
     private init() {
         let defaults = UserDefaults.standard
-        on = Debug.active ? false : defaults.bool(forKey: "chords.on")
+        let startOn = Debug.active ? false : defaults.bool(forKey: "chords.on")
+        on = startOn
+        // Opening the lyrics with chords on shows them at once; only switching animates.
+        mounted = startOn
+        reveal = startOn ? 1 : 0
         allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
         if Debug.active {
             plays = [:]
@@ -329,45 +368,54 @@ struct ChordLines: View {
     var body: some View {
         let follow = timeline.synced
         ScrollViewReader { proxy in
-            VStack(alignment: .leading, spacing: size * 0.42) {
+            // The same spacing and resting place as the plain lyrics, so the words land where the lyrics were.
+            VStack(alignment: .leading, spacing: size * 0.55) {
                 if follow {
                     Color.clear
-                        .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.32 - size) }
+                        .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.35 - size * 0.55) }
                         .id(-1)
                 }
                 ForEach(timeline.rows.indices, id: \.self) { i in
                     let row = timeline.rows[i]
                     ChordRow(row: row, size: size,
                              state: !follow || i == current ? .now : i < (current ?? -1) ? .sung : .coming,
-                             playing: follow && i == current)
+                             playing: follow && i == current, reveal: ChordsModel.shared.reveal)
                         .id(i)
                 }
             }
             .opacity(follow && !placed ? 0 : 1)
             .onAppear {
                 guard follow else { placed = true; return }
-                if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.32)) } else { proxy.scrollTo(-1, anchor: .top) }
+                if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
                 DispatchQueue.main.async { withAnimation(Motion.fade) { placed = true } }
             }
             .onChange(of: current) { _, row in
                 // While a chord card is open the lines hold still, so the card stays by its chord.
                 guard follow, ChordsModel.shared.openCards == 0 else { return }
                 withAnimation(Motion.panel) {
-                    if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.32)) } else { proxy.scrollTo(-1, anchor: .top) }
+                    if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
-            // And catch up when it closes.
+            // While the chords grow open or close, the line played now stays where it is: the scroll moves along with
+            // the same curve.
+            .onChange(of: ChordsModel.shared.revealTick) { _, _ in
+                guard follow, let current else { return }
+                withAnimation(ChordsModel.revealCurve(arriving: ChordsModel.shared.reveal > 0.5)) {
+                    proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35))
+                }
+            }
+            // And catch up when a card closes.
             .onChange(of: ChordsModel.shared.openCards) { _, open in
                 guard follow, open == 0 else { return }
                 withAnimation(Motion.panel) {
-                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.32)) } else { proxy.scrollTo(-1, anchor: .top) }
+                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
             // Without times the sheet moves along with the song: the row as far down the sheet as the song is far along
             // stays a third from the top.
             .onChange(of: follow || timeline.rows.isEmpty ? -1 : min(timeline.rows.count - 1, Int(progress * Double(timeline.rows.count)))) { _, row in
                 guard row >= 0, ChordsModel.shared.openCards == 0 else { return }
-                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.32)) }
+                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.35)) }
             }
         }
     }
@@ -382,10 +430,13 @@ private struct ChordRow: View {
     let state: LineState
     /// The line played now (only when the sheet follows the song).
     var playing = false
+    /// How far the chords have come in: what only the chords bring (their names, part names, chord lines) grows from
+    /// nothing; the words stand as they are.
+    var reveal: Double = 1
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
-    private var chordSize: CGFloat { (size * 0.62).rounded() }
+    private var chordSize: CGFloat { (size * 0.52).rounded() }
 
     var body: some View {
         content
@@ -407,18 +458,34 @@ private struct ChordRow: View {
         let line = row.line
         switch line.kind {
         case .section:
-            Text(line.text)
-                .font(.mix(size * 0.5, .bold))
-                .foregroundStyle(state == .now ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
-                .padding(.top, size * 0.35)
+            GrowLayout(progress: reveal) {
+                Text(line.text)
+                    .font(.mix(size * 0.5, .bold))
+                    .foregroundStyle(state == .now ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                    .padding(.top, size * 0.35)
+            }
+            .opacity(reveal * reveal)
         case .blank:
             Color.clear.frame(height: 1)
         case .tab:
-            Text(line.text)
-                .font(.system(size: size * 0.45, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .fixedSize()
+            GrowLayout(progress: reveal) {
+                Text(line.text)
+                    .font(.system(size: size * 0.45, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            .opacity(reveal * reveal)
         case .chords:
+            GrowLayout(progress: reveal) {
+                chordLine(line)
+            }
+            .opacity(reveal * reveal)
+        case .words:
+            wordsLine(line)
+        }
+    }
+
+    private func chordLine(_ line: ChordSheet.Line) -> some View {
             FlowLayout(spacing: chordSize * 0.9, lineSpacing: 4) {
                 ForEach(Array(line.parts.enumerated()), id: \.offset) { _, part in
                     if let chord = part.chord {
@@ -430,7 +497,9 @@ private struct ChordRow: View {
                     }
                 }
             }
-        case .words:
+    }
+
+    @ViewBuilder private func wordsLine(_ line: ChordSheet.Line) -> some View {
             let hasChords = !line.chords.isEmpty
             FlowLayout(spacing: size * 0.26, lineSpacing: size * 0.12) {
                 ForEach(Array(ChordWords.split(line.parts).enumerated()), id: \.offset) { _, word in
@@ -438,12 +507,16 @@ private struct ChordRow: View {
                         ForEach(Array(word.enumerated()), id: \.offset) { _, piece in
                             VStack(alignment: .leading, spacing: 0) {
                                 if hasChords {
-                                    if let chord = piece.chord {
-                                        ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
-                                            .padding(.trailing, chordSize * 0.4)
-                                    } else {
-                                        Text(" ").font(.mix(chordSize, .bold)).fixedSize()
+                                    // The chord comes down onto its syllable as its line grows open.
+                                    GrowLayout(progress: reveal, widthToo: true) {
+                                        if let chord = piece.chord {
+                                            ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
+                                                .padding(.trailing, chordSize * 0.4)
+                                        } else {
+                                            Text(" ").font(.mix(chordSize, .bold)).fixedSize()
+                                        }
                                     }
+                                    .opacity(reveal * reveal)
                                 }
                                 Text(piece.text)
                                     .font(.mix(size, .bold))
@@ -454,7 +527,6 @@ private struct ChordRow: View {
                     }
                 }
             }
-        }
     }
 
     private var textStyle: AnyShapeStyle {
@@ -510,6 +582,33 @@ enum ChordWords {
         end()
         if let chord = pending { words.append([Piece(chord: chord, text: "")]) }
         return words
+    }
+}
+
+
+/// Lays out its one view at a share of its height (0 nothing, 1 all), bottom aligned, so the chords grow open between the
+/// lines when they come in and close when they go. With `widthToo` it takes no room across either until it grows, so the
+/// words stand where the plain lyrics had them.
+struct GrowLayout: Layout {
+    var progress: Double
+    var widthToo = false
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(proposal)
+        let share = CGFloat(max(0, min(1, progress)))
+        return CGSize(width: widthToo ? size.width * share : size.width, height: size.height * share)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let size = child.sizeThatFits(proposal)
+        child.place(at: CGPoint(x: bounds.minX, y: bounds.maxY - size.height), proposal: ProposedViewSize(size))
     }
 }
 
@@ -574,19 +673,24 @@ struct ChordControls: View {
                 if chords.on {
                     let capo = chords.capo(for: song, sheet: sheet)
                     let shift = chords.transpose(for: song)
+                    // Each as wide as its widest state, so it never changes size while you step (Mark, 2026-11-30).
                     ChordStepper(label: "Transpose", value: shift == 0 ? nil : "\(shift > 0 ? "+" : "")\(shift)",
+                                 widest: [("Transpose", "-11"), ("Transpose", "+11")],
                                  minus: { chords.setTranspose(shift - 1, for: song) }, plus: { chords.setTranspose(shift + 1, for: song) })
+                        .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
                     ChordStepper(label: capo == 0 ? "No capo" : "Capo", value: capo == 0 ? nil : "\(capo)",
+                                 widest: [("No capo", nil), ("Capo", "11")],
                                  minus: { chords.setCapo(capo - 1, for: song) }, plus: { chords.setCapo(capo + 1, for: song) })
-                        .transition(.opacity)
+                        .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
                 }
                 // On, it is Spotify's chosen chip: green with black text.
-                Button { withAnimation(Motion.morph) { chords.on.toggle() } } label: {
+                Button { chords.setOn(!chords.on) } label: {
                     Text("Chords").font(.mix(14, .bold))
                         .foregroundStyle(chords.on ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
                         .padding(.horizontal, 18).frame(height: 40)
                         .background(Capsule().fill(chords.on ? PP.primary : Color.clear))
                         .contentShape(Capsule())
+                        .animation(.easeOut(duration: 0.22 * Motion.slow), value: chords.on)
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: Capsule())
@@ -602,21 +706,30 @@ private struct ChordStepper: View {
     let label: String
     /// The number, set apart from the word with room between them (Mark, 2026-11-30: "Capo 2" sat too close).
     var value: String? = nil
+    /// Its widest states: the label takes their width and sits in the middle, so the capsule keeps one size.
+    var widest: [(String, String?)] = []
     let minus: () -> Void
     let plus: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
             step("minus", action: minus)
-            HStack(spacing: 8) {
-                Text(label).font(.mix(14, .bold))
-                if let value { Text(value).font(.mix(14, .bold)).monospacedDigit() }
+            ZStack {
+                ForEach(widest.indices, id: \.self) { i in Self.text(widest[i].0, widest[i].1).hidden() }
+                Self.text(label, value)
             }
             .frame(minWidth: 76)
             step("plus", action: plus)
         }
         .padding(.horizontal, 4).frame(height: 40)
         .glassEffect(.regular, in: Capsule())
+    }
+
+    private static func text(_ label: String, _ value: String?) -> some View {
+        HStack(spacing: 8) {
+            Text(label).font(.mix(14, .bold))
+            if let value { Text(value).font(.mix(14, .bold)).monospacedDigit() }
+        }
     }
 
     private func step(_ symbol: String, action: @escaping () -> Void) -> some View {

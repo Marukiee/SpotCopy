@@ -107,7 +107,8 @@ enum Debug {
             // `chords:1` shows the chords over the lyrics, `chords:capo=0`, `chords:transpose=2` set them for the song.
             if value.hasPrefix("capo=") { ChordsModel.shared.setCapo(Int(value.dropFirst(5)) ?? 0, for: model.current) }
             else if value.hasPrefix("transpose=") { ChordsModel.shared.setTranspose(Int(value.dropFirst(10)) ?? 0, for: model.current) }
-            else { ChordsModel.shared.on = value == "1" }
+            else if value == "anim1" || value == "anim0" { ChordsModel.shared.setOn(value == "anim1") }
+            else { ChordsModel.shared.setOn(value == "1", animated: false) }
         case "playsong":
             // `playsong:<title>` starts that song with the whole library after it.
             if let song = Library.shared.songs.first(where: { $0.title == value }) { model.play(song, in: Library.shared.songs) }

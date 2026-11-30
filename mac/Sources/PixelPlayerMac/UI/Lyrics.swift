@@ -68,12 +68,14 @@ struct LyricsLines: View {
     var body: some View {
         let song = model.current
         VStack(alignment: .leading, spacing: 0) {
-            if ChordsModel.shared.on, Library.shared.isSample || loaded?.songID == song.id,
+            if ChordsModel.shared.mounted, Library.shared.isSample || loaded?.songID == song.id,
                let timeline = ChordsModel.shared.timeline(for: song, lyrics: Library.shared.isSample ? sampleTimedLyrics : loaded?.lyrics) {
                 // Chords over the words, timed by the lyrics when they are synced; otherwise the sheet scrolls along.
+                // The words as large as the plain lyrics, so switching keeps them in place.
                 let at = Library.shared.isSample ? 21 : model.position + 0.1
                 ChordLines(timeline: timeline, current: timeline.index(at: at),
-                           progress: song.seconds > 0 ? at / Double(song.seconds) : 0, size: (size * 0.75).rounded())
+                           progress: song.seconds > 0 ? at / Double(song.seconds) : 0, size: size)
+                    .transition(.opacity)
             } else if Library.shared.isSample {
                 if ProcessInfo.processInfo.environment["PP_SAMPLE_SYNCED"] != nil {
                     // A scripted check of opening synced lyrics halfway through a song: a line every 12 seconds.
@@ -81,12 +83,14 @@ struct LyricsLines: View {
                     lines(timed, current: timed.index(at: model.position + 0.1), follow: true)
                 } else {
                     lines(Lyrics(lines: sampleLyrics.map { Lyrics.Line(text: $0) }), current: 3, follow: false)
+                        .transition(.opacity)
                 }
             } else if song.id.isEmpty {
                 empty
             } else if let loaded, loaded.songID == song.id {
                 if let lyrics = loaded.lyrics {
                     lines(lyrics, current: lyrics.index(at: model.position + 0.1), follow: lyrics.isSynced)
+                        .transition(.opacity)
                 } else {
                     empty
                 }
