@@ -75,9 +75,14 @@ struct LyricsLines: View {
                     // A scripted check of opening synced lyrics halfway through a song: a line every 12 seconds.
                     let timed = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Line(time: Double($0.offset * 12), text: $0.element) })
                     lines(timed, current: timed.index(at: model.position + 0.1), follow: true)
-                } else if let laid = chords.laid(for: song, lyrics: sampleTimedLyrics) {
-                    // The sample chords on the sample lyrics, halfway through the song, for the design shots.
-                    lines(sampleTimedLyrics, current: sampleTimedLyrics.index(at: 21), follow: true, chords: laid, fixed: 21)
+                } else if Self.debugPlain == nil, let laid = chords.laid(for: song, lyrics: sampleTimedLyrics) {
+                    // The sample chords on the sample lyrics, halfway through the song, for the design shots (a scripted run
+                    // can pick another moment with PP_SAMPLE_AT, in seconds).
+                    let at = Self.debugAt ?? 21
+                    lines(sampleTimedLyrics, current: sampleTimedLyrics.index(at: at), follow: true, chords: laid, fixed: at)
+                } else if Self.debugPlain != nil {
+                    // A scripted check that the lines with chords off stand exactly where plain lyrics stand: PP_PLAIN_LINES.
+                    lines(sampleTimedLyrics, current: sampleTimedLyrics.index(at: 21), follow: true, fixed: 21)
                 } else {
                     lines(Lyrics(lines: sampleLyrics.map { Lyrics.Line(text: $0) }), current: 3, follow: false)
                         .transition(.opacity)
@@ -112,6 +117,9 @@ struct LyricsLines: View {
             loaded = Loaded(songID: song.id, lyrics: lyrics)
         }
     }
+
+    private static let debugAt = Debug.active ? ProcessInfo.processInfo.environment["PP_SAMPLE_AT"].flatMap(Double.init) : nil
+    private static let debugPlain = Debug.active ? ProcessInfo.processInfo.environment["PP_PLAIN_LINES"] : nil
 
     private var empty: some View {
         Text("No lyrics for this song")
@@ -148,13 +156,13 @@ struct LyricsLines: View {
                                            litTime: lit?.line == i ? litTime : nil, tabChars: chords?.tabChars ?? 0)
                             if !laid.chords.isEmpty { ChordRoom(size: size) }
                             LyricLine(line: lyrics.lines[i], size: size, state: state, chords: laid.chords)
-                                .id(i)
+                                .id(LyricLineID(index: i))
                             ChordExtraRows(extras: laid.after, line: i, after: true, size: size, sung: sung,
                                            litTime: lit?.line == i ? litTime : nil, tabChars: chords?.tabChars ?? 0)
                         }
                     } else {
                         LyricLine(line: lyrics.lines[i], size: size, state: state)
-                            .id(i)
+                            .id(LyricLineID(index: i))
                     }
                 }
             }

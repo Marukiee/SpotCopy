@@ -319,6 +319,8 @@ public struct ChordLyrics: Equatable, Sendable {
 public struct ChordFlow: Equatable, Sendable {
     public struct Piece: Equatable, Sendable {
         public var word: Int
+        /// Where it starts in the line's text (in characters).
+        public var start: Int
         public var text: String
     }
 
@@ -352,7 +354,7 @@ public struct ChordFlow: Equatable, Sendable {
             var from = word.start
             for cut in cuts + [word.end] {
                 pieceAt[from] = out.pieces.count
-                out.pieces.append(Piece(word: w, text: String(characters[from..<cut])))
+                out.pieces.append(Piece(word: w, start: from, text: String(characters[from..<cut])))
                 from = cut
             }
             lastPiece.append(out.pieces.count - 1)

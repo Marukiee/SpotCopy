@@ -1,5 +1,6 @@
 import SwiftUI
 import QuartzCore
+import CoreText
 import PixelPlayerKit
 
 // Chords over the lyrics' own lines (Mark, 2026-11-30: "zorg dat je nergens een duidelijke overgang ziet"): with synced
@@ -105,17 +106,16 @@ struct ChordExtraRows: View {
 
 // MARK: A lyric line with its chords
 
-/// What a view in a lyric line with chords is: the space measured between words, a piece of a word (the words split
-/// where a chord falls inside one), or a chord over a piece.
+/// What a view in a lyric line with chords is: a piece of a word (the words split where a chord falls inside one, with
+/// where it starts and ends in the line's text), or a chord over a piece.
 enum ChordFlowRole: Equatable {
-    case space
-    case piece(word: Int)
+    case piece(word: Int, start: Int, end: Int)
     /// Over the start of piece `piece`, or after its end (`end`); a little further after the line's last word (`last`).
     case chord(piece: Int, end: Bool, last: Bool)
 }
 
 struct ChordFlowKey: LayoutValueKey {
-    static let defaultValue = ChordFlowRole.space
+    static let defaultValue = ChordFlowRole.piece(word: 0, start: 0, end: 0)
 }
 
 /// A lyric line with its chords over it: the line's words as the lyrics show them (same size, wrapping and place), the
@@ -134,20 +134,16 @@ struct ChordLyricText: View {
         let flow = ChordFlow.make(text, chords: chords)
         let chordSize = ChordLyricStyle.chordSize(size)
         let room = ChordLyricStyle.room(size)
-        ChordLineLayout(room: room * k, full: room, gap: (chordSize * 0.4).rounded()) {
-            Text(verbatim: " ")
-                .font(.mix(size, .bold))
-                .fixedSize()
-                .hidden()
-                .layoutValue(key: ChordFlowKey.self, value: .space)
+        ChordLineLayout(room: room * k, full: room, gap: (chordSize * 0.4).rounded(), offsets: Self.offsets(text, size: size)) {
             ForEach(flow.pieces.indices, id: \.self) { p in
-                Text(verbatim: flow.pieces[p].text)
+                let piece = flow.pieces[p]
+                Text(verbatim: piece.text)
                     .font(.mix(size, .bold))
                     .foregroundStyle(color)
                     .fixedSize()
                     // The line takes the pointer and clicks, as a plain lyric line does; only the chords take their own.
                     .allowsHitTesting(false)
-                    .layoutValue(key: ChordFlowKey.self, value: .piece(word: flow.pieces[p].word))
+                    .layoutValue(key: ChordFlowKey.self, value: .piece(word: piece.word, start: piece.start, end: piece.start + piece.text.count))
             }
             if k > 0 {
                 ForEach(flow.spots.indices, id: \.self) { s in
@@ -159,16 +155,39 @@ struct ChordLyricText: View {
             }
         }
     }
+
+    /// Where each character of the line starts when the line is set as one text in the lyrics' letter (and where it ends,
+    /// last), so the words stand exactly where a plain lyric line has them: measured word by word, every word and space was
+    /// rounded up and the words crept right (2026-12-01). Kept per line and size.
+    @MainActor private static var known: [String: [CGFloat]] = [:]
+
+    @MainActor static func offsets(_ text: String, size: CGFloat) -> [CGFloat] {
+        let key = "\(size)|\(text)"
+        if let found = known[key] { return found }
+        let font: CTFont = FontStore.shared.font(size: size, weight: .bold) ?? (NSFont.systemFont(ofSize: size, weight: .bold) as CTFont)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        var out: [CGFloat] = [0]
+        var utf16 = 0
+        for character in text {
+            utf16 += character.utf16.count
+            out.append(CTLineGetOffsetForStringIndex(line, utf16, nil))
+        }
+        if known.count > 2000 { known.removeAll() }
+        known[key] = out
+        return out
+    }
 }
 
-/// Lays out a lyric line's words as text wraps (a word goes to the next row when it doesn't fit), with `room` above
-/// every row but the first, and its chords in the upper part of the room above their row (`full` is the room when open, so a
-/// chord comes down with its words while the room grows). Two chords never overlap: the later one moves right; the words
-/// never move for them. The chords take no room of their own.
+/// Lays out a lyric line's words as text wraps (a word goes to the next row when it doesn't fit), at the places the line
+/// set as one text gives them (`offsets`, per character), with `room` above every row but the first, and its chords in
+/// the upper part of the room above their row (`full` is the room when open, so a chord comes down with its words while
+/// the room grows). Two chords never overlap: the later one moves right; the words never move for them. The chords take
+/// no room of their own.
 struct ChordLineLayout: Layout {
     var room: CGFloat
     var full: CGFloat
     var gap: CGFloat
+    var offsets: [CGFloat]
 
     private struct Arranged {
         var frames: [CGRect] = []
@@ -190,8 +209,6 @@ struct ChordLineLayout: Layout {
         var right = -CGFloat.infinity
         for subview in subviews {
             switch subview[ChordFlowKey.self] {
-            case .space:
-                subview.place(at: bounds.origin, proposal: .unspecified)
             case .piece:
                 let frame = arranged.frames.indices.contains(piece) ? arranged.frames[piece] : .zero
                 piece += 1
@@ -218,17 +235,22 @@ struct ChordLineLayout: Layout {
         }
     }
 
+    private func offset(_ i: Int) -> CGFloat {
+        guard !offsets.isEmpty else { return 0 }
+        return offsets[min(max(i, 0), offsets.count - 1)]
+    }
+
     private func arrange(width: CGFloat, subviews: Subviews) -> Arranged {
-        var space: CGFloat = 0
         var sizes: [CGSize] = []
         var wordOf: [Int] = []
+        var starts: [Int] = []
+        var ends: [Int] = []
         for subview in subviews {
-            switch subview[ChordFlowKey.self] {
-            case .space: space = subview.sizeThatFits(.unspecified).width
-            case .piece(let word):
+            if case .piece(let word, let start, let end) = subview[ChordFlowKey.self] {
                 sizes.append(subview.sizeThatFits(.unspecified))
                 wordOf.append(word)
-            case .chord: break
+                starts.append(start)
+                ends.append(end)
             }
         }
         var out = Arranged()
@@ -237,22 +259,22 @@ struct ChordLineLayout: Layout {
         guard !sizes.isEmpty else { return out }
         // The words, each the run of its pieces.
         var words: [Range<Int>] = []
-        var start = 0
-        while start < sizes.count {
-            var end = start + 1
-            while end < sizes.count, wordOf[end] == wordOf[start] { end += 1 }
-            words.append(start..<end)
-            start = end
+        var first = 0
+        while first < sizes.count {
+            var end = first + 1
+            while end < sizes.count, wordOf[end] == wordOf[first] { end += 1 }
+            words.append(first..<end)
+            first = end
         }
-        // Rows: a word goes to the next row when it doesn't fit after the words before it.
+        // Rows: a word goes to the next row when the row up to its end would be wider than the width, as text breaks.
         var rows: [[Range<Int>]] = [[]]
-        var x: CGFloat = 0
+        var rowStart = starts[0]
         for word in words {
-            let w = word.reduce(CGFloat(0)) { $0 + sizes[$1].width }
-            if !rows[rows.count - 1].isEmpty, x + space + w > width {
+            let wordStart = starts[word.lowerBound], wordEnd = ends[word.upperBound - 1]
+            if !rows[rows.count - 1].isEmpty, offset(wordEnd) - offset(rowStart) > width {
                 rows.append([])
+                rowStart = wordStart
             }
-            x = rows[rows.count - 1].isEmpty ? w : x + space + w
             rows[rows.count - 1].append(word)
         }
         var y: CGFloat = 0
@@ -260,23 +282,29 @@ struct ChordLineLayout: Layout {
         for (r, row) in rows.enumerated() {
             if r > 0 { y += room }
             out.rowTops.append(y)
-            var x: CGFloat = 0
+            guard let firstWord = row.first, let lastWord = row.last else { continue }
+            let origin = offset(starts[firstWord.lowerBound])
             var height: CGFloat = 0
-            for (n, word) in row.enumerated() {
-                if n > 0 { x += space }
+            for word in row {
                 for p in word {
-                    out.frames[p] = CGRect(origin: CGPoint(x: x, y: y), size: sizes[p])
+                    out.frames[p] = CGRect(origin: CGPoint(x: offset(starts[p]) - origin, y: y), size: sizes[p])
                     out.rowOf[p] = r
-                    x += sizes[p].width
                     height = max(height, sizes[p].height)
                 }
             }
-            widest = max(widest, x)
+            widest = max(widest, offset(ends[lastWord.upperBound - 1]) - origin, out.frames[lastWord.upperBound - 1].maxX)
             y += height
         }
         out.size = CGSize(width: widest, height: y)
         return out
     }
+}
+
+/// A lyric line as a place to scroll to. Its own kind of id: the list's rows are numbered too (each row holds the line
+/// with the sheet's rows around it), and scrolling to that number held the whole growing row, so the line sank about
+/// 25 pt while the chords opened (frames, 2026-12-01).
+struct LyricLineID: Hashable {
+    let index: Int
 }
 
 /// The row the lyrics hold in view: the line sung now, or the extra row played now (an intro, a line of only chords).
@@ -287,7 +315,7 @@ struct ChordHeld: Equatable {
     /// Scrolls it to where the line sung now rests: a little above the middle; before the singing, the top.
     func scroll(_ proxy: ScrollViewProxy) {
         if let lit { proxy.scrollTo(lit, anchor: UnitPoint(x: 0, y: 0.35)) }
-        else if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) }
+        else if let current { proxy.scrollTo(LyricLineID(index: current), anchor: UnitPoint(x: 0, y: 0.35)) }
         else { proxy.scrollTo(-1, anchor: .top) }
     }
 }
