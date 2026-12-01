@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.6.5",
+    "date": "2026-12-01",
+    "en": {
+      "title": "Tab as a real staff",
+      "new": [
+        "Tab drawn as a staff, no dashes"
+      ],
+      "better": [
+        "Long tab breaks at its bar lines",
+        "More room around the chords"
+      ]
+    },
+    "nl": {
+      "title": "Tab als echte notenbalk",
+      "new": [
+        "Tab als notenbalk, zonder streepjes"
+      ],
+      "better": [
+        "Lange tab breekt af bij de maatstreep",
+        "Meer ruimte rond de akkoorden"
+      ]
+    }
+  },
+  {
     "version": "0.6.4",
     "date": "2026-11-30",
     "en": {
