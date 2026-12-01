@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.6.6",
+    "date": "2026-12-01",
+    "en": {
+      "title": "Tab staffs that go on",
+      "fixed": [
+        "Tab blocks under each other join up"
+      ]
+    },
+    "nl": {
+      "title": "Doorlopende tab",
+      "fixed": [
+        "Tabblokken onder elkaar lopen door"
+      ]
+    }
+  },
+  {
     "version": "0.6.5",
     "date": "2026-12-01",
     "en": {
