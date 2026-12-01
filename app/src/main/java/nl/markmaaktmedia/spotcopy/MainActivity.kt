@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
@@ -108,7 +109,25 @@ class MainActivity : ComponentActivity() {
         // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create, onboarding:<page>,
         // settings:<section> (a page by its name, such as updates).
         val start = intent.getStringExtra("screen") ?: "home"
-        setContent { App(start, Starts(!access, ::allow) { }, request) { request = null } }
+        InsetsGate.top = -1
+        setContent { InsetsReady { App(start, Starts(!access, ::allow) { }, request) { request = null } } }
+        // The logo Android shows on opening stays until the app knows where the status bar and the camera cutout are, so
+        // its first frame is already in place instead of jumping down a moment later (Mark, 2026-12-01). Never longer
+        // than a moment.
+        val content = findViewById<android.view.View>(android.R.id.content)
+        val opened = android.os.SystemClock.uptimeMillis()
+        content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                // Ready once the status bar's height the layout used (told by InsetsReady) is the window's.
+                val window = content.rootWindowInsets?.let { androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(it, content) }
+                val platform = window?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top
+                val go = (platform != null && InsetsGate.top == platform) || android.os.SystemClock.uptimeMillis() - opened > 800
+                if (go) content.viewTreeObserver.removeOnPreDrawListener(this)
+                return go
+            }
+        })
+        // A skipped frame may not be asked for again by itself: after the moment, ask for one.
+        content.postDelayed({ content.invalidate(); content.requestLayout() }, 850)
     }
 
     /**
@@ -268,6 +287,22 @@ private fun startDest(start: String): Dest? {
 
 /** What the page area shows: a tab, and how deep into it. */
 private data class Screen(val tab: Int, val depth: Int, val dest: Dest?)
+
+/** The status bar's height (px) the app's layout uses now; the opening logo stays until it is the window's (see onCreate). */
+object InsetsGate {
+    @Volatile var top = -1
+}
+
+/**
+ * Tells [InsetsGate] once the insets the layout uses (the status bar with the camera cutout) are the window's: the very
+ * first frame comes before them, and everything then jumped down a moment later (Mark, 2026-12-01).
+ */
+@Composable
+private fun InsetsReady(content: @Composable () -> Unit) {
+    val top = WindowInsets.statusBars.getTop(androidx.compose.ui.platform.LocalDensity.current)
+    androidx.compose.runtime.SideEffect { InsetsGate.top = top }
+    content()
+}
 
 @Composable
 fun App(start: String, starts: Starts, request: String? = null, handled: () -> Unit = {}) {
@@ -464,7 +499,12 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                 // The page is built first, out of sight, and stands at the line being sung; then it grows, so no frame is lost.
                 kotlinx.coroutines.withTimeoutOrNull(600) { androidx.compose.runtime.snapshotFlow { LyricsOpen.ready }.first { it } }
                 grow.animateTo(1f, androidx.compose.animation.core.tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-            } else grow.animateTo(0f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            } else {
+                // Chords on the page fold away first, so the lines shrink back into the card where they belong.
+                if (LyricsOpen.chordsOpen && grow.value >= 1f) { LyricsOpen.closing = true; kotlinx.coroutines.delay(230) }
+                grow.animateTo(0f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                LyricsOpen.closing = false
+            }
         }
         // Read through a lambda and a derived state, so the app isn't built again on every frame of the animation.
         val lyricsShown by remember { androidx.compose.runtime.derivedStateOf { lyrics || grow.value > 0f } }

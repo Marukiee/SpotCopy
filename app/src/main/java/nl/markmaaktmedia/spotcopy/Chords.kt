@@ -38,6 +38,9 @@ data class ChordSheet(
 
     /** The chords to play with a capo and a transposition of the sound; with the sheet's own capo and no transposition, as written. */
     fun shapes(capo: Int, transpose: Int): ChordSheet = transposed(this.capo + transpose - capo)
+
+    /** Every chord as its plain chord (Ultimate Guitar's Simplify): Cmaj7 C, Am7 Am, Dsus4 D, G/B G. See [Chord.simplify]. */
+    fun simplified(): ChordSheet = copy(lines = lines.map { line -> line.copy(parts = line.parts.map { p -> p.copy(chord = p.chord?.let(Chord::simplify)) }) })
 }
 
 enum class ChordKind { Words, Chords, Section, Tab, Blank }
@@ -79,6 +82,26 @@ object Chord {
             'b', '♭' -> (base + 11) % 12 to 2
             else -> base to 1
         }
+    }
+
+    /**
+     * The plain chord a chord comes down to, as Ultimate Guitar's Simplify: its root, minor when the chord is minor (also
+     * half-diminished and diminished, the nearest of the easy chords), else major. Sevenths, sixths, added notes, sus, power
+     * chords and the bass note go: Cmaj7 C, Am7 Am, Dsus4 D, Gadd9 G, E5 E, G/B G, F#m7b5 F#m, Bdim Bm, Caug C, Am/G Am.
+     * Anything that isn't a chord (N.C., x2) stays as it is.
+     */
+    fun simplify(chord: String): String {
+        val root = note(chord) ?: return chord
+        if (!isChord(chord)) return chord
+        val name = chord.take(root.second)
+        val quality = chord.drop(root.second).substringBefore('/')
+        val minor = when {
+            quality.startsWith("maj") || quality.startsWith("M") -> false
+            quality.startsWith("min") || quality.startsWith("m") || quality.startsWith("-") -> true
+            quality.startsWith("dim") || quality.startsWith("°") || quality.startsWith("ø") -> true
+            else -> false
+        }
+        return name + if (minor) "m" else ""
     }
 
     /** The chord moved by half tones. [flats]: true flats, false sharps, null the usual mix. Anything else (N.C., x2) stays. */

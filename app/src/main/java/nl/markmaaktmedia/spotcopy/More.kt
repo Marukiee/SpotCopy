@@ -139,6 +139,18 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
             cross.animateTo(0f, fade)
         }
     }
+    // While the page grows out of the lyrics card or shrinks back into it, the chords are folded away, so the lyrics travel
+    // as the card's own lines (no moment without text); they open once the page stands, and fold as soon as it starts to
+    // close (Mark, 2026-12-01).
+    val pageMoving by remember { androidx.compose.runtime.derivedStateOf { reveal() < 1f } }
+    val fold = remember { androidx.compose.animation.core.Animatable(if (reveal() >= 1f) 1f else 0f) }
+    androidx.compose.runtime.SideEffect { LyricsOpen.chordsOpen = chordLyrics != null && Chords.on && fold.value > 0f }
+    LaunchedEffect(pageMoving, LyricsOpen.closing) {
+        val target = if (pageMoving || LyricsOpen.closing) 0f else 1f
+        if (Prefs.reduce) fold.snapTo(target)
+        else fold.animateTo(target, tween(if (target == 0f) 200 else 360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    val chordK = { unfold.value * fold.value }
     val chordsMoving by remember { androidx.compose.runtime.derivedStateOf { (if (Chords.on) 1f else 0f).let { unfold.value != it || cross.value != it } } }
     val chordsLeft by remember { androidx.compose.runtime.derivedStateOf { unfold.value > 0f || cross.value > 0f } }
     // The row of chips only for a song with chords (Add chords is in the menu); the list starts lower only then.
@@ -160,7 +172,8 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
     // The card's lines travel to their place on the page while it grows (same sizes, so they only move); the page's own
     // list takes over at the very end, where both lie on top of each other. No moment without text.
     val flyFrom = LyricsOpen.from
-    val flyWords = (state as? Lyrics.State.Found)?.words?.takeIf { it.synced && !chordsShown }
+    // With the chords laid on the lyrics they fold away while the page moves, so the lines can travel then too.
+    val flyWords = (state as? Lyrics.State.Found)?.words?.takeIf { it.synced && (!chordsShown || chordLyrics != null) }
     val canFly = flyFrom != null && flyWords != null && !picking
     val growing by remember { androidx.compose.runtime.derivedStateOf { reveal() < 1f } }
     val flying = growing && canFly
@@ -228,7 +241,7 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
                     Txt(if (Store.flag("lrclib", true)) "They aren't in the file, on your server or on LRCLIB." else "Allow looking online in Settings to find more.", 14f, color = dim, lines = 3, align = TextAlign.Center)
                 }
                 is Lyrics.State.Found -> if (picking) LyricPick(state.words, chosen, back)
-                    else if (chordLyrics != null) LyricList(state.words, dim, textEnd, tops, chords = chordLyrics, unfold = { unfold.value }) { LyricsOpen.ready = true }
+                    else if (chordLyrics != null) LyricList(state.words, dim, textEnd, tops, chords = chordLyrics, unfold = chordK) { LyricsOpen.ready = true }
                     // A sheet that can't be laid along the lyrics (no synced lyrics, or another version): shown on its own.
                     else Box(Modifier.fillMaxSize()) {
                         // Both lists lie on top of each other while the chords come or go, each in its own place, so neither
@@ -475,6 +488,10 @@ object LyricsOpen {
     var color by mutableStateOf(Color.Unspecified)
     /** The page has been built and stands at the line being sung, so it can grow out of the card. */
     var ready by mutableStateOf(false)
+    /** The page shows chords laid on the lyrics; closing folds them first, so the lines go back into the card in place. */
+    var chordsOpen = false
+    /** Closing has begun: the chords fold away before the page shrinks (Mark, 2026-12-01). */
+    var closing by mutableStateOf(false)
 }
 
 /** A few lines around the one being sung, in a card under the player's controls; tap it for all of them. */

@@ -112,4 +112,18 @@ class ChordsTest {
         assertEquals(listOf(ChordPiece("Am", "every"), ChordPiece("F", "thing")), words[1])
         assertEquals(listOf(ChordPiece("G", "slow")), words.last())
     }
+
+    @Test fun simplifyAsUltimateGuitar() {
+        val cases = mapOf(
+            "C" to "C", "Am" to "Am", "Cmaj7" to "C", "CM7" to "C", "Am7" to "Am", "Dsus4" to "D", "Asus2" to "A", "Gadd9" to "G",
+            "E5" to "E", "G/B" to "G", "Am/G" to "Am", "F#m7b5" to "F#m", "Bdim" to "Bm", "C°7" to "Cm", "Caug" to "C", "C+" to "C",
+            "Bb7" to "Bb", "Ebmaj9" to "Eb", "Cm(maj7)" to "Cm", "Dmin7" to "Dm", "D7sus4" to "D", "C6" to "C", "Am6" to "Am",
+            "N.C." to "N.C.", "x2" to "x2",
+        )
+        cases.forEach { (from, to) -> assertEquals(from, to, Chord.simplify(from)) }
+        // The sheet keeps its words; only the chords change.
+        val sheet = ChordPro.parse("[Cmaj7]Paper boats [G/B]along the [Am7]wall").simplified()
+        assertEquals(listOf("C", "G", "Am"), sheet.lines.first().chords)
+        assertEquals("Paper boats along the wall", sheet.lines.first().text)
+    }
 }

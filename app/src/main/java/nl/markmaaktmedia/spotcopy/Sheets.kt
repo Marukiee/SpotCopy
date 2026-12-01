@@ -594,6 +594,15 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             // Chords only in the menu of the lyrics page, and one of two: a song without chords has Add chords (which opens
             // pasting them); a song with chords has Edit chords, its history and Remove chords.
             if (menu.lyrics) {
+                // Ultimate Guitar's Simplify: the plain chords instead of sevenths, sus and slash chords, on or off, whenever the
+                // song shows chords (in this menu rather than the row of chips: Mark, 2026-12-01).
+                if (Chords.sheet(item) != null) {
+                    val simple = Chords.simple
+                    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f) { Chords.simple = !simple; done() }.padding(start = 16.4.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(G.Check, 20.dp, if (simple) C.green else C.sub, back = C.sheet) }
+                        Txt(if (simple) "Simplify chords \u2022 On" else "Simplify chords \u2022 Off", 16f, Modifier.padding(start = 12.6.dp))
+                    }
+                }
                 if (Chords.entry(item) != null) {
                     MenuRow(G.Pencil, "Edit chords") { done(); Chords.edit(item) }
                     val history by androidx.compose.runtime.produceState(false, item.key) {

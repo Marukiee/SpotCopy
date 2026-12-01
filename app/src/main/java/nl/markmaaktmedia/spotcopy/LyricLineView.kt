@@ -48,6 +48,18 @@ fun LyricLineView(
     val style = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size * 1.14f).sp, textGeometricTransform = narrow)
     val chordStyle = ChordOverStyle.let { it.copy(fontSize = (it.fontSize.value * size / 20.7f).sp) }
     val reflow = remember(shown) { Reflow() }
+    // Other chord names on the same line (Simplify, Transpose, Capo): the old names fade out where they stood while the new
+    // ones fade in, so they seem to turn into each other. A new song's line starts afresh.
+    val swap = remember(shown) { Swap(chords) }
+    LaunchedEffect(chords) {
+        if (swap.now == chords) return@LaunchedEffect
+        swap.before = swap.now
+        swap.now = chords
+        if (Prefs.reduce) { swap.progress.snapTo(1f); swap.before = null; return@LaunchedEffect }
+        swap.progress.snapTo(0f)
+        swap.progress.animateTo(1f, androidx.compose.animation.core.tween(240))
+        swap.before = null
+    }
     BoxWithConstraints(modifier.fillMaxWidth().semantics { contentDescription = shown }) {
         val width = constraints.maxWidth
         val para = measurer.measure(shown, style, constraints = Constraints(maxWidth = width))
@@ -71,8 +83,11 @@ fun LyricLineView(
         }
         val roomFull = with(density) { (CHORD_ROOM_SP * size / 20.7f).sp.toPx() }
         val gap = with(density) { 6.dp.toPx() }
-        val has = chords.isNotEmpty()
-        val chordTexts = chords.map { measurer.measure(it.chord, chordStyle) }
+        val current = swap.now
+        val earlier = swap.before
+        val has = current.isNotEmpty() || !earlier.isNullOrEmpty()
+        val chordTexts = current.map { measurer.measure(it.chord, chordStyle) }
+        val earlierTexts = earlier?.map { measurer.measure(it.chord, chordStyle) }
         fun eased() = androidx.compose.animation.core.FastOutSlowInEasing.transform(reflow.progress.floatValue)
         fun room() = if (has) roomFull * unfold() else 0f
         /** Where word [i] belongs now (top left of its own text), with the room the chords have opened. */
@@ -106,16 +121,18 @@ fun LyricLineView(
                         drawText(words[i], color = color, topLeft = at)
                     }
                     if (!has || k <= 0f) return@drawBehind
-                    val hits = ArrayList<Pair<Rect, String>>(chords.size)
+                    val hits = ArrayList<Pair<Rect, String>>(current.size)
+                    val p = swap.progress.value
+                    fun layer(list: List<ChordLyrics.Placed>, texts: List<TextLayoutResult>, alpha: Float, collect: Boolean) {
                     var lastRow = -1
                     var right = Float.NEGATIVE_INFINITY
-                    chords.forEachIndexed { n, c ->
+                    list.forEachIndexed { n, c ->
                         val w = spans.indexOfLast { it.first <= c.at }.coerceAtLeast(0)
                         val within = (c.at - spans[w].first).coerceAtLeast(0)
                         val word = words[w]
                         val length = spans[w].second - spans[w].first
                         val dx = if (within >= length) word.size.width + gap else word.getHorizontalPosition(within, true)
-                        val t = chordTexts[n]
+                        val t = texts[n]
                         var x = placed[w].x + dx
                         if (rows[w] != lastRow) { lastRow = rows[w]; right = Float.NEGATIVE_INFINITY }
                         if (x < right + gap) x = right + gap
@@ -123,13 +140,23 @@ fun LyricLineView(
                         val rowTop = placed[w].y + word.firstBaseline - (para.getLineBaseline(rows[w]) - para.getLineTop(rows[w])) - room
                         // In the upper part of its room, so there is air between a chord and its word.
                         val y = rowTop - roomFull * (1f - k) + (roomFull - t.size.height) * 0.25f
-                        drawText(t, color = chordColor, topLeft = Offset(x, y), alpha = k * k)
-                        hits += Rect(x, y, x + t.size.width, y + t.size.height) to c.chord
+                        if (alpha > 0f) drawText(t, color = chordColor, topLeft = Offset(x, y), alpha = k * k * alpha)
+                        if (collect) hits += Rect(x, y, x + t.size.width, y + t.size.height) to c.chord
                     }
+                    }
+                    if (earlier != null && earlierTexts != null && p < 1f) layer(earlier, earlierTexts, 1f - p, false)
+                    layer(current, chordTexts, if (earlier != null) p else 1f, true)
                     spots?.invoke(hits)
                 },
         )
     }
+}
+
+/** The chords a line shows now, the ones it showed before while they fade into each other, and how far that is. */
+private class Swap(first: List<ChordLyrics.Placed>) {
+    var now by androidx.compose.runtime.mutableStateOf(first)
+    var before by androidx.compose.runtime.mutableStateOf<List<ChordLyrics.Placed>?>(null)
+    val progress = androidx.compose.animation.core.Animatable(1f)
 }
 
 /** What a line remembers between frames to glide from its old wrapping to its new one. */

@@ -67,6 +67,11 @@ object Chords {
     var on: Boolean
         get() = shown ?: Store.flag("chords", false).also { shown = it }
         set(v) { shown = v; if (!sample) Store.setFlag("chords", v) }
+    private var plain by mutableStateOf<Boolean?>(null)
+    /** Every chord as its plain chord (Ultimate Guitar's Simplify), on this phone; the sheet itself stays as written. */
+    var simple: Boolean
+        get() = plain ?: Store.flag("chordsSimple", false).also { plain = it }
+        set(v) { plain = v; Store.setFlag("chordsSimple", v) }
     private var green by mutableStateOf<Boolean?>(null)
     /** Every chord in Spotify's green; off (the default) the chords have the words' colour and the line playing now is green. */
     var allGreen: Boolean
@@ -321,7 +326,7 @@ object Chords {
     }
 
     /** The chords to play for a song, with its capo and transposition. */
-    fun shapes(item: Item): ChordSheet? = sheet(item)?.let { it.shapes(capo(item, it), shift(item)) }
+    fun shapes(item: Item): ChordSheet? = sheet(item)?.let { it.shapes(capo(item, it), shift(item)) }?.let { if (simple) it.simplified() else it }
 
     /** One line of an import's list: the file, the song it went with, or why not (and the kept file, to link by hand). */
     data class ImportRow(val file: String, val song: String? = null, val problem: String? = null, val savedRef: String? = null)
@@ -401,8 +406,8 @@ E|-----------------|-3---------------|
 [Am] [F] [C] [G]
 
 {comment: Verse}
-[Am]Night [F]Signal
-[C]Paper boats along the [G]harbour wall
+[Am7]Night [Fmaj7]Signal
+[Csus2]Paper boats along the [G/B]harbour wall
 [Am]Neon fading [F]into blue
 [C]Slow down, the [G]road will wait
 
@@ -568,7 +573,8 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
         }
         ChordKind.Chords -> FlowRow(modifier.opening(unfold).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             line.parts.forEach { p ->
-                p.chord?.let { androidx.compose.material3.Text(it, Modifier.card(it), color = chord, fontSize = 16.sp, style = style) }
+                // Other names (Simplify, Transpose, Capo) fade into each other.
+                p.chord?.let { name -> androidx.compose.animation.Crossfade(name, Modifier.card(name), tween(240), label = "chordname") { n -> androidx.compose.material3.Text(n, color = chord, fontSize = 16.sp, style = style) } }
                 p.text.trim().takeIf { it.isNotEmpty() }?.let { androidx.compose.material3.Text(it, color = text, fontSize = 16.sp, style = style) }
             }
         }
@@ -582,10 +588,10 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
                     Row {
                         word.forEach { piece ->
                             Column {
-                                if (hasChords) androidx.compose.material3.Text(
+                                if (hasChords) androidx.compose.animation.Crossfade(
                                     piece.chord ?: " ", (piece.chord?.let { Modifier.card(it) } ?: Modifier).opening(unfold).padding(end = if (piece.chord != null) 6.dp else 0.dp, bottom = 3.dp),
-                                    color = chord, fontSize = 15.sp, lineHeight = 18.sp, style = style, softWrap = false,
-                                )
+                                    tween(240), label = "chordname",
+                                ) { n -> androidx.compose.material3.Text(n, color = chord, fontSize = 15.sp, lineHeight = 18.sp, style = style, softWrap = false) }
                                 androidx.compose.material3.Text(
                                     piece.text, color = text, fontSize = wordSize.sp, lineHeight = (wordSize * 1.14f).sp, style = style, softWrap = false,
                                 )
