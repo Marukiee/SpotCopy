@@ -405,6 +405,15 @@ let sampleChordPro = """
 {capo: 2}
 
 {comment: Intro}
+{start_of_tab}
+e|-----------------|-----------------|-----------------|-----------------|
+B|-----1-------1---|-----1-------1---|-----1-------1---|-----3-------3---|
+G|---2-------2-----|---2-------2-----|---0-------0-----|---0-------0-----|
+D|-2-------2-------|-3-------3-------|-2-------2-------|-0-------0-------|
+A|-----------------|-----------------|-3-------3-------|-2-------2-------|
+E|-----------------|-----------------|-----------------|-3---------------|
+   PM---------------------------------|
+{end_of_tab}
 [G] [D] [Em] [C]
 
 {comment: Verse 1}
@@ -446,6 +455,7 @@ struct ChordLines: View {
     var body: some View {
         let follow = timeline.synced
         let tabChars = ChordLyrics.tabChars(timeline)
+        let shown = Self.blocks(timeline)
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: size * 0.55) {
                 if follow {
@@ -453,9 +463,9 @@ struct ChordLines: View {
                         .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.35 - size * 0.55) }
                         .id(-1)
                 }
-                ForEach(timeline.rows.indices, id: \.self) { i in
-                    let row = timeline.rows[i]
-                    ChordRow(line: row.line, time: row.time, size: size,
+                ForEach(shown, id: \.index) { block in
+                    let i = block.index
+                    ChordRow(line: block.line, time: timeline.rows[i].time, size: size,
                              state: !follow || i == current ? .now : i < (current ?? -1) ? .sung : .coming,
                              playing: follow && i == current, tabChars: tabChars)
                         .id(i)
@@ -485,9 +495,24 @@ struct ChordLines: View {
             // stays a third from the top.
             .onChange(of: follow || timeline.rows.isEmpty ? -1 : min(timeline.rows.count - 1, Int(progress * Double(timeline.rows.count)))) { _, row in
                 guard row >= 0, ChordsModel.shared.openCards == 0 else { return }
-                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.35)) }
+                // A row inside a block of tab: the block's first row, which is the one shown.
+                let target = shown.last { $0.index <= row }?.index ?? row
+                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0, y: 0.35)) }
             }
         }
+    }
+
+    /// The rows shown: the sheet's rows, with lines of tab one after another as one block (at its first row's index).
+    static func blocks(_ timeline: ChordTimeline) -> [(index: Int, line: ChordSheet.Line)] {
+        var out: [(index: Int, line: ChordSheet.Line)] = []
+        for (i, row) in timeline.rows.enumerated() {
+            if row.line.kind == .tab, i > 0, timeline.rows[i - 1].line.kind == .tab, let last = out.last {
+                out[out.count - 1].line = ChordSheet.Line(kind: .tab, parts: [ChordSheet.Part(text: last.line.text + "\n" + row.line.text)])
+            } else {
+                out.append((i, row.line))
+            }
+        }
+        return out
     }
 }
 
@@ -563,9 +588,18 @@ struct ChordRow: View {
         case .blank:
             Color.clear.frame(height: 1)
         case .tab:
-            // Tab fits the width: every tab line of the sheet in the one size at which the longest fits (Mark, 2026-11-30:
-            // The Middle's intro was cut off on the phone).
-            TabLine(text: line.text, chars: tabChars, largest: size * 0.45, smallest: size * 0.3, style: textStyle)
+            if let staff = TabStaffView.staff(line.text) {
+                // Tab with string lines as a staff in the app's look, not dashes (Mark, 2026-11-30: "past niet bij het thema").
+                TabStaffView(staff: staff, size: size, style: textStyle)
+            } else {
+                // Other tab stays text, every line of the sheet in the one size at which the longest fits (Mark, 2026-11-30:
+                // The Middle's intro was cut off on the phone).
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(line.text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, text in
+                        TabLine(text: text, chars: tabChars, largest: size * 0.45, smallest: size * 0.3, style: textStyle)
+                    }
+                }
+            }
         case .chords:
             FlowLayout(spacing: chordSize * 0.9, lineSpacing: 4) {
                 ForEach(Array(line.parts.enumerated()), id: \.offset) { _, part in
@@ -594,6 +628,7 @@ struct ChordRow: View {
                                 if let chord = piece.chord {
                                     ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
                                         .padding(.trailing, chordSize * 0.4)
+                                        .padding(.bottom, 3 * size / 20.7)
                                 } else {
                                     Text(" ").font(.mix(chordSize, .bold)).fixedSize()
                                 }

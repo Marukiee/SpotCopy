@@ -14,8 +14,9 @@ import PixelPlayerKit
 /// sheet's own chords use the same size.
 enum ChordLyricStyle {
     static func chordSize(_ size: CGFloat) -> CGFloat { (size * 15 / 20.7).rounded() }
-    /// The room above each row of words when the chords are in.
-    static func room(_ size: CGFloat) -> CGFloat { (size * 20 / 20.7).rounded() }
+    /// The room above each row of words when the chords are in: a little more than the chords are high, so there is air
+    /// between a chord and its word (24 on the phone since 2026-12-01, was 20).
+    static func room(_ size: CGFloat) -> CGFloat { (size * 24 / 20.7).rounded() }
 }
 
 /// Calls a step on every frame of the screen for a while, with how far along it is (0 to 1).
@@ -161,7 +162,7 @@ struct ChordLyricText: View {
 }
 
 /// Lays out a lyric line's words as text wraps (a word goes to the next row when it doesn't fit), with `room` above
-/// every row but the first, and its chords in the middle of the room above their row (`full` is the room when open, so a
+/// every row but the first, and its chords in the upper part of the room above their row (`full` is the room when open, so a
 /// chord comes down with its words while the room grows). Two chords never overlap: the later one moves right; the words
 /// never move for them. The chords take no room of their own.
 struct ChordLineLayout: Layout {
@@ -210,8 +211,9 @@ struct ChordLineLayout: Layout {
                 }
                 x = max(x, right + gap)
                 right = x + size.width
-                let y = arranged.rowTops[row] - full / 2
-                subview.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .leading, proposal: ProposedViewSize(size))
+                // In the upper part of its room, so there is air between a chord and its word.
+                let y = arranged.rowTops[row] - full + (full - size.height) * 0.25
+                subview.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .topLeading, proposal: ProposedViewSize(size))
             }
         }
     }

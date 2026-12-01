@@ -127,7 +127,7 @@ public struct ChordLyrics: Equatable, Sendable {
         // World, The Middle: an intro of only tab).
         func timedTabs(_ list: [Extra], from: Double, to: Double?) -> [Extra] {
             let start = list.compactMap(\.time).min() ?? (to.map { from <= 0 ? 0 : (from + $0) / 2 } ?? from + 4)
-            return list.map { extra in
+            return mergeTabs(list).map { extra in
                 var extra = extra
                 if extra.kind == .tab, extra.time == nil { extra.time = start }
                 return extra
@@ -151,6 +151,20 @@ public struct ChordLyrics: Equatable, Sendable {
             j = (next ?? j) + 1
         }
         return ChordLyrics(lines: out, tabChars: tabChars(timeline))
+    }
+
+    /// Lines of tab one after another become one block (its lines joined by newlines), so it can be drawn as one staff.
+    public static func mergeTabs(_ list: [Extra]) -> [Extra] {
+        var out: [Extra] = []
+        for extra in list {
+            if extra.kind == .tab, let last = out.last, last.kind == .tab {
+                out[out.count - 1] = Extra(line: ChordSheet.Line(kind: .tab, parts: [ChordSheet.Part(text: last.text + "\n" + extra.text)]),
+                                           time: last.time ?? extra.time)
+            } else {
+                out.append(extra)
+            }
+        }
+        return out
     }
 
     /// The longest tab line of a sheet laid along the song, without the spaces at its end.

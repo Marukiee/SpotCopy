@@ -85,10 +85,32 @@ func chordLyricsChecks() {
     // two lines in the middle of the gap. Its width is known.
     let w8 = lrc(["Your coat still on the chair", "Stay a little longer"])
     let c8 = make("{comment: Intro}\n{start_of_tab}\ne|-----0-----|\nB|---1---1---|\n{end_of_tab}\n[Am]Your coat still on the [F]chair\n{start_of_tab}\ne|--3--|\n{end_of_tab}\n[C]Stay a little [G]longer", w8)
-    check(c8?[0]?.before.filter { $0.kind == .tab }.map(\.time) == [0, 0], "an intro of only tab plays from the start")
+    check(c8?[0]?.before.filter { $0.kind == .tab }.map(\.time) == [0], "an intro of only tab plays from the start")
+    check(c8?[0]?.before.first { $0.kind == .tab }?.text.components(separatedBy: "\n").count == 2, "its two lines are one block")
     check(c8?[1]?.before.filter { $0.kind == .tab }.map(\.time) == [12.5], "a tab between two lines in the middle of the gap")
     check(c8?.tabChars == 14, "the longest tab line of the sheet is known")
     check(c8?.extraNow(at: 0.1, lyrics: w8, current: nil).flatMap { c8?.extra(at: $0)?.kind } == .tab, "the intro's tab is the row played now")
+
+    // Tab read into a staff: strings, bars, notes and remarks (Android's TabStaffTest). Made up.
+    let staff = TabStaff.parse("e|-------|-------|\nB|-------|-------|\nA|-3-5-12|-0-x-h-|\n   PM------------|")
+    check(staff?.names == ["e", "B", "A"], "the strings' names")
+    check(staff?.bars.count == 2, "two bars")
+    check(staff?.bars.first?.notes.map(\.text) == ["3", "5", "12"], "the frets of the first bar, 12 as one")
+    check(staff?.bars.first?.notes.last?.span == 2, "12 spans two columns")
+    check(staff?.bars.last?.notes.map(\.text) == ["0", "\u{00D7}", "h"], "a dead note as a cross, a hammer-on as h")
+    check(staff?.bars.map { $0.notes.first?.string } == [2, 2], "on the A string")
+    check(staff?.marks.map(\.label) == ["PM"], "palm muting as a remark")
+    check(TabStaff.parse("Strum softly, then louder") == nil, "text that isn't tab is no staff")
+    let twice = TabStaff.parse("e|--0--|\nB|--1--|\n   PM--|\ne|--3--|\nB|--5--|")
+    check(twice?.names == ["e", "B"], "two staffs one under the other: the same two strings, not four")
+    check(twice?.bars.flatMap { $0.notes.map(\.text) } == ["0", "1", "3", "5"], "the second staff after the first")
+    check(twice?.marks.first.map { $0.from == 1 && $0.to == 5 } == true, "a remark under the first staff stays under it")
+    let six = (0..<2).map { _ in ["E", "B", "G", "D", "A", "E"].map { "\($0)|--0--|" }.joined(separator: "\n") }.joined(separator: "\n")
+    check(TabStaff.parse(six)?.names.count == 6, "two staffs with E at both ends: six strings, not twelve")
+    check(TabStaff.parse(["E", "B", "G", "D", "A", "E"].map { "\($0)|--0--|" }.joined(separator: "\n"))?.names.count == 6,
+          "one staff with E at both ends stays one staff")
+    check(staff?.rows(room: 100, minUnit: 7.5, pad: 6).count == 2 && staff?.rows(room: 1000, minUnit: 7.5, pad: 6).count == 1,
+          "bars that don't fit on one row go to the next")
 
     // A chord after the last word.
     let w6 = lrc(["Your coat still on the chair", "Stay a little longer"])
