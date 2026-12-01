@@ -1166,6 +1166,8 @@ private struct HistoryButton: View {
 struct LibraryRow: View {
     let item: LibraryItem
     var compact = false
+    /// Where the cover sits in the row: 8 in from the edges, 48 square.
+    private static let cover = CGRect(x: 8, y: 8, width: 48, height: 48)
     @Environment(PlayerModel.self) private var model
     private var hovering: Bool { SidebarHoverState.shared.route == item.route }
 
@@ -1183,14 +1185,21 @@ struct LibraryRow: View {
             if !compact {
                 ArtworkView(art: item.art, radius: 4).frame(width: 48, height: 48)
                     .overlay {
-                        // Hovering shows play on the cover, as in Spotify. Shown at once, like the grey behind the row.
+                        // Hovering shows play on the cover, as in Spotify, shown at once like the grey behind the row; the
+                        // row's click below plays from it. Pause while the music comes from this list.
+                        let sounding = playing && model.isPlaying
                         ZStack {
                             Color.black.opacity(0.4)
-                            PlayGlyph().fill(Color.white).frame(width: 15, height: 17.5).offset(x: 1)
+                            if sounding {
+                                PauseGlyph().fill(Color.white).frame(width: 13, height: 15.5)
+                            } else {
+                                PlayGlyph().fill(Color.white).frame(width: 15, height: 17.5).offset(x: 1)
+                            }
                         }
                         .clipShape(item.kind == .artists ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 4, style: .continuous)))
                         .opacity(hovering ? 1 : 0)
                         .animation(nil, value: hovering)
+                        .allowsHitTesting(false)
                     }
             }
             if compact {
@@ -1221,7 +1230,15 @@ struct LibraryRow: View {
         .padding(.horizontal, 8)
         .background(RowHighlight(selected: selected, hovering: hovering))
         .contentShape(Rectangle())
-        .onTapGesture { model.go(item.route) }
+        .onTapGesture(coordinateSpace: .local) { location in
+            // A click on the cover plays the list as the shuffle button stands (Mark, 2026-12-01), or pauses and resumes
+            // it when the music comes from it; a click anywhere else opens it. One gesture, so neither can win from the other.
+            if !compact, Self.cover.contains(location) {
+                model.togglePlay(from: item.title) { Library.shared.songs(for: item.route) }
+            } else {
+                model.go(item.route)
+            }
+        }
         // A double click plays it from the top; the first click already opened it.
         .simultaneousGesture(TapGesture(count: 2).onEnded { model.play(Library.shared.songs(for: item.route)) })
         .onHover { inside in SidebarHoverState.shared.set(item.route, inside) }

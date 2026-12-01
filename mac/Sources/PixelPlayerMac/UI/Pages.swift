@@ -323,6 +323,9 @@ struct QuickTile: View {
     let item: LibraryItem
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
+    /// False for the first moment after the tile appears: nothing in it animates then, so its play button and bars never
+    /// fly into place while the page is still being laid out at the start of the app (Mark, 2026-12-01).
+    @LocalState private var settled = false
 
     /// Spotify's shortcut tiles, measured on Mark's screenshots side by side: 47 high with the cover square and flush (artists
     /// too), the title bold, a lighter grey than the page, a small corner. While it plays: green bars, the button on hover.
@@ -361,8 +364,12 @@ struct QuickTile: View {
         .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         .onTapGesture { model.go(item.route) }
         .onHover { hovering = $0 && !Debug.active }
-        .onAppear { if Debug.hovered(item.title) { hovering = true } }
-        .animation(Motion.fade, value: hovering)
+        .onAppear {
+            if Debug.hovered(item.title) { hovering = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { settled = true }
+        }
+        .animation(settled ? Motion.fade : nil, value: hovering)
+        .transaction { if !settled { $0.animation = nil } }
     }
 }
 
