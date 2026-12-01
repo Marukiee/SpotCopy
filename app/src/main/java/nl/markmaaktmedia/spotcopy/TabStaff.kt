@@ -36,14 +36,31 @@ class TabStaff private constructor(val names: List<String>, val bars: List<Bar>,
 
         fun parse(text: String): TabStaff? {
             val lines = text.split('\n').map { it.trimEnd() }.filter { it.isNotBlank() }
-            val strings = lines.mapNotNull { stringLine.find(it) }
-            if (strings.size < 2) return null
-            val names = strings.map { it.groupValues[1] }
+            val found = lines.map { stringLine.find(it) }
+            val at = lines.indices.filter { found[it] != null }
+            if (at.size < 2) return null
+            val names = at.map { found[it]!!.groupValues[1] }
+            // Two staffs written one under the other (e B G D A E, then e B G D A E again) are one staff that goes on: the
+            // shortest run of names that repeats is one staff, also when a name comes twice in it (E B G D A E).
+            val size = (2..names.size).firstOrNull { p -> names.size % p == 0 && names.indices.all { names[it] == names[it % p] } } ?: names.size
+            val bars = mutableListOf<Bar>()
+            val marks = mutableListOf<Mark>()
+            for (k in 0 until names.size / size) {
+                val rows = at.subList(k * size, (k + 1) * size)
+                val next = if ((k + 1) * size < at.size) at[(k + 1) * size] else lines.size
+                // Remarks belong to the staff they are written under.
+                val remarks = (rows.first() until next).filter { found[it] == null }.map { lines[it] }
+                staff(rows.map { found[it]!! }, remarks, base = bars.sumOf { it.columns + 1 }, bars, marks)
+            }
+            return TabStaff(names.take(size), bars, marks)
+        }
+
+        /** One staff's bars and remarks, added to [bars] and [marks]; [base] is where it starts in the whole tab's columns. */
+        private fun staff(strings: List<MatchResult>, remarks: List<String>, base: Int, bars: MutableList<Bar>, marks: MutableList<Mark>) {
             val bodies = strings.map { it.groupValues[2] }
             // Where the body starts in the raw line, so remark lines (written under the strings) line up with it.
             val offset = strings.first().let { m -> m.range.first + m.value.indexOf('|') + 1 }
             val width = bodies.maxOf { it.length }
-            val bars = mutableListOf<Bar>()
             var start = 0
             var notes = mutableListOf<Note>()
             var c = 0
@@ -62,20 +79,19 @@ class TabStaff private constructor(val names: List<String>, val bars: List<Bar>,
                         var end = c
                         while (body.getOrNull(end + 1)?.isDigit() == true) end++
                         notes += Note(c - start, s, body.substring(c, end + 1), end - c + 1)
-                    } else if (ch in "xX") notes += Note(c - start, s, "×", 1)
+                    } else if (ch in "xX") notes += Note(c - start, s, "\u00D7", 1)
                     else if (ch in "hpbr/\\~s") notes += Note(c - start, s, ch.toString(), 1)
                 }
                 c++
             }
             if (width > start) bars += Bar(width - start, notes)
             // Remarks: a word (PM, let ring) followed by dashes up to where it ends.
-            val marks = lines.filter { stringLine.find(it) == null }.flatMap { line ->
-                Regex("""([A-Za-z.][A-Za-z. ]*?)(-+\|?|\s*$)""").findAll(line).mapNotNull { m ->
+            for (line in remarks) {
+                Regex("""([A-Za-z.][A-Za-z. ]*?)(-+\|?|\s*$)""").findAll(line).forEach { m ->
                     val label = m.groupValues[1].trim()
-                    if (label.isEmpty()) null else Mark(label, m.range.first - offset, m.range.last - offset)
-                }.toList()
+                    if (label.isNotEmpty()) marks += Mark(label, base + m.range.first - offset, base + m.range.last - offset)
+                }
             }
-            return TabStaff(names, bars.filter { it.columns > 0 }, marks)
         }
     }
 }
