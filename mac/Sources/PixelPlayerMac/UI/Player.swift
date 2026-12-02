@@ -1012,12 +1012,13 @@ enum SongMenu {
         if lyrics {
             if ChordsModel.shared.sheet(for: song) != nil {
                 // Ultimate Guitar's Simplify: the plain chords instead of sevenths, sus and slash chords, on or off, kept on
-                // this Mac, whenever the song has chords (in this menu rather than as a button: Mark, 2026-12-01). The check
-                // is green while it is on.
+                // this Mac, whenever the song has chords (in this menu rather than as a button: Mark, 2026-12-01). Its own
+                // icon, not a check, so Off never looks on (Mark, 2026-12-02); while it is on the row is green with a check
+                // on the right, as Spotify marks the chosen one.
                 let simple = ChordsModel.shared.simplify
                 entries.append(.item(simple ? "Simplify chords \u{2022} On" : "Simplify chords \u{2022} Off",
-                                     icon: .custom(AnyView(SpotCheck().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .miter)))),
-                                     green: simple) {
+                                     icon: .custom(AnyView(Image(systemName: "line.3.horizontal.decrease").font(.system(size: 13, weight: .medium)))),
+                                     checked: simple) {
                     ChordsModel.shared.setSimplify(!simple)
                 })
             }
