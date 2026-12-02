@@ -50,7 +50,9 @@ struct ConnectPanel: View {
                             switch row {
                             case .group(let block):
                                 DeviceRow(kind: .speakers, name: block.title, chosen: sonos.plays(block), selectable: !sonos.plays(block),
-                                          pending: sonos.isPending(block), tree: .group, menu: { groupMenu(block) }) { sonos.tap(block) }
+                                          pending: sonos.isPending(block), tree: .group, nowPlaying: sonos.foreign(block),
+                                          choice: choice(for: block, title: block.title) { sonos.tap(block) },
+                                          menu: { groupMenu(block) }) { sonos.tap(block) }
                                     .help(sonos.plays(block) ? "Playing on \(block.title)" : onSonos ? "Add these rooms to the group" : "Play on \(block.title)")
                                     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22)),
                                                             removal: .opacity.animation(.easeIn(duration: 0.16))))
@@ -157,8 +159,12 @@ struct ConnectPanel: View {
     }
 
     private func roomRow(_ room: SonosOutput.Room, indent: CGFloat, tree: TreeLine) -> some View {
-        DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true, pending: sonos.isPending(room),
-                  indent: indent, tree: tree, menu: { roomMenu(room) }) { sonos.tap(room) }
+        // A room on its own shows what plays on it; a room of a group leaves that to the group's row.
+        let solo = indent == 0 ? sonos.soloBlock(of: room) : nil
+        return DeviceRow(kind: .speaker, name: room.name, chosen: sonos.isOn(room), selectable: true, pending: sonos.isPending(room),
+                  indent: indent, tree: tree, nowPlaying: solo.flatMap { sonos.foreign($0) },
+                  choice: solo.flatMap { choice(for: $0, title: room.name) { sonos.tap(room) } },
+                  menu: { roomMenu(room) }) { sonos.tap(room) }
             .help(sonos.isGrouped(room) ? "Play only on \(room.name)" : sonos.isOn(room) ? "Take \(room.name) out of the group"
                   : onSonos ? "Add \(room.name) to the group" : "Play on \(room.name)")
     }
@@ -177,6 +183,17 @@ struct ConnectPanel: View {
         [.header(block.title),
          .item("Play here", icon: .svg("play")) { sonos.playHere(block) },
          .item("Ungroup", icon: .svg("close")) { sonos.ungroup(block) }]
+    }
+
+    /// A tap on a speaker that plays something else asks first: listen along with it, or play your own music there
+    /// (Mark, 2026-12-02). Nil for a speaker with nothing on it: a tap plays there at once, as before.
+    private func choice(for block: SonosOutput.Block, title: String, playMine: @escaping () -> Void) -> (() -> [MenuEntry])? {
+        guard let now = sonos.foreign(block) else { return nil }
+        return {
+            [.header(title + " · " + now.line),
+             .item("Listen along", icon: .svg("connect")) { sonos.listenAlong(block) },
+             .item("Play my music here", icon: .svg("play")) { playMine() }]
+        }
     }
 
     /// The speakers as rows: a group's row, then its rooms set in under it; a room on its own as it is.
@@ -212,10 +229,15 @@ private struct DeviceRow: View {
     /// A room of a group, set in under the group's row.
     var indent: CGFloat = 0
     var tree: TreeLine = .none
+    /// What plays on this speaker when it is not ours: a second line, with the green bars while it plays.
+    var nowPlaying: SonosNowPlaying? = nil
+    /// When there is one, a tap opens these choices under the row instead of running `action`.
+    var choice: (() -> [MenuEntry])? = nil
     /// A room's or a group's choices: three dots under the pointer, and the same menu on a right click.
     var menu: (() -> [MenuEntry])? = nil
     let action: () -> Void
     @LocalState private var hovering = false
+    @State private var frame: CGRect = .zero
 
     var body: some View {
         HStack(spacing: 16) {
@@ -224,6 +246,12 @@ private struct DeviceRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.mix(16)).lineLimit(1).foregroundStyle(chosen ? AnyShapeStyle(PP.primary) : AnyShapeStyle(.primary))
                 if let detail { Text(detail).font(.mix(14)).foregroundStyle(PP.subdued).lineLimit(2) }
+                if let nowPlaying {
+                    HStack(spacing: 6) {
+                        if nowPlaying.state == .playing { PlayingBars(playing: true).scaleEffect(0.8) }
+                        Text(nowPlaying.line).font(.mix(14)).foregroundStyle(PP.subdued).lineLimit(1)
+                    }
+                }
             }
             Spacer(minLength: 8)
             if let menu, hovering || Debug.hovered(name) {
@@ -259,10 +287,18 @@ private struct DeviceRow: View {
         // The panel's own colour under each row, so a row that slides past another glides over it, not through it.
         .background(PP.libraryPanel)
         .contentShape(Rectangle())
-        .onTapGesture(perform: action)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MenuPresenter.space)) } action: { frame = $0 }
+        .onTapGesture { if let choice { showChoice(choice) } else { action() } }
         .spotContextMenu(owner: "devicemenu:" + name) { menu?() ?? [] }
         .onHover { hovering = $0 && !Debug.active }
+        .onAppear {
+            if let choice, Debug.choice(name) { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showChoice(choice) } }
+        }
         .animation(nil, value: hovering)
+    }
+
+    private func showChoice(_ entries: () -> [MenuEntry]) {
+        MenuPresenter.shared.show(entries(), owner: "devicechoice:" + name, under: frame)
     }
 }
 

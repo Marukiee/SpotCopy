@@ -26,6 +26,8 @@ enum Debug {
     static func hovered(_ title: String) -> Bool {
         (ProcessInfo.processInfo.environment["PP_HOVER"] ?? "").split(separator: ",").contains { $0 == title }
     }
+    /// `PP_CHOICE=Kitchen` opens the choice of that speaker row in Connect (listen along or play your own music), as a tap would.
+    static func choice(_ name: String) -> Bool { ProcessInfo.processInfo.environment["PP_CHOICE"] == name }
     nonisolated(unsafe) static var freezeClock = false
     private static var started = false
     private static var stageWindow: NSWindow?

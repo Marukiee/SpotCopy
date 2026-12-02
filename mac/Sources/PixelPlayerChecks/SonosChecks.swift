@@ -274,6 +274,34 @@ private final class SonosEventLog: @unchecked Sendable {
 }
 
 private let fakeHosts = ["127.0.0.1:1400", "127.0.0.1:1401", "127.0.0.1:1402"]
+/// What a group plays, read from the three answers of the coordinator (made-up songs).
+func sonosNowPlayingChecks() {
+    let didl = #"<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="-1" parentID="-1"><dc:title>Night &amp; Day Signal</dc:title><dc:creator>Kestrel Bay</dc:creator><upnp:album>Midnight Arcade</upnp:album><upnp:albumArtURI>/getaa?s=1&amp;u=x-sonos-http%3a1.mp3</upnp:albumArtURI></item></DIDL-Lite>"#
+    let queue = SonosNowPlaying.parse(transport: ["CurrentTransportState": "PLAYING"],
+                                      position: ["TrackMetaData": didl, "TrackDuration": "0:03:34", "RelTime": "0:01:02", "TrackURI": "x-file-cifs://a.flac"],
+                                      media: ["CurrentURI": "x-rincon-queue:RINCON_X#0"], host: "192.168.1.20:1400")
+    check(queue?.state == .playing && queue?.source == .queue && queue?.title == "Night & Day Signal" && queue?.artist == "Kestrel Bay"
+          && queue?.album == "Midnight Arcade", "now playing: title, artist and album from the escaped DIDL")
+    check(queue?.artURL?.absoluteString == "http://192.168.1.20:1400/getaa?s=1&u=x-sonos-http%3a1.mp3", "now playing: a cover on the speaker made absolute")
+    check(queue?.durationMs == 214_000 && queue?.positionMs == 62_000, "now playing: length and position")
+    check(queue?.line == "Night & Day Signal · Kestrel Bay", "now playing: the line under the room")
+
+    let radioDIDL = #"<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/"><item><dc:title>x-sonosapi-stream:s1?sid=254</dc:title><r:streamContent>Ruby Ash - Copper Moon</r:streamContent></item></DIDL-Lite>"#
+    let radio = SonosNowPlaying.parse(transport: ["CurrentTransportState": "PAUSED_PLAYBACK"], position: ["TrackMetaData": radioDIDL],
+                                      media: ["CurrentURI": "x-sonosapi-stream:s1?sid=254"], host: "h:1400")
+    check(radio?.source == .radio && radio?.title == "Copper Moon" && radio?.artist == "Ruby Ash", "now playing: radio song from streamContent")
+    check(radio?.line == "Paused · Copper Moon", "now playing: paused shows the title")
+
+    let tv = SonosNowPlaying.parse(transport: ["CurrentTransportState": "PLAYING"], position: [:], media: ["CurrentURI": "x-sonos-htastream:RINCON_X:spdif"], host: "h:1400")
+    check(tv?.source == .tv && tv?.line == "TV" && tv?.hasContent == true, "now playing: the TV, named by its source")
+    let spotify = SonosNowPlaying.parse(transport: ["CurrentTransportState": "PLAYING"], position: [:], media: ["CurrentURI": "x-sonos-vli:RINCON_X:2,spotify:abc"], host: "h:1400")
+    check(spotify?.source == .spotify, "now playing: Spotify Connect on the speaker")
+    let idle = SonosNowPlaying.parse(transport: ["CurrentTransportState": "STOPPED"], position: ["TrackMetaData": "NOT_IMPLEMENTED"], media: [:], host: "h:1400")
+    check(idle?.hasContent == false, "now playing: a stopped speaker with nothing on it is idle")
+    check(SonosNowPlaying.parse(transport: [:], position: [:], media: [:], host: "h:1400") == nil, "now playing: no answer, nothing shown")
+    check(SonosNowPlaying.art("javascript:alert(1)", host: "h:1400") == nil, "now playing: only http and https covers")
+}
+
 private let fakeBase = Int(ProcessInfo.processInfo.environment["PP_FAKE_SONOS_BASE"] ?? "") ?? 1400
 
 private func fakeState(base: Int = 1400) async -> [String: FakeSpeaker]? {

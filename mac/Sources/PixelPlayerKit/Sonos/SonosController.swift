@@ -240,6 +240,16 @@ public actor SonosController {
         }
     }
 
+    /// What a group plays now, whoever started it, for Connect. Only reads; nil when the speaker does not answer.
+    public func nowPlaying(_ group: SonosGroup) async -> SonosNowPlaying? {
+        let host = group.coordinator.host
+        let instance = [("InstanceID", "0")]
+        guard let transport = try? await soap.callQuick(host, .avTransport, "GetTransportInfo", instance) else { return nil }
+        let position = (try? await soap.callQuick(host, .avTransport, "GetPositionInfo", instance)) ?? [:]
+        let media = (try? await soap.callQuick(host, .avTransport, "GetMediaInfo", instance)) ?? [:]
+        return SonosNowPlaying.parse(transport: transport, position: position, media: media, host: host)
+    }
+
     /// Puts exactly `memberUUIDs` (plus the coordinator) in the group, like the Sonos app's Group screen.
     public func setGroupMembers(groupID: String, memberUUIDs: Set<String>) async {
         guard let group = groups.first(where: { $0.id == groupID }) else { return }

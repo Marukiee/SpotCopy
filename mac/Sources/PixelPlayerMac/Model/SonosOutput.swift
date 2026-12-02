@@ -42,6 +42,9 @@ final class SonosOutput {
     /// Whether the server can convert like that (OpenSubsonic `transcoding`); nil until asked.
     @ObservationIgnored private var serverConverts: Bool?
     @ObservationIgnored private var lastLoggedSession = ""
+    /// What the groups outside our session play, by group id, read every 3 s while Connect is open (only reading).
+    private(set) var polled: [String: SonosNowPlaying] = [:]
+    @ObservationIgnored private var nowPlayingTask: Task<Void, Never>?
 
     private var model: PlayerModel { .shared }
     private var sample: Bool { Library.shared.isSample }
@@ -117,6 +120,56 @@ final class SonosOutput {
             }
             await controller.watchGroups(shown)
         }
+        nowPlayingTask?.cancel()
+        nowPlayingTask = nil
+        guard shown, !sample else { return }
+        nowPlayingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.readNowPlaying(controller)
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    /// What every group outside our session plays, all at once. The position is left out, so Connect only redraws when
+    /// the song or its state changes.
+    private func readNowPlaying(_ controller: SonosController) async {
+        let ours = session?.group.coordinatorUUID
+        let others = groups.filter { $0.coordinatorUUID != ours }
+        let found = await withTaskGroup(of: (String, SonosNowPlaying?).self) { tasks in
+            for group in others { tasks.addTask { (group.id, await controller.nowPlaying(group)) } }
+            var found: [String: SonosNowPlaying] = [:]
+            for await (id, now) in tasks {
+                guard var now else { continue }
+                now.positionMs = 0
+                found[id] = now
+            }
+            return found
+        }
+        if found != polled { polled = found }
+    }
+
+    /// What plays on a group that is not ours, when there is something on it: Connect shows it under the room, and a tap
+    /// asks whether to listen along or to play your own music there.
+    func foreign(_ block: Block) -> SonosNowPlaying? {
+        guard !plays(block) else { return nil }
+        let now = sample ? Self.sampleNowPlaying[block.id] : polled[block.id]
+        return now?.hasContent == true ? now : nil
+    }
+
+    /// The made-up sample: Bedroom and Study play a song of the sample library, Kitchen has one paused.
+    private static let sampleNowPlaying: [String: SonosNowPlaying] = [
+        "sample-linked": SonosNowPlaying(state: .playing, source: .queue, title: "Night Signal", artist: "Kestrel Bay"),
+        "sample-kitchen": SonosNowPlaying(state: .paused, source: .spotify, title: "Copper Moon", artist: "Ruby Ash"),
+    ]
+
+    /// Listen along with what a group plays: the player follows and controls that speaker without changing its queue.
+    /// Comes in the next step, after Mark has seen the design.
+    func listenAlong(_ block: Block) {}
+
+    /// The group of a room that is on its own, for its now-playing line.
+    func soloBlock(of room: Room) -> Block? {
+        blocks.first { $0.rooms.count == 1 && $0.lead.id == room.id }
     }
 
     func isPending(_ room: Room) -> Bool { pending[room.id] != nil }
