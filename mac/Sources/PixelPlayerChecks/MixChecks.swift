@@ -22,6 +22,9 @@ func mixChecks() {
     let artists = a.compactMap { byID[$0]?.artist }
     check(Dictionary(grouping: artists, by: { $0 }).values.allSatisfy { $0.count <= 3 }, "at most three songs per artist")
     check(zip(artists, artists.dropFirst()).allSatisfy { $0 != $1 }, "never the same artist twice in a row")
+    var threeApart = true
+    for i in artists.indices { for j in (i + 1)..<min(i + 4, artists.count) where artists[i] == artists[j] { threeApart = false } }
+    check(threeApart, "Your Mix keeps the same artist three songs apart")
     check(a.compactMap { byID[$0] }.allSatisfy { ($0.lastPlayed ?? 0) < now - 2 * 86_400 }, "songs played in the last two days stay out")
     check(a.compactMap { byID[$0] }.contains(where: \.liked), "liked songs are in it")
     check(DailyMix.pick([], day: 1, now: now).isEmpty, "an empty library gives an empty mix")

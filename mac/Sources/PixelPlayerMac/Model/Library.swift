@@ -253,8 +253,113 @@ final class Library {
         SonosLog.write("mix sync: \(text)")
     }
 
-    /// Today's Daily Mixes on Navidrome, made by PixelPlayer (one, `daily`) and SpotCopy (`daily:1` and on). Only read.
+    /// The songs of the mixes by mix id: today's Daily Mixes on Navidrome, made by PixelPlayer (one, `daily`) and SpotCopy
+    /// (`daily:1` and on), only read; the Daily Mixes made here when the server has none for today; the genre mixes.
     private var serverMixSongs: [String: [Song]] = [:]
+
+    // MARK: Song radio and the mixes made here
+
+    /// The library as the recommendation rules see it (Recommend): every song with its album's artist, genres and year,
+    /// plays and likes; your playlists; the server's similar artists. Made again when the library or those change.
+    @ObservationIgnored private var tasteCache: Recommend.Library?
+
+    var taste: Recommend.Library {
+        if let tasteCache { return tasteCache }
+        let made = Recommend.Library(
+            songs: songs.filter { !$0.isSpotify }.map { song in
+                Recommend.Song(key: song.id, artist: Self.radioArtist(of: song), album: song.album.id, genres: Recommend.tags(song.album.genre),
+                               year: song.album.year > 0 ? song.album.year : nil, plays: song.playCount, liked: likedIDs.contains(song.id))
+            },
+            playlists: playlists.map { $0.songs.map(\.id) },
+            similar: SimilarArtists.shared.known)
+        tasteCache = made
+        return made
+    }
+
+    /// Who a song is by for the radio and the mixes: its album's artist, as on Android.
+    static func radioArtist(of song: Song) -> String {
+        let artist = song.album.artist
+        return artist.isEmpty || artist == "Unknown artist" ? song.artist : artist
+    }
+
+    /// Song and artist radios opened this session: the page by id, and its songs by id (kept as ids, so a reload of the
+    /// library keeps the radio).
+    private(set) var radios: [String: Mix] = [:]
+    @ObservationIgnored private var radioIDs: [String: [String]] = [:]
+
+    /// A mix by id: one of Mixes for you or a radio.
+    func mix(id: String) -> Mix? { mixes.first { $0.id == id } ?? radios[id] }
+
+    /// Go to song radio: the song first, then songs of its artist and of artists alike it, never artists that aren't
+    /// (Mark, 2026-12-02: no Bruce Springsteen in a Kakkmaddafakka radio). The server's similar artists are asked first.
+    func openRadio(song: Song) async {
+        await openRadio(code: "songradio:" + song.id, artist: Self.radioArtist(of: song), seedSong: song.id, title: song.title + " Radio")
+    }
+
+    /// Go to artist radio, from the artist's page.
+    func openRadio(artist: String) async {
+        await openRadio(code: "radio:" + artist, artist: artist, seedSong: nil, title: artist + " Radio")
+    }
+
+    private func openRadio(code: String, artist: String, seedSong: String?, title: String) async {
+        if await SimilarArtists.shared.want([artist]) { tasteCache = nil }
+        let keys = Recommend.radio(taste, seedArtist: artist, seedSong: seedSong, size: 50, seed: Recommend.seed(code))
+        let found = keys.compactMap(song(id:))
+        guard !found.isEmpty else { return }
+        // No colon or slash in the id: script steps and stored routes split on them.
+        let id = "radio-" + String(Recommend.seed(code), radix: 36)
+        var others: [String] = []
+        for song in found where Recommend.norm(song.artist) != Recommend.norm(artist) && !others.contains(song.artist) && others.count < 3 {
+            others.append(song.artist)
+        }
+        var albums: [Album] = []
+        for song in found where !albums.contains(where: { $0.id == song.album.id }) && albums.count < 4 { albums.append(song.album) }
+        // As Spotify writes a radio: "With A, B and C".
+        let with = others.isEmpty ? "" : "With " + (others.count == 1 ? others[0] : others.dropLast().joined(separator: ", ") + " and " + others.last!)
+        radios[id] = Mix(id: id, title: title, subtitle: with, symbol: "dot.radiowaves.left.and.right", tone: .blue, covers: albums)
+        radioIDs[id] = keys
+        PlayerModel.shared.go(.mix(id))
+    }
+
+    /// Up to four Daily Mixes made here, when Navidrome has none of today: groups of artists alike each other, the ones you
+    /// play most leading, 50 songs each, spread, a new draw every day.
+    private func localDailyMixes() -> [Mix] {
+        let library = taste
+        var plays: [String: Int] = [:], count: [String: Int] = [:]
+        for song in library.songs {
+            plays[Recommend.norm(song.artist), default: 0] += song.plays
+            count[Recommend.norm(song.artist), default: 0] += 1
+        }
+        let order = library.byArtist.keys.sorted { a, b in
+            (plays[a] ?? 0, count[a] ?? 0) != (plays[b] ?? 0, count[b] ?? 0) ? (plays[a] ?? 0, count[a] ?? 0) > (plays[b] ?? 0, count[b] ?? 0) : a < b
+        }
+        let groups = Recommend.groups(library, artistsByPlays: order, count: 4)
+        return groups.enumerated().compactMap { index, artists in
+            let number = index + 1
+            let keys = Recommend.mix(library, artists: artists, size: 50, seed: UInt64(Self.today) &* 31 &+ UInt64(number))
+            let found = keys.compactMap(song(id:))
+            guard !found.isEmpty else { return nil }
+            let id = "daily-mix-\(number)"
+            serverMixSongs[id] = found
+            // The cover of the first artist, as SpotCopy's.
+            let lead = found.first { Recommend.norm(Self.radioArtist(of: $0)) == Recommend.norm(artists[0]) }?.album ?? found[0].album
+            var covers = [lead]
+            for song in found where !covers.contains(where: { $0.id == song.album.id }) && covers.count < 4 { covers.append(song.album) }
+            return Mix(id: id, title: "Daily Mix \(number)", subtitle: artists.prefix(3).joined(separator: ", ") + (artists.count > 3 ? " and more" : ""),
+                       symbol: "music.note", tone: .blue, covers: covers, pair: (number - 1) % 6 + 1)
+        }
+    }
+
+    /// The server's similar artists for the artists you play most, then the Daily Mixes made here again with them.
+    private func learnSimilarArtists() async {
+        let library = taste
+        var plays: [String: Int] = [:]
+        for song in library.songs { plays[song.artist, default: 0] += song.plays }
+        let most = plays.filter { $0.value > 0 }.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(20).map(\.key)
+        guard await SimilarArtists.shared.want(most) else { return }
+        tasteCache = nil
+        rebuild()
+    }
 
     /// Makes today's mix from the library: likes, plays and dates. Again only on a new day or a new library. While the mix
     /// goes to Navidrome only songs with a copy there are picked, so the list here and the one on the server are the same.
@@ -263,7 +368,7 @@ final class Library {
             ? songs.filter { $0.source.serverID != nil } : songs
         let candidates = pool.map { song in
             MixCandidate(id: song.id, artist: song.artist, liked: likedIDs.contains(song.id), playCount: song.playCount,
-                         lastPlayed: song.lastPlayed, added: song.addedAt)
+                         lastPlayed: song.lastPlayed, added: song.addedAt, album: song.album.id)
         }
         mixIDs = DailyMix.pick(candidates, day: Self.today, now: Date.now.timeIntervalSince1970)
         mixDay = Self.today
@@ -571,6 +676,8 @@ final class Library {
             await FavoritesSync.shared.sync()
             refreshDailyMix()
             await syncYourMix()
+            // Only reads: the server's similar artists for the radio and the Daily Mixes made here.
+            Task { await learnSimilarArtists() }
             await ScrobbleQueue.shared.send()
         } catch {
             status = .failed(error.localizedDescription)
@@ -752,6 +859,7 @@ final class Library {
             // PixelPlayer's Daily Mix first, then Daily Mix 1, 2, ...
             .sorted { (Int($0.tag?.key ?? "") ?? 0, $0.name) < (Int($1.tag?.key ?? "") ?? 0, $1.name) }
         serverMixSongs = [:]
+        tasteCache = nil
         let dailyMixes: [Mix] = dailies.compactMap { info in
             guard let list = serverPlaylists.first(where: { $0.id == info.id }), let entries = list.entry, !entries.isEmpty else { return nil }
             let songs = entries.map { preferLocal(serverByID[$0.id] ?? makeSong($0)) }
@@ -772,9 +880,14 @@ final class Library {
         let genres = Dictionary(grouping: songs.filter { !$0.album.genre.isEmpty }, by: { $0.album.genre })
             .sorted { $0.value.count > $1.value.count }.prefix(5)
         let tones: [Tone] = [.pink, .blue, .green, .amber, .teal]
-        mixes = dailyMixes + genres.enumerated().map { index, entry in
+        // Navidrome's Daily Mixes of today when there are any (the first app of the day made them), else our own.
+        let made = dailyMixes.isEmpty && !isSample ? localDailyMixes() : []
+        mixes = dailyMixes + made + genres.enumerated().map { index, entry in
             let covers = Array(Set(entry.value.map(\.album))).prefix(4)
-            return Mix(id: "genre-\(entry.key)", title: entry.key, subtitle: "Genre mix", symbol: "music.note", tone: tones[index % tones.count],
+            let id = "genre-\(entry.key)"
+            // Spread like every list: the same artist not within three songs, one album not within five.
+            serverMixSongs[id] = Recommend.spread(entry.value, artist: \.artist, album: \.album.id)
+            return Mix(id: id, title: entry.key, subtitle: "Genre mix", symbol: "music.note", tone: tones[index % tones.count],
                        covers: Array(covers))
         }
         week = []
@@ -795,7 +908,7 @@ final class Library {
         case .album(let id): return songs.filter { $0.album.id == id }.sorted { ($0.track ?? 0) < ($1.track ?? 0) }
         case .artist(let name): return TrackOrder.album.sorted(songs.filter { $0.artist == name || $0.album.artist == name }, fields: \.orderFields)
         case .genre(let name): return TrackOrder.artist.sorted(songs.filter { $0.album.genre == name }, fields: \.orderFields)
-        case .mix(let id): return mixes.first { $0.id == id }.map { songs(for: $0) } ?? []
+        case .mix(let id): return mix(id: id).map { songs(for: $0) } ?? []
         case .chords: return ChordsModel.shared.songsWithChords
         case .home, .search, .shelf: return []
         }
@@ -804,6 +917,7 @@ final class Library {
     /// The songs of a mix: a genre mix plays that genre, a sample mix the albums on its cover.
     func songs(for mix: Mix) -> [Song] {
         if let songs = serverMixSongs[mix.id] { return songs }
+        if let ids = radioIDs[mix.id] { return ids.compactMap(song(id:)) }
         if mix.id.hasPrefix("genre-") { return songs.filter { "genre-" + $0.album.genre == mix.id } }
         let albums = Set(mix.covers.map(\.id))
         return songs.filter { albums.contains($0.album.id) }

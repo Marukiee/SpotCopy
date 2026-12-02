@@ -97,6 +97,7 @@ Alles wat Mark vroeg, met wat klaar is en wat nog moet. Bijgewerkt bij elke rond
 - Rechterpaneel (wachtrij, Connect) versleepbaar in breedte.
 - Zoekpaneel: plusje of vinkje bij nummers, drie puntjes en play op de hoes onder de muis; na een suggestie sluit het paneel. Spelen uit Zoeken telt niet voor Recents.
 - Geen paars streepje onder de eerste rij; sorteerpijltje op Spotify's maat; klok als Spotify; play-knop op Home-tegels weer rechts; dunne hoekjes voor terug en vooruit.
+- Song radio zoals SpotCopy (Go to song radio in het nummermenu, Go to artist radio op de artiestpagina): alleen artiesten die erop lijken (genre, jaren, samen in playlists, Navidromes vergelijkbare artiesten), nooit aangevuld met andere. Elke lijst gespreid: dezelfde artiest niet binnen 3 nummers, hetzelfde album niet binnen 5 (Your Mix, genremixen, radio). Eigen Daily Mixes met groepen gelijke artiesten als Navidrome er vandaag geen heeft.
 
 ## In 0.2.7 (uitgebracht)
 

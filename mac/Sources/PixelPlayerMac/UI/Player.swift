@@ -867,6 +867,10 @@ enum SongMenu {
             .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.userQueue.append(song) },
             .item("Go to album", icon: .svg("album"), shortcut: "A") { model.go(.album(song.album.id)) },
             .item("Go to artist", icon: .svg("artist"), shortcut: "⌥A") { model.go(.artist(song.artist)) },
+            // As SpotCopy's: a radio made from this song, from your own library.
+            .item("Go to song radio", icon: .svg("m_radio"), disabled: Library.shared.isSample || Library.shared.song(id: song.id) == nil) {
+                Task { await Library.shared.openRadio(song: song) }
+            },
             .item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) },
             SleepTimerMenu.entry,
             .divider,

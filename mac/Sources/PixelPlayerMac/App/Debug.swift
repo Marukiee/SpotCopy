@@ -133,7 +133,7 @@ enum Debug {
             }
         case "playmix":
             // `playmix:<id>` presses the green button of that mix, as on its cover.
-            if let mix = Library.shared.mixes.first(where: { $0.id == value }) {
+            if let mix = Library.shared.mix(id: value) {
                 model.togglePlay(from: mix.title) { Library.shared.songs(for: mix) }
             }
         case "back":
@@ -324,7 +324,19 @@ enum Debug {
             lines += library.playlists.map { "playlist\t\($0.id)\t\($0.title)\t\($0.songs.count)" }
             lines += library.mixes.map { "mix\t\($0.id)\t\($0.title)\t\($0.subtitle)\t\(library.songs(for: $0).count)" }
             lines.append("yourmix\t\(library.yourMix.count)\t" + library.yourMix.map { $0.source.serverID ?? "local:\($0.id)" }.joined(separator: ","))
+            // The artists in playing order, for checking the spread: Your Mix, every mix and every radio.
+            lines.append("order\tYour Mix\t" + library.yourMix.map(\.artist).joined(separator: " | "))
+            for mix in library.mixes + library.radios.values.sorted(by: { $0.title < $1.title }) {
+                lines.append("order\t\(mix.title)\t" + library.songs(for: mix).map(\.artist).joined(separator: " | "))
+            }
             try? lines.joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "radio", "artistradio":
+            // `radio:<song title>` opens that song's radio, `artistradio:<artist>` the artist's, as the menus do.
+            if parts[0] == "radio", let song = Library.shared.songs.first(where: { $0.title == value }) {
+                await Library.shared.openRadio(song: song)
+            } else if parts[0] == "artistradio" {
+                await Library.shared.openRadio(artist: value)
+            }
         case "remakemixes":
             await Library.shared.remakeMixes()
         case "mixanswer":
