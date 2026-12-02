@@ -20,6 +20,8 @@ final class ChordMaker {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var outcome: [String: Any]?
     @ObservationIgnored private var buffer = ""
+    /// Which run is the current one: what a stopped run still says, after the next song has begun, is left out.
+    @ObservationIgnored private var run = 0
     /// A scripted run shows a made-up state: no tool runs.
     @ObservationIgnored private var fake = false
 
@@ -79,6 +81,8 @@ final class ChordMaker {
         outcome = nil
         buffer = ""
         fake = false
+        run += 1
+        let turn = run
         enter("lezen")
         startTimer()
         let process = Process()
@@ -86,8 +90,8 @@ final class ChordMaker {
         var arguments = ["-u", Self.script.path, "--artiest", song.artist, "--titel", song.title]
         // Another chords folder than the tool's (a scripted run, or one chosen in Settings): the sheet goes there instead,
         // and the tool's own bookkeeping stays as it is.
-        let folder = ChordsModel.shared.folder.standardizedFileURL.path
-        if Self.toolFolder?.standardizedFileURL.path != folder { arguments += ["--proef", folder] }
+        let folder = ChordsModel.shared.folder.resolvingSymlinksInPath().path
+        if Self.toolFolder?.resolvingSymlinksInPath().path != folder { arguments += ["--proef", folder] }
         process.arguments = arguments
         process.currentDirectoryURL = Self.script.deletingLastPathComponent()
         var environment = ProcessInfo.processInfo.environment
@@ -106,14 +110,14 @@ final class ChordMaker {
         output.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { ChordMaker.shared.read(text) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { ChordMaker.shared.read(text, turn: turn) } }
         }
         process.terminationHandler = { ended in
             output.fileHandleForReading.readabilityHandler = nil
             let rest = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    ChordMaker.shared.read(rest + "\n")
+                    ChordMaker.shared.read(rest + "\n", turn: turn)
                     ChordMaker.shared.ended(ended)
                 }
             }
@@ -127,7 +131,8 @@ final class ChordMaker {
     }
 
     /// The tool's lines "@@ {json}": a step it begins, or how it ended.
-    private func read(_ text: String) {
+    private func read(_ text: String, turn: Int) {
+        guard turn == run, current != nil else { return }
         buffer += text
         while let end = buffer.firstIndex(of: "\n") {
             let line = String(buffer[..<end])
