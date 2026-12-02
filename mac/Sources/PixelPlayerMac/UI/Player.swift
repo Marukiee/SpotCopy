@@ -48,6 +48,9 @@ struct BarIcon: View {
     let symbol: String
     let label: String
     var active = false
+    /// The dot under it, as Spotify marks what is open (the lyrics, the queue, Connect). Without it the button follows
+    /// `active`; Connect is green while it plays elsewhere too, but has the dot only while its panel is open.
+    var open: Bool? = nil
     let action: () -> Void
     @LocalState private var hovering = false
 
@@ -56,6 +59,9 @@ struct BarIcon: View {
             PlayerIconImage(symbol: symbol, size: 15)
                 .foregroundStyle(active ? PP.primary : hovering ? PP.iconHover : PP.icon)
                 .frame(width: 32, height: 32)
+                .overlay(alignment: .bottom) {
+                    if open ?? active { Circle().fill(PP.primary).frame(width: 4, height: 4).offset(y: -2) }
+                }
                 .background(Circle().fill(Color.primary.opacity(hovering ? 0.1 : 0)))
                 .contentShape(Circle())
         }
@@ -84,7 +90,8 @@ struct PlayerSideButtons: View {
             BarIcon(symbol: "list.bullet", label: "Up Next", active: model.showQueue) {
                 withAnimation(Motion.panel) { model.showQueue.toggle() }
             }
-            BarIcon(symbol: RemoteController.shared.isActive ? "device.phone" : "hifispeaker", label: "Connect · \(model.groupName)", active: model.showDevices || !model.group.isEmpty || RemoteController.shared.isActive || SonosOutput.shared.controlsPlayback) {
+            BarIcon(symbol: RemoteController.shared.isActive ? "device.phone" : "hifispeaker", label: "Connect · \(model.groupName)", active: model.showDevices || !model.group.isEmpty || RemoteController.shared.isActive || SonosOutput.shared.controlsPlayback,
+                    open: model.showDevices) {
                 withAnimation(Motion.panel) { model.showDevices.toggle() }
             }
             if volume { BarVolume().padding(.horizontal, 4) }
