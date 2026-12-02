@@ -606,7 +606,7 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 if (Chords.entry(item) != null) {
                     // Made by the chord tool: out of Songs with chords until approved here (Mark, 2026-12-02: "ik moet ze
                     // handmatig selecteren dat ze goed zijn"). Saving an edit approves it too.
-                    if (Chords.entry(item)?.auto == true) MenuRow(G.Check, "Approve chords") { done(); Chords.approve(item) }
+                    if (Chords.entry(item)?.auto == true) MenuRow(G.Checkbox, "Approve chords") { done(); Chords.approve(item) }
                     MenuRow(G.Pencil, "Edit chords") { done(); Chords.edit(item) }
                     val history by androidx.compose.runtime.produceState(false, item.key) {
                         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Chords.versions(item).isNotEmpty() }
