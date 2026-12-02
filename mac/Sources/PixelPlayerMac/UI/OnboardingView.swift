@@ -208,31 +208,36 @@ struct OnboardingView: View {
     /// server, with the letter that is used now in the tile. After importing the tile shows the new letter at once.
     private var fontStep: some View {
         let store = FontStore.shared
+        // Nothing to fill in under it, so it sits in the middle, as the welcome does, not at the top as the forms do.
         return VStack(spacing: 12) {
+            Spacer(minLength: 0)
             Text("Aa")
                 .font(.mix(30, .bold))
                 .foregroundStyle(PP.onPrimary)
                 .frame(width: 64, height: 64)
                 .background(PP.primary.gradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .padding(.top, 36)
             Text("The real Spotify look").titleFont(24)
             Text(store.available ? "\(store.name ?? "Your font") is in. Everything uses it now."
                  : "Download Spotify Mix in your browser, then import the zip here. SpotCopy uses a free look-alike until then.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
+            // As Spotify does it: the first thing to do as a green pill with black letters, the next one outlined.
             HStack(spacing: 12) {
+                if !store.available {
+                    Button("Get Spotify Mix") { NSWorkspace.shared.open(FontStore.source) }
+                        .buttonStyle(PillButtonStyle(kind: .primary))
+                        .focusable(false)
+                }
                 if store.importing {
                     ProgressView().controlSize(.small)
                 } else {
                     Button(store.available ? "Import Another…" : "Import Font…") { store.choose() }
-                        .buttonStyle(PillButtonStyle(kind: .outline, height: 32))
+                        .buttonStyle(PillButtonStyle(kind: .outline))
                         .focusable(false)
-                }
-                if !store.available {
-                    Link("Get Spotify Mix", destination: FontStore.source).foregroundStyle(PP.primary)
                 }
             }
             .padding(.top, 6)
             if let problem = store.problem { Text(problem + ".").font(.mix(12)).foregroundStyle(.secondary) }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
     }
