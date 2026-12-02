@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,7 +51,7 @@ import androidx.compose.ui.unit.dp
  * Developer options can show it all again.
  */
 object Onboarding {
-    enum class Page { Welcome, Music, Server, Login, Mixes, Name }
+    enum class Page { Welcome, Music, Server, Login, Mixes, Font, Name }
 
     var page by mutableStateOf<Page?>(null)
         private set
@@ -75,11 +76,12 @@ object Onboarding {
 @Composable
 fun OnboardingScreen(starts: Starts) {
     var loginFrom by remember { mutableStateOf(Onboarding.Page.Server) }
-    val order = listOf(Onboarding.Page.Welcome, Onboarding.Page.Music, Onboarding.Page.Server, Onboarding.Page.Mixes, Onboarding.Page.Name)
+    val order = listOf(Onboarding.Page.Welcome, Onboarding.Page.Music, Onboarding.Page.Server, Onboarding.Page.Mixes, Onboarding.Page.Font, Onboarding.Page.Name)
     fun needed(p: Onboarding.Page) = when (p) {
         Onboarding.Page.Music -> starts.needsAccess
         Onboarding.Page.Server -> !Navidrome.connected
         Onboarding.Page.Mixes -> Navidrome.connected
+        Onboarding.Page.Font -> OwnFont.family == null
         Onboarding.Page.Name -> true
         else -> false
     }
@@ -114,6 +116,28 @@ fun OnboardingScreen(starts: Starts) {
                 yes = "Save my mixes", onYes = { Prefs.changeMixSync(true); next(Onboarding.Page.Mixes) },
                 no = "Not now", onNo = { Prefs.changeMixSync(false); next(Onboarding.Page.Mixes) },
             )
+            // Spotify's own letter, for the real look (Mark, 2026-12-02): download Spotify Mix, import the zip; the "Aa" turns into it.
+            Onboarding.Page.Font -> {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                var busy by remember { mutableStateOf(false) }
+                val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                    if (uris.isNotEmpty()) { busy = true; scope.launch { val said = OwnFont.import(context, uris); busy = false; Toast.show(said) } }
+                }
+                val have = OwnFont.family != null
+                Step(
+                    art = { FontArt() }, title = if (have) "That's the Spotify look" else "The real Spotify look",
+                    text = if (have) "${OwnFont.name} is in. You can change it in Settings." else "Download Spotify Mix in your browser, then import the zip here. SpotCopy uses a free look-alike until then.",
+                    extra = if (have) null else ({
+                        Txt("Get Spotify Mix", 15f, Modifier.padding(top = 16.dp).press(0.96f) {
+                            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(OwnFont.GET))) }
+                        }.padding(horizontal = 12.dp, vertical = 6.dp), color = C.green, weight = Bold)
+                    }),
+                    yes = when { busy -> "Reading the font…"; have -> "Continue"; else -> "Import font" },
+                    onYes = { if (have) next(Onboarding.Page.Font) else if (!busy) pick.launch(arrayOf("*/*")) },
+                    no = if (have) "" else "Not now", onNo = { next(Onboarding.Page.Font) },
+                )
+            }
             Onboarding.Page.Name -> {
                 var name by remember { mutableStateOf(Store.name.ifBlank { Navidrome.user.substringBefore('@').replaceFirstChar { it.uppercase() } }) }
                 Step(
@@ -152,11 +176,20 @@ private fun Step(art: (@Composable () -> Unit)?, title: String, text: String?, e
             contentAlignment = Alignment.Center,
         ) { Txt(yes, 16f, color = Color.Black, weight = Bold) }
         Spacer(Modifier.height(8.dp))
+        // No second choice (an empty one): its room stays, so the green pill doesn't move.
         Box(
             Modifier.padding(horizontal = 32.dp).fillMaxWidth().height(48.dp).clip(CircleShape)
-                .then(if (outlined) Modifier.border(1.dp, Color(0xFF7C7C7C), CircleShape) else Modifier).press(0.97f, onNo),
+                .then(if (outlined) Modifier.border(1.dp, Color(0xFF7C7C7C), CircleShape) else Modifier).then(if (no.isEmpty()) Modifier else Modifier.press(0.97f, onNo)),
             contentAlignment = Alignment.Center,
-        ) { Txt(no, 16f, weight = Bold) }
+        ) { if (no.isNotEmpty()) Txt(no, 16f, weight = Bold) }
+    }
+}
+
+/** The font step's picture: a big "Aa" in the letter the app uses now (it turns into Spotify Mix once that is imported). */
+@Composable
+private fun FontArt() {
+    Box(Modifier.size(200.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF1F1F1F)), contentAlignment = Alignment.Center) {
+        Txt("Aa", 96f, weight = Bold)
     }
 }
 
