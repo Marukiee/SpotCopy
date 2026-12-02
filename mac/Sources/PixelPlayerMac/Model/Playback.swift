@@ -133,6 +133,9 @@ final class Playback {
 
     func seek(to seconds: Double) {
         guard !Library.shared.isSample else { return }
+        // The bar goes to the new place at once, also while paused: it follows the clock, which stands still in a pause,
+        // so back to the start moved the dot only when playing went on (Mark, 2026-12-02).
+        model.position = seconds
         // Control Center shows the new place too when the speakers or a phone play.
         defer { updateNowPlaying() }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.seek(to: seconds); return }
