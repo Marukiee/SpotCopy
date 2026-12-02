@@ -372,8 +372,12 @@ private fun LyricList(
     val lineNow = if (extraNow != null) -1 else sungAt
     // The row the list holds in the middle: the lyric line sung now, or the one an extra row played now sits with.
     val at = extraNow?.first ?: sungAt
-    // Spotify keeps the line being sung with its top 325 dp below the top bar (the middle of the list), and glides there.
-    val hold = with(density) { (324.6.dp - 22.9.dp).toPx() }
+    // The line being sung is held at a fixed height and the list glides there. Held higher than Spotify's 325 dp, so more of what is still to come shows than of what has been (Mark, 2026-12-02);
+    // with chords on (taller rows) higher still. Switching chords, the line glides from one to the other.
+    val plainHold = with(density) { (230.dp - 22.9.dp).toPx() }
+    val chordHold = with(density) { (150.dp - 22.9.dp).toPx() }
+    fun holdAt(k: Float) = plainHold + (chordHold - plainHold) * k
+    val hold = holdAt(if (chords != null) unfold() else 0f)
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(at) {
         if (at >= 0) {
@@ -398,7 +402,7 @@ private fun LyricList(
         LaunchedEffect(Unit) {
             var moving = false
             androidx.compose.runtime.snapshotFlow { unfold() }.collect { k ->
-                if (atNow >= 0 && ((k > 0f && k < 1f) || moving)) list.scrollToItem(atNow, -hold.toInt())
+                if (atNow >= 0 && ((k > 0f && k < 1f) || moving)) list.scrollToItem(atNow, -holdAt(k).toInt())
                 moving = k > 0f && k < 1f
             }
         }

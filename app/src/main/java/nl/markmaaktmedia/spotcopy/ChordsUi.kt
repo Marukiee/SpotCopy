@@ -517,7 +517,8 @@ fun ChordList(timeline: ChordTimeline, dim: Color, atMs: Long, textEnd: androidx
     val list = rememberLazyListState()
     val density = LocalDensity.current
     val at = if (timeline.synced) timeline.index(atMs) else -1
-    val hold = with(density) { (260.dp - 22.9.dp).toPx() }
+    // As the lyrics with chords: held high, so more of what is still to come shows (Mark, 2026-12-02).
+    val hold = with(density) { (150.dp - 22.9.dp).toPx() }
     LaunchedEffect(at) {
         if (at < 0) return@LaunchedEffect
         val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
