@@ -120,13 +120,13 @@ func chordChecks() {
     check(plainSheet.lines.first?.text == "Paper boats along the wall", "and keeps its words")
 
     // The capo field of Edit chords: the text gets the line, of its own kind.
-    let pro = "{title: Blue Hour}\n{artist: Odile Brandt Trio}\n\n{comment: Verse}\n[G]The streetlights hum"
-    let withCapo = ChordText.settingCapo(4, in: pro)
+    let capoPro = "{title: Blue Hour}\n{artist: Odile Brandt Trio}\n\n{comment: Verse}\n[G]The streetlights hum"
+    let withCapo = ChordText.settingCapo(4, in: capoPro)
     check(ChordText.sheet(from: withCapo).capo == 4, "a capo set in Edit chords is in the sheet")
     check(withCapo.contains("{artist: Odile Brandt Trio}\n{capo: 4}"), "as a ChordPro line after the head")
     check(ChordText.sheet(from: ChordText.settingCapo(2, in: withCapo)).capo == 2 && ChordText.settingCapo(2, in: withCapo).components(separatedBy: "{capo").count == 2,
           "changing it changes the one line")
-    check(ChordText.settingCapo(0, in: withCapo) == pro, "no capo takes the line away again")
+    check(ChordText.settingCapo(0, in: withCapo) == capoPro, "no capo takes the line away again")
     let page = "Capo: 2nd fret\n\n[Verse]\nG        D\nThe streetlights hum"
     check(ChordText.sheet(from: ChordText.settingCapo(5, in: page)).capo == 5, "a page from Ultimate Guitar gets its capo line changed")
     check(!ChordText.settingCapo(5, in: page).contains("{capo"), "and stays a page from Ultimate Guitar")
