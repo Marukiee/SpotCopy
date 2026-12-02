@@ -390,7 +390,10 @@ class SpotifyBridge(private val context: Context, private val player: ExoPlayer,
         val e = engine ?: return
         // A look at the Spotify app's place now and then, beside its own reports.
         if (e.connected && now() - lastAsk > 2000) { lastAsk = now(); e.ask() }
-        val left = player.duration - player.currentPosition
+        // Time left by the player here and by the Spotify app itself (it may run a little ahead): the sooner counts.
+        val s = state
+        val there = if (s != null && s.uri == key && !s.paused && s.durationMs > 0) s.durationMs - (s.positionMs + ((now() - stateAt) * s.speed).toLong()) else Long.MAX_VALUE
+        val left = minOf(player.duration - player.currentPosition, there)
         // Just before the end, so the Spotify app never starts a song of its own in between (its autoplay).
         if (!finishing && heard && player.isPlaying && player.duration > 0 && left in 0..450) {
             finishing = true

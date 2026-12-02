@@ -63,7 +63,10 @@ object Lists {
     fun add(id: String, items: List<Item>) {
         val name = yours().firstOrNull { it.first == id }?.second ?: "playlist"
         if (!server(id)) { Store.addToPlaylist(id, items.map { it.key }); Toast.show("Added to $name"); return }
-        scope.launch { report(Navidrome.addToPlaylist(id.removePrefix("nd:"), serverKeys(items)), "Added to $name") }
+        // A Spotify song only goes in as the server's own copy; without one there is nothing to add (Spotify keys never go to Navidrome).
+        val keys = serverKeys(items)
+        if (keys.isEmpty()) { Toast.show(if (items.any { Spotify.isSpotify(it.key) }) "Spotify songs can't go in a server playlist" else "Not on your server"); return }
+        scope.launch { report(Navidrome.addToPlaylist(id.removePrefix("nd:"), keys), "Added to $name") }
     }
 
     fun remove(id: String, item: Item) {
