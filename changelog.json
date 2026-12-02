@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.6.8",
+    "date": "2026-12-02",
+    "en": {
+      "title": "Better song radio and mixes",
+      "better": [
+        "Song radio picks only alike artists",
+        "Mixes never repeat an artist",
+        "Play and pause switch at once",
+        "Sung line higher, more to come"
+      ]
+    },
+    "nl": {
+      "title": "Betere song radio en mixen",
+      "better": [
+        "Song radio kiest alleen verwante artiesten",
+        "Mixen herhalen geen artiest achter elkaar",
+        "Play en pauze springen meteen om",
+        "Regel die speelt hoger, meer vooruit"
+      ]
+    }
+  },
+  {
     "version": "0.6.7",
     "date": "2026-12-02",
     "en": {
