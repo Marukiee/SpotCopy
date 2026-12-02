@@ -455,6 +455,8 @@ struct QueueInspector: View {
     /// Where a dragged song would land, for the green line Spotify shows there: "user:<id>" or "next:<id>" before that
     /// song, "user:end" or "next:end" at the end of that part.
     @LocalState private var dropTarget: String?
+    /// Places in Recently played opened past their first four songs, by day and place.
+    @LocalState private var opened = Set<String>()
 
     enum Tab: String, CaseIterable, Identifiable {
         case upNext = "Queue", history = "Recently played"
@@ -587,11 +589,23 @@ struct QueueInspector: View {
     // MARK: History
 
     /// Everything you played, kept over launches: each song once, at its last play here or in another app (Navidrome),
-    /// by day, newest first, as SpotCopy's Recents (Mark, 2026-12-02). A click plays the song from its album.
+    /// by day, newest first, as SpotCopy's Recents (Mark, 2026-12-02). Songs played from a playlist, album, mix or radio
+    /// show under it that day, four at first and the rest behind "more songs"; songs played on their own stand alone.
+    /// A click on a song plays it from its album, a click on a place opens it.
     private var history: some View {
-        let entries = ListenHistory.shared.entries
+        let listened = ListenHistory.shared
+        let entries = listened.entries
         let songs = Dictionary(entries.map { ($0.song.id, $0.song) }, uniquingKeysWith: { first, _ in first })
-        let days = PlayHistory.byDay(entries.map { PlayHistory.Entry(id: $0.song.id, at: $0.at) })
+        // Each place looked up once; one that is gone (a playlist removed, a radio of another day) leaves its songs alone.
+        var places: [String: HistorySource] = [:]
+        var missing = Set<String>()
+        let days = PlayHistory.blocks(entries.map { PlayHistory.Entry(id: $0.song.id, at: $0.at) }) { id in
+            guard let key = listened.source(of: id), !missing.contains(key) else { return nil }
+            if places[key] != nil { return key }
+            guard let place = HistorySource.find(key) else { missing.insert(key); return nil }
+            places[key] = place
+            return key
+        }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if entries.isEmpty {
@@ -599,9 +613,24 @@ struct QueueInspector: View {
                 } else {
                     ForEach(days, id: \.day) { day in
                         QueueHeading(text: day.day)
-                        ForEach(day.entries, id: \.id) { entry in
-                            if let song = songs[entry.id] {
-                                QueueRow(song: song, play: { playFromAlbum(song) }, playing: song.id == model.current.id)
+                        ForEach(day.blocks, id: \.self) { block in
+                            if let key = block.source, let place = places[key] {
+                                let blockKey = day.day + "|" + key
+                                HistorySourceRow(place: place)
+                                ForEach(opened.contains(blockKey) ? block.entries : Array(block.entries.prefix(4)), id: \.id) { entry in
+                                    if let song = songs[entry.id] {
+                                        QueueRow(song: song, play: { playFromAlbum(song) }, playing: song.id == model.current.id, under: true)
+                                    }
+                                }
+                                if !opened.contains(blockKey), block.entries.count > 4 {
+                                    MoreSongsButton(count: block.entries.count - 4) { opened.insert(blockKey) }
+                                }
+                            } else {
+                                ForEach(block.entries, id: \.id) { entry in
+                                    if let song = songs[entry.id] {
+                                        QueueRow(song: song, play: { playFromAlbum(song) }, playing: song.id == model.current.id, songLabel: true)
+                                    }
+                                }
                             }
                         }
                     }
@@ -705,6 +734,10 @@ struct QueueRow: View {
     var play: (() -> Void)? = nil
     /// In Recently played: the song that plays now has a green title.
     var playing = false
+    /// In Recently played, under the place it was played from: a little in and smaller.
+    var under = false
+    /// In Recently played, a song played on its own: "Song • artist".
+    var songLabel = false
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
@@ -715,7 +748,7 @@ struct QueueRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Button(action: playIt) {
-                CoverArt(album: song.album, radius: 4).frame(width: 48, height: 48)
+                CoverArt(album: song.album, radius: 4).frame(width: under ? 40 : 48, height: under ? 40 : 48)
                     .overlay {
                         if hovering {
                             ZStack {
@@ -730,16 +763,21 @@ struct QueueRow: View {
             .buttonStyle(PressStyle())
             .help("Play \(song.title)")
             VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).font(.mix(16)).foregroundStyle(playing ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(PP.subdued)
+                Text(song.title).font(.mix(under ? 15 : 16)).foregroundStyle(playing ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                HStack(spacing: 0) {
+                    if songLabel { Text("Song \u{2022} ") }
+                    LinkText(song.artist) { model.go(.artist(song.artist)) }
+                }
+                .font(.mix(under ? 13 : 14)).foregroundStyle(PP.subdued)
             }
             .lineLimit(1)
             Spacer(minLength: 4)
             QueueMore(song: song, remove: remove, owner: menuOwner).opacity(lit ? 1 : 0)
         }
-        .padding(.horizontal, 8).padding(.vertical, 8)
+        .padding(.horizontal, 8).padding(.vertical, under ? 4 : 8)
         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(lit ? 0.1 : 0)))
         .contentShape(Rectangle())
+        .padding(.leading, under ? 28 : 0)
         .onTapGesture(count: 2, perform: playIt)
         .onHover { hovering = $0 && !Debug.active }
         .onAppear { if Debug.hovered(song.title) { hovering = true } }
@@ -755,6 +793,82 @@ struct QueueRow: View {
     /// A song in the queue plays from its place in the queue, so what lies before it counts as passed.
     private func playIt() {
         if let play { play() } else { Playback.shared.jump(to: song.id) }
+    }
+}
+
+/// A place songs were played from, as Recently played shows it above them: a playlist, album, artist, mix or radio.
+struct HistorySource {
+    let route: Route
+    let title: String
+    let subtitle: String
+    let art: Artwork
+
+    /// The place of a route key, as Your Library shows it, or a mix or radio; nil when it is gone.
+    @MainActor static func find(_ key: String) -> HistorySource? {
+        if let item = LibraryItem.all.first(where: { $0.route.key == key }) {
+            return HistorySource(route: item.route, title: item.title, subtitle: item.subtitle, art: item.art)
+        }
+        let library = Library.shared
+        if let mix = library.historyMixes.first(where: { Route.mix($0.id).key == key }) {
+            return HistorySource(route: .mix(mix.id), title: mix.title, subtitle: mix.id.hasPrefix("radio-") ? "Radio" : "Mix", art: mix.artwork)
+        }
+        // An album or artist that is not in Your Library.
+        switch Route(script: key) {
+        case .album(let id)?:
+            guard let album = library.albums.first(where: { $0.id == id }) else { return nil }
+            return HistorySource(route: .album(id), title: album.title, subtitle: "Album \u{2022} \(album.artist)", art: .album(album))
+        case .artist(let name)?:
+            guard let album = library.albums.first(where: { $0.artist == name }) ?? library.songs.first(where: { $0.artist == name })?.album else { return nil }
+            return HistorySource(route: .artist(name), title: name, subtitle: "Artist", art: .artist(album))
+        default:
+            return nil
+        }
+    }
+}
+
+/// The line of a place in Recently played: its cover, name and kind, as the rows under it. A click opens it, a double
+/// click plays it.
+struct HistorySourceRow: View {
+    let place: HistorySource
+    @Environment(PlayerModel.self) private var model
+    @LocalState private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ArtworkView(art: place.art, radius: 4).frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(place.title).font(.mix(16))
+                Text(place.subtitle).font(.mix(14)).foregroundStyle(PP.subdued)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 4)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(hovering ? 0.1 : 0)))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { model.play(Library.shared.songs(for: place.route)) }
+        .onTapGesture { model.go(place.route) }
+        .onHover { hovering = $0 && !Debug.active }
+        .animation(nil, value: hovering)
+        .help(place.title)
+    }
+}
+
+/// "+ 3 more songs" under the first four songs of a place in Recently played: shows the rest.
+struct MoreSongsButton: View {
+    let count: Int
+    let action: () -> Void
+    @LocalState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("+ \(count) more " + (count == 1 ? "song" : "songs"))
+                .font(.mix(14))
+                .foregroundStyle(hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 && !Debug.active }
+        .padding(.leading, 28 + 8).padding(.top, 4).padding(.bottom, 8)
     }
 }
 

@@ -333,7 +333,7 @@ enum Debug {
         case "historystate":
             // `historystate:<name>` writes Recently played as the queue column shows it: day, title, artist.
             let entries = ListenHistory.shared.entries
-            let lines = entries.map { "\(PlayHistory.day($0.at))\t\($0.song.title)\t\($0.song.artist)\t\(Int($0.at))" }
+            let lines = entries.map { "\(PlayHistory.day($0.at))\t\($0.song.title)\t\($0.song.artist)\t\(Int($0.at))\tfrom=\(ListenHistory.shared.source(of: $0.song.id) ?? "-")" }
             try? lines.joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "radio", "artistradio":
             // `radio:<song title>` opens that song's radio, `artistradio:<artist>` the artist's, as the menus do.

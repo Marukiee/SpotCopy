@@ -29,4 +29,15 @@ func playHistoryChecks() {
     let groups = PlayHistory.byDay(merged, now: now, calendar: calendar)
     check(groups.map(\.day) == ["Today", "Sun 29 Nov"], "grouped by day in order")
     check(groups.first?.entries.map(\.id) == ["a", "local-b"], "the songs of a day stay newest first")
+
+    // Under where they were played from: a playlist's songs of a day together, songs on their own each alone.
+    let played = [("s1", 1.0), ("s2", 1.5), ("solo", 2.0), ("s3", 2.5), ("al1", 3.0), ("s4", 26.0), ("s5", 27.0)]
+        .map { PlayHistory.Entry(id: $0.0, at: t - $0.1 * hour) }
+    let from = ["s1": "playlist:p1", "s2": "playlist:p1", "s3": "playlist:p1", "al1": "album:a2", "s4": "playlist:p1", "s5": "playlist:p1"]
+    let days = PlayHistory.blocks(played, source: { from[$0] }, now: now, calendar: calendar)
+    check(days.map(\.day) == ["Today", "Yesterday"], "blocks are grouped by day")
+    let today = days.first?.blocks ?? []
+    check(today.map(\.source) == ["playlist:p1", nil, "album:a2"], "a block stands where its newest song is, a song on its own alone")
+    check(today.first?.entries.map(\.id) == ["s1", "s2", "s3"], "a playlist's songs of the day under it, newest first")
+    check(days.last?.blocks.first?.entries.map(\.id) == ["s4", "s5"], "the same playlist on another day is a block of that day")
 }

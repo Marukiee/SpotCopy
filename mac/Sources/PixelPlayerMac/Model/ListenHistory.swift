@@ -11,14 +11,18 @@ final class ListenHistory {
 
     /// Song id to seconds since 1970. A scripted run keeps its own (Store gives it a throwaway store).
     private(set) var played: [String: Double] = Store.defaults.dictionary(forKey: "history.played") as? [String: Double] ?? [:]
+    /// Song id to where it was last played from (a route key); none for a song played on its own.
+    private(set) var from: [String: String] = Store.defaults.dictionary(forKey: "history.from") as? [String: String] ?? [:]
 
-    /// A song starts: it goes to the top of Recently played.
-    func record(_ song: Song) {
+    /// A song starts: it goes to the top of Recently played, under the page it plays from (`source`, a route key).
+    func record(_ song: Song, from source: String?) {
         guard !song.id.isEmpty, !Library.shared.isSample else { return }
         played[song.id] = Date.now.timeIntervalSince1970
+        from[song.id] = source
+        Store.defaults.set(from, forKey: "history.from")
         // Kept small: the newest 2000 (the list shows 300, the rest covers songs that left the library).
         if played.count > 2000 {
-            for old in played.sorted(by: { $0.value < $1.value }).prefix(played.count - 2000) { played[old.key] = nil }
+            for old in played.sorted(by: { $0.value < $1.value }).prefix(played.count - 2000) { played[old.key] = nil; from[old.key] = nil }
         }
         Store.defaults.set(played, forKey: "history.played")
     }
@@ -34,17 +38,39 @@ final class ListenHistory {
         }
     }
 
+    /// Where a song shown in Recently played was played from: kept for it or for its server copy; the design shots have
+    /// their own.
+    func source(of id: String) -> String? {
+        if Library.shared.isSample { return Self.sampleFrom[id] }
+        if let key = from[id] { return key }
+        return Library.shared.song(id: id)?.source.serverID.flatMap { from[$0] }
+    }
+
+    private static let sampleFrom: [String: String] = {
+        var map: [String: String] = [:]
+        for title in ["Night Signal", "Afterglow Drive", "Coastline 1987", "Glasshouse", "Low Sun", "Harbour Lights"] {
+            if let song = Sample.songs.first(where: { $0.title == title }) { map[song.id] = "playlist:p1" }
+        }
+        for title in ["Smoke and Velvet", "Quiet Corner"] {
+            if let song = Sample.songs.first(where: { $0.title == title }) { map[song.id] = "album:a2" }
+        }
+        return map
+    }()
+
     /// The made-up music of the design shots: some songs today, yesterday and before.
     private static var sample: [(song: Song, at: Double)] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now).timeIntervalSince1970
         let now = Date.now.timeIntervalSince1970
         let hour = 3600.0
-        let times = [now - 300, now - 560, now - 840, now - 1100,
-                     today - 4 * hour, today - 4.1 * hour, today - 4.2 * hour,
-                     today - 33 * hour, today - 33.1 * hour, today - 33.2 * hour,
-                     today - 110 * hour, today - 110.1 * hour]
-        let picks = [7, 0, 12, 20, 9, 3, 17, 25, 14, 1, 22, 28]
-        return zip(picks, times).compactMap { index, at in index < Sample.songs.count ? (song: Sample.songs[index], at: at) : nil }
+        // Today: the song that plays, then six from Night Drive (four show, two behind "more"), one on its own;
+        // yesterday two from an album and one on its own; earlier two on their own.
+        let plan: [(String, Double)] = [
+            ("Blue Hour", now - 300), ("Night Signal", now - 600), ("Afterglow Drive", now - 840), ("Coastline 1987", now - 1100),
+            ("Glasshouse", now - 1350), ("Low Sun", now - 1600), ("Harbour Lights", now - 1850), ("Lemonade Sky", now - 2400),
+            ("Smoke and Velvet", today - 4 * hour), ("Quiet Corner", today - 4.1 * hour), ("Golden Static", today - 5 * hour),
+            ("Snowfield", today - 110 * hour), ("Wildflower Morning", today - 110.1 * hour),
+        ]
+        return plan.compactMap { title, at in Sample.songs.first { $0.title == title }.map { (song: $0, at: at) } }
     }
 }

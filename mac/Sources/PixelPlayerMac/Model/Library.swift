@@ -287,8 +287,23 @@ final class Library {
     private(set) var radios: [String: Mix] = [:]
     @ObservationIgnored private var radioIDs: [String: [String]] = [:]
 
-    /// A mix by id: one of Mixes for you or a radio.
-    func mix(id: String) -> Mix? { mixes.first { $0.id == id } ?? radios[id] }
+    /// A mix by id: one of Mixes for you, a radio, or Your Mix (for its line in Recently played and its page).
+    func mix(id: String) -> Mix? {
+        if id == Self.yourMixID { return yourMixAsMix }
+        return mixes.first { $0.id == id } ?? radios[id]
+    }
+
+    static let yourMixID = "your-mix"
+
+    /// Your Mix as a mix: the same songs and covers as at the top of Home.
+    var yourMixAsMix: Mix {
+        var covers: [Album] = []
+        for song in yourMix where !covers.contains(where: { $0.id == song.album.id }) && covers.count < 4 { covers.append(song.album) }
+        return Mix(id: Self.yourMixID, title: "Your Mix", subtitle: "Made for \(Owner.firstName)", symbol: "sparkles", tone: .blue, covers: covers)
+    }
+
+    /// The mixes a song can be played from, for Recently played: Your Mix, Mixes for you and the radios.
+    var historyMixes: [Mix] { [yourMixAsMix] + mixes + radios.values.sorted { $0.id < $1.id } }
 
     /// Go to song radio: the song first, then songs of its artist and of artists alike it, never artists that aren't
     /// (Mark, 2026-12-02: no Bruce Springsteen in a Kakkmaddafakka radio). The server's similar artists are asked first.
@@ -923,6 +938,7 @@ final class Library {
 
     /// The songs of a mix: a genre mix plays that genre, a sample mix the albums on its cover.
     func songs(for mix: Mix) -> [Song] {
+        if mix.id == Self.yourMixID { return yourMix }
         if let songs = serverMixSongs[mix.id] { return songs }
         if let ids = radioIDs[mix.id] { return ids.compactMap(song(id:)) }
         if mix.id.hasPrefix("genre-") { return songs.filter { "genre-" + $0.album.genre == mix.id } }
