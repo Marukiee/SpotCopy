@@ -64,7 +64,7 @@ enum class Section(val title: String, val icon: G, val size: Float) {
 
 /** Spotify's top bar on settings pages: #282828 under the status bar, the back arrow and the title in the middle. */
 @Composable
-private fun SettingsTop(title: String, onBack: () -> Unit, onSearch: (() -> Unit)? = null) {
+internal fun SettingsTop(title: String, onBack: () -> Unit, onSearch: (() -> Unit)? = null) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxWidth().background(Color(0xFF282828)).padding(top = top).height(55.6.dp)) {
         Box(Modifier.align(Alignment.CenterStart).padding(start = 7.dp).size(44.dp).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
@@ -207,64 +207,24 @@ private fun AccountPage(onLogin: () -> Unit) {
 }
 
 /**
- * Spotify, a beta as on the Mac: the switch for Spotify songs in Search, the login, and the Spotify app that plays them on
- * this phone. Short lines; where something is, as a bold path.
+ * Spotify in Account, short (Mark, 2026-12-02): one row that opens Set up Spotify with how far it is, and the switch for
+ * Spotify songs in Search, grey until you are logged in.
  */
 @Composable
 private fun SpotifySettings() {
-    val context = LocalContext.current
     Row(Modifier.padding(start = 16.8.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Txt("Spotify", 20f, weight = Bold)
         Spacer(Modifier.width(8.dp))
         BetaTag()
     }
-    SettingRow("Spotify songs in Search", "Songs that aren't in your library play between your own.", toggle = Spotify.enabled) {
-        val on = !Spotify.enabled
-        Spotify.switchOn(on)
-        // Switched on without a login: straight to Spotify's login page.
-        if (on && !Spotify.loggedIn && Spotify.clientId.isNotBlank()) Spotify.logIn(context)
+    val state = when {
+        !Spotify.loggedIn && Spotify.clientId.isBlank() -> "Not set up"
+        !Spotify.loggedIn -> "Not logged in yet"
+        else -> (Spotify.name?.let { "Logged in as $it" } ?: "Logged in") + if (SpotifyPhone.allowed) " \u2022 Spotify app connected" else " \u2022 Spotify app not connected yet"
     }
-    if (Spotify.builtIn.isEmpty()) {
-        val id = Spotify.clientId
-        PathRow("Client ID", if (id.isBlank()) "Not set. " else "\u2022\u2022\u2022\u2022 ${id.takeLast(4)}. ", "developer.spotify.com › Dashboard › your app") { Ask.open = Ask.Kind.SpotifyClient }
-    }
-    if (!Spotify.loggedIn) {
-        val line = Spotify.problem ?: if (Spotify.loggingIn) "Logging in\u2026" else "Opens Spotify's login page."
-        SettingRow("Log in with Spotify", line, dim = Spotify.clientId.isBlank()) {
-            if (Spotify.clientId.isBlank()) Toast.show("Paste the Client ID first") else Spotify.logIn(context)
-        }
-    } else {
-        SettingRow("Log out of Spotify", Spotify.name?.let { "Logged in as $it." } ?: "Logged in.", onClick = { Ask.open = Ask.Kind.SpotifyLogOut })
-    }
-    val installed = remember(SpotifyPhone.problem, SpotifyPhone.checking) { SpotifyPhone.installed(context) }
-    val problem = SpotifyPhone.problem
-    val line = when {
-        !installed -> "Not on this phone. Tap to get it."
-        SpotifyPhone.checking -> "Connecting\u2026"
-        problem != null -> SpotifyPhone.text(problem) + "."
-        SpotifyPhone.connected -> "Plays Spotify songs here. Premium only."
-        else -> "Plays Spotify songs here (Premium). Tap to connect."
-    }
-    SettingRow("Spotify app", line) {
-        if (!installed) SpotifyPhone.getApp(context) else (context as? android.app.Activity)?.let(SpotifyPhone::tryConnect)
-    }
-    // Only while it isn't working yet: what Spotify needs to know about this app, copied in one tap.
-    if (!Spotify.loggedIn || problem == SpotifyEngine.Problem.Dashboard || problem == SpotifyEngine.Problem.NotAllowed) {
-        PathRow("Set up your Spotify app", "Copies the redirect URI, package and SHA-1 for ", "your app › Edit settings") { SpotifyPhone.copySetup(context) }
-    }
-}
-
-/** A row whose grey line ends in a bold path ("Spotify › your app"), as MarkMySteps writes where something is. */
-@Composable
-private fun PathRow(title: String, before: String, path: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().press(0.98f, onClick).padding(start = 16.8.dp, end = 16.8.dp, top = 10.dp, bottom = 12.dp)) {
-        Txt(title, 16f)
-        val text = androidx.compose.ui.text.buildAnnotatedString {
-            append(before)
-            pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = Bold, color = C.text)); append(path); pop()
-        }
-        androidx.compose.material3.Text(text, Modifier.padding(top = 3.dp), color = C.sub, fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
-            lineHeight = androidx.compose.ui.unit.TextUnit(16.25f, androidx.compose.ui.unit.TextUnitType.Sp), maxLines = 3, style = tight)
+    SettingRow("Set up Spotify", state, onClick = { SpotifySetup.open() })
+    SettingRow("Spotify songs in Search", "Songs that aren't in your library play between your own.", toggle = Spotify.enabled && Spotify.loggedIn, dim = !Spotify.loggedIn) {
+        if (!Spotify.loggedIn) Toast.show("Set up Spotify first") else Spotify.switchOn(!Spotify.enabled)
     }
 }
 
@@ -654,9 +614,8 @@ private val INDEX = listOf(
     Found("Clear the Navidrome cache", "Forgets the saved copy of your library and reads it again.", Section.Developer, "Navidrome", "cache reload"),
     Found("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs.", Section.Account, "Navidrome", "favourites favorites liked heart"),
     Found("Log out", "Forgets the server and your login on this phone.", Section.Account, "Navidrome", "sign out logout"),
+    Found("Set up Spotify", "Your Spotify app on the dashboard, the Client ID, logging in and the Spotify app.", Section.Account, "Spotify", "spotify setup client id login log in dashboard redirect sha1 premium connect app"),
     Found("Spotify songs in Search", "Songs that aren't in your library play between your own.", Section.Account, "Spotify", "spotify beta search cloud"),
-    Found("Log in with Spotify", "Spotify's login, with the Client ID of your own Spotify app.", Section.Account, "Spotify", "spotify login log in client id account"),
-    Found("Spotify app", "Plays Spotify songs on this phone (Premium).", Section.Account, "Spotify", "spotify app remote play premium connect"),
     Found("Content and display", "", null),
     Found("Font", "Import your own font, such as Spotify Mix, or use the default.", Section.Content, "Display preferences", "typeface letter mix figtree import"),
     Found("Reduce animations", "Disables animations that play by themselves and can be distracting.", Section.Content, "Display preferences", "animation motion moving bars"),

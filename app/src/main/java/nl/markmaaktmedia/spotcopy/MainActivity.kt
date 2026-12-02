@@ -298,6 +298,7 @@ sealed interface Dest {
     data object Recents : Dest
     data object Stats : Dest
     data object Account : Dest
+    data object SpotifySetup : Dest
 }
 
 private fun startDest(start: String): Dest? {
@@ -314,6 +315,7 @@ private fun startDest(start: String): Dest? {
         "recents" -> Dest.Recents
         "stats" -> Dest.Stats
         "account" -> Dest.Account
+        "spotifysetup" -> Dest.SpotifySetup
         else -> null
     }
 }
@@ -492,6 +494,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                     Dest.Recents -> RecentsScreen(onBack = ::back, open = open)
                     Dest.Stats -> StatsScreen(onBack = ::back, open = open)
                     Dest.Account -> SettingsSection(Section.Account, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = {}, starts = starts)
+                    Dest.SpotifySetup -> SpotifySetupScreen(onBack = ::back)
                     null -> when (s.tab) {
                         // Tapping the field starts a new search, empty and with the keyboard up (Spotify); back from a result keeps it.
                         1 -> SearchScreen(searchList, open, onFind = { query = ""; push(Dest.Find) }, onProfile = profile)
@@ -525,6 +528,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         LaunchedEffect(Navidrome.lastRead) { if (Navidrome.connected) { Similar.wantMost(Lib.artists); Scrobbles.send() } }
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
         Connect.settings = { s -> closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(s)) }
+        SpotifySetup.open = { push(Dest.SpotifySetup) }
         ConnectSheet(open = devices, onClose = { devices = false })
         // The lyrics page grows out of the lyrics card in the player and shrinks back into it (Mark prefers that to
         // Spotify's page that is simply there).

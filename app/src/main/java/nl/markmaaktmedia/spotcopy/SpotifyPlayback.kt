@@ -53,8 +53,23 @@ data class EngineState(val uri: String, val paused: Boolean, val positionMs: Lon
 /** What SpotCopy shows about the Spotify app on this phone, in Settings. */
 object SpotifyPhone {
     /** The last time the Spotify app could not play, in a short line; null once it played. */
-    var problem by mutableStateOf<SpotifyEngine.Problem?>(null)
-    var connected by mutableStateOf(false)
+    private var problemState = mutableStateOf<SpotifyEngine.Problem?>(null)
+    private var connectedState = mutableStateOf(false)
+    private var allowedState = mutableStateOf(Store.flag("spotifyApp", false))
+    var problem: SpotifyEngine.Problem?
+        get() = problemState.value
+        set(value) {
+            problemState.value = value
+            // Spotify said no to this app: it isn't allowed (any more) until a connect works again.
+            if (value == SpotifyEngine.Problem.NotAllowed || value == SpotifyEngine.Problem.Dashboard) allowed = false
+        }
+    var connected: Boolean
+        get() = connectedState.value
+        set(value) { connectedState.value = value; if (value) allowed = true }
+    /** The Spotify app allowed SpotCopy once (kept between starts), for the last step of Set up Spotify. */
+    var allowed: Boolean
+        get() = allowedState.value
+        set(value) { if (allowedState.value != value) { allowedState.value = value; Store.setFlag("spotifyApp", value) } }
     /** Only in a debug build: "on" uses [FakeEngine] instead of the Spotify app, "missing" pretends it isn't there. */
     var fake: String? = null
     /** The app's screen while it is in front, so the first-time permission screen of the Spotify app can open over it. */
@@ -86,15 +101,8 @@ object SpotifyPhone {
         }
     }
 
-    /**
-     * What Spotify needs to know of this app, under your app › Edit settings on developer.spotify.com: the redirect URI,
-     * the package and the SHA-1 of the key this copy is signed with. Copied, then the dashboard opens.
-     */
-    fun copySetup(context: Context) {
-        val text = "Redirect URI: ${Spotify.REDIRECT}\nAndroid package: ${context.packageName}\nSHA-1: ${sha1(context)}"
-        val clip = context.getSystemService(android.content.ClipboardManager::class.java)
-        clip?.setPrimaryClip(android.content.ClipData.newPlainText("Spotify setup", text))
-        Toast.show("Copied for your app › Edit settings")
+    /** developer.spotify.com's dashboard, in the browser. */
+    fun openDashboard(context: Context) {
         runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(Spotify.DASHBOARD)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 

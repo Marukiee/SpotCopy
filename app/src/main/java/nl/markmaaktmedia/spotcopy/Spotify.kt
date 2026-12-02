@@ -155,7 +155,8 @@ object Spotify {
                 saveTokens(tokens, keepRefresh = null)
                 val who = runCatching { get("$api/v1/me", tokens.getString("access_token")).optString("display_name").takeIf { it.isNotBlank() } }.getOrNull()
                 prefs.edit().putString("name", who).apply()
-                withContext(Dispatchers.Main) { name = who; loggedIn = true; problem = null }
+                // Set up to use it: Spotify songs show up in Search from now on (the switch in Account turns it off).
+                withContext(Dispatchers.Main) { name = who; loggedIn = true; problem = null; switchOn(true) }
             }
             tokens != null
         }
