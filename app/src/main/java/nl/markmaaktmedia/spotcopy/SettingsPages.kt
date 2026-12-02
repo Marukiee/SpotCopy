@@ -101,7 +101,7 @@ fun SettingsScreen(onBack: () -> Unit, onAccount: () -> Unit, onSection: (Sectio
             Spacer(Modifier.height(7.5.dp))
             Section.entries.forEach { sec ->
                 val sub = when (sec) {
-                    Section.Account -> Store.name.ifBlank { "Your name" } + " • Navidrome"
+                    Section.Account -> Store.name.ifBlank { "Your name" } + " • Navidrome • Spotify"
                     Section.Content -> "Font • Reduce animations"
                     Section.Privacy -> "Private session"
                     Section.Playback -> "Autoplay • Shuffle style • Chords"
@@ -654,6 +654,9 @@ private val INDEX = listOf(
     Found("Clear the Navidrome cache", "Forgets the saved copy of your library and reads it again.", Section.Developer, "Navidrome", "cache reload"),
     Found("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs.", Section.Account, "Navidrome", "favourites favorites liked heart"),
     Found("Log out", "Forgets the server and your login on this phone.", Section.Account, "Navidrome", "sign out logout"),
+    Found("Spotify songs in Search", "Songs that aren't in your library play between your own.", Section.Account, "Spotify", "spotify beta search cloud"),
+    Found("Log in with Spotify", "Spotify's login, with the Client ID of your own Spotify app.", Section.Account, "Spotify", "spotify login log in client id account"),
+    Found("Spotify app", "Plays Spotify songs on this phone (Premium).", Section.Account, "Spotify", "spotify app remote play premium connect"),
     Found("Content and display", "", null),
     Found("Font", "Import your own font, such as Spotify Mix, or use the default.", Section.Content, "Display preferences", "typeface letter mix figtree import"),
     Found("Reduce animations", "Disables animations that play by themselves and can be distracting.", Section.Content, "Display preferences", "animation motion moving bars"),

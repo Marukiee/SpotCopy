@@ -332,10 +332,8 @@ object Spotify {
     }
 
     /** The PKCE challenge: base64url of the SHA-256 of the verifier, without padding. */
-    fun challenge(verifier: String): String = android.util.Base64.encodeToString(
-        MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)),
-        android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP,
-    )
+    fun challenge(verifier: String): String =
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
 }
 
 /**
