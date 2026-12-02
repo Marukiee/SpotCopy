@@ -481,6 +481,19 @@ enum Debug {
             if let tab = SettingsTab(rawValue: value) { model.settingsTab = tab }
             if settingsWindow() == nil { model.settingsRequest += 1 }
             try? await Task.sleep(for: .seconds(1.2))
+        case "spotifysetup":
+            // `spotifysetup:1` opens Set up Spotify over Settings; `spotifyclient:<id>` fills in a made-up Client ID.
+            SpotifyAppAccess.shared.setupOpen = value == "1"
+            try? await Task.sleep(for: .seconds(0.8))
+        case "spotifyclient":
+            SpotifyAccount.shared.clientID = value
+        case "settingsrender":
+            // `settingsrender:<name>` draws Settings (or the sheet over it) into a picture without the screen.
+            let window = settingsWindow()?.attachedSheet ?? settingsWindow()
+            if let view = window?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: file("\(value).png"))
+            }
         case "settingsshot":
             await shot(value) { settingsWindow() }
         case "closesettings":

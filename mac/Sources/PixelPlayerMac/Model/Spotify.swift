@@ -27,7 +27,8 @@ final class SpotifyAccount {
     var clientID = UserDefaults.standard.string(forKey: "spotify.clientID") ?? SpotifyAccount.builtInClientID {
         didSet {
             guard clientID != oldValue else { return }
-            UserDefaults.standard.set(clientID, forKey: "spotify.clientID")
+            // A scripted run fills in a made-up one: never kept.
+            if !Debug.active { UserDefaults.standard.set(clientID, forKey: "spotify.clientID") }
             logOut()
         }
     }

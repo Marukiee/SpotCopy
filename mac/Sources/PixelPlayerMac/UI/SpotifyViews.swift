@@ -137,54 +137,49 @@ struct ChordMakingCard: View {
     }
 }
 
-/// Spotify in Settings › Sources: one button to log in, with the Client ID field only when this build has none.
+/// Spotify in Settings › Sources, as on the phone (Mark, 2026-12-02): Set up Spotify with how far it is, which opens the
+/// steps, and the switch for Spotify songs in Search, faint until you are logged in (a click on it then opens the steps).
 struct SpotifySettings: View {
-    @LocalState private var clientID = SpotifyAccount.shared.clientID
     private var spotify: SpotifyAccount { .shared }
+    private var access: SpotifyAppAccess { .shared }
 
     var body: some View {
         Section {
-            Toggle("Spotify songs in Search", isOn: Binding(get: { spotify.enabled }, set: { on in
+            LabeledContent {
+                Button("Set Up\u{2026}") { access.setupOpen = true }
+            } label: {
+                Text("Set up Spotify")
+                Text(statusLine)
+            }
+            .sheet(isPresented: Binding(get: { access.setupOpen }, set: { access.setupOpen = $0 })) {
+                SpotifySetupView { access.setupOpen = false }
+            }
+            Toggle(isOn: Binding(get: { spotify.enabled && spotify.loggedIn }, set: { on in
+                if on, !spotify.loggedIn { access.setupOpen = true; return }
                 spotify.enabled = on
-                // Turned on without a login: straight to Spotify's login page.
-                if on, !spotify.loggedIn, !spotify.clientID.isEmpty { spotify.logIn() }
-            }))
-            if SpotifyAccount.builtInClientID.isEmpty {
-                TextField("Client ID", text: $clientID, prompt: Text("The same as on your phone"))
-                    .onChange(of: clientID) { spotify.clientID = clientID.trimmingCharacters(in: .whitespacesAndNewlines) }
+            })) {
+                Text("Spotify songs in Search")
+                Text("Songs that aren't in your library play between your own.")
             }
-            LabeledContent("Account") {
-                HStack(spacing: 8) {
-                    status
-                    if spotify.loggedIn {
-                        Button("Log out") { spotify.logOut() }
-                    } else {
-                        Button("Log in with Spotify") { spotify.logIn() }
-                            .disabled(spotify.loggingIn || spotify.clientID.isEmpty)
-                    }
-                }
-            }
+            .opacity(spotify.loggedIn ? 1 : 0.5)
         } header: {
             HStack(spacing: 6) {
                 Text("Spotify")
                 BetaTag()
             }
         } footer: {
-            Text("Songs that aren't on your server show up in Search and play between your own: on this Mac through the Spotify app in the background, on your Sonos speakers through the Spotify account in the Sonos app. Client ID: \(Text.path("developer.spotify.com", "Dashboard", "your app")), the one PixelPlayer on your phone uses.")
+            Text("On this Mac through the Spotify app in the background, on your Sonos speakers through the Spotify account in the Sonos app.")
                 .foregroundStyle(.secondary)
         }
+        .onAppear { access.check() }
     }
 
-    @ViewBuilder
-    private var status: some View {
-        if spotify.loggingIn {
-            HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Logging in…").foregroundStyle(.secondary) }
-        } else if let problem = spotify.problem {
-            Text(problem).foregroundStyle(.red).lineLimit(2)
-        } else if spotify.loggedIn {
-            Text(spotify.displayName.map { "Logged in as \($0)" } ?? "Logged in").foregroundStyle(.secondary)
-        } else {
-            Text("Not logged in").foregroundStyle(.secondary)
+    private var statusLine: String {
+        if spotify.loggingIn { return "Logging in\u{2026}" }
+        if spotify.loggedIn {
+            let name = spotify.displayName.map { "Logged in as \($0)" } ?? "Logged in"
+            return access.state == .allowed ? name + " \u{2022} Spotify app connected" : name
         }
+        return spotify.clientID.isEmpty ? "Not set up" : "Not logged in yet"
     }
 }
