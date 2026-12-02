@@ -149,6 +149,8 @@ fun GreenPlay(size: Dp = 52.dp, playing: Boolean = false, onClick: () -> Unit = 
 /** The like button: an outlined plus, or the green tick once the song is in Liked Songs. */
 @Composable
 fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier, box: Dp = size + 18.dp) {
+    // A song a taken-over speaker plays that isn't yours: nothing to like (its place stays, so nothing shifts).
+    if (item.fromSpeaker) { Box(modifier.size(box)); return }
     val liked = Now.liked(item)
     // Liking pops the button up and back, and the plus turns into the green tick (and back) with a little spring.
     val pop = remember { Animatable(1f) }
@@ -409,8 +411,7 @@ fun PlaysOn(size: Dp, color: Color) {
  * the pattern from its beginning; the bars rise into it in 0.15 s and drop back to squares in 0.13 s.
  */
 @Composable
-fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier) {
-    val playing = Now.playing
+fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier, playing: Boolean = Now.playing) {
     val still = Prefs.reduce
     val level = remember { Animatable(if (playing) 1f else 0f) }
     val time = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }

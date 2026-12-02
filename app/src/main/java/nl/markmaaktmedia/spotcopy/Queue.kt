@@ -218,7 +218,7 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                 CompositionLocalProvider(LocalOverscrollFactory provides null) {
                     LazyColumn(Modifier.fillMaxSize().nestedScroll(nested), state = list, contentPadding = PaddingValues(bottom = 130.dp)) {
                         if (next.isEmpty()) item(key = "empty") {
-                            Txt("Nothing after this song.", 14f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = C.sub)
+                            Txt(Sonos.playsOn?.let { "$it." } ?: "Nothing after this song.", 14f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = C.sub)
                         }
                         // After a drop the new order shows at once (the player reports it a moment later); rows jump, not slide.
                         val waiting = drag.pending
