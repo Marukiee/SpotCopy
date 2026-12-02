@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.6.7",
+    "date": "2026-12-02",
+    "en": {
+      "title": "Simplify chords",
+      "new": [
+        "Simplify chords, as Ultimate Guitar"
+      ],
+      "fixed": [
+        "Lyrics close smoothly with chords on",
+        "No jump when the app opens"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden vereenvoudigen",
+      "new": [
+        "Simplify voor akkoorden, zoals Ultimate Guitar"
+      ],
+      "fixed": [
+        "Songtekst sluit soepel met akkoorden",
+        "Geen sprong bij het openen"
+      ]
+    }
+  },
+  {
     "version": "0.6.6",
     "date": "2026-12-01",
     "en": {
