@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -56,6 +57,7 @@ enum class Section(val title: String, val icon: G, val size: Float) {
     Apps("Apps and devices", G.SetDevices, 20.2f),
     Data("Data-saving and offline", G.SetOffline, 22.5f),
     Quality("Media quality", G.SetQuality, 22.1f),
+    Updates("Updates and what's new", G.SetUpdates, 21.5f),
     About("About and support", G.SetAbout, 22.5f),
     Developer("Developer options", G.Code, 22.5f),
 }
@@ -102,10 +104,11 @@ fun SettingsScreen(onBack: () -> Unit, onAccount: () -> Unit, onSection: (Sectio
                     Section.Account -> Store.name.ifBlank { "Your name" } + " • Navidrome"
                     Section.Content -> "Font • Reduce animations"
                     Section.Privacy -> "Private session"
-                    Section.Playback -> "Autoplay • Shuffle style • Equalizer"
+                    Section.Playback -> "Autoplay • Shuffle style • Chords"
                     Section.Apps -> "Local audio files • Sonos"
                     Section.Data -> "Data Saver mode • Offline mode"
                     Section.Quality -> "Wi-Fi streaming quality • Cellular streaming quality"
+                    Section.Updates -> updatesLine()
                     Section.About -> "Version • Third-party licences"
                     Section.Developer -> "Onboarding • Mixes • Cache"
                 }
@@ -162,6 +165,7 @@ fun SettingsSection(section: Section, onBack: () -> Unit, onLogin: () -> Unit, o
                 Section.Apps -> AppsPage(starts)
                 Section.Data -> DataPage()
                 Section.Quality -> QualityPage()
+                Section.Updates -> UpdatesPage()
                 Section.About -> AboutPage()
                 Section.Developer -> DeveloperPage()
             }
@@ -235,6 +239,26 @@ private fun PlaybackPage() {
     SettingRow("Look up lyrics online", "Asks LRCLIB for lyrics that aren't in the file or on your server. Sends the song's title and artist.", toggle = lrclib) {
         lrclib = !lrclib; Store.setFlag("lrclib", lrclib)
     }
+    ChordSettings()
+}
+
+/** Chords over the lyrics: the folder they are kept in, importing files, and their colour. */
+@Composable
+private fun ChordSettings() {
+    val context = LocalContext.current
+    // Read again whenever the folder sheet chose another folder.
+    val folder = remember(ChordFolder.changed) { ChordFolder.label() }
+    val importFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) Chords.import(ChordFolder.list(context, uri).map { (name, ref) -> name to { ChordFolder.read(context, ref) } })
+    }
+    val importFiles = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) Chords.import(uris.map { uri -> ChordFolder.name(context, uri) to { ChordFolder.read(context, uri.toString()) } })
+    }
+    Group("Chords")
+    SettingRow("Chords folder", "$folder \u2022 ${Chords.entries.size} songs\nA folder Syncthing shares with your Mac gives both the same chords.", onClick = { Ask.open = Ask.Kind.ChordsFolder })
+    SettingRow("Import a folder of chords", "Text copied from Ultimate Guitar, ChordPro or JSON from an export. Each goes with the song of the same title and artist.", onClick = { importFolder.launch(null) })
+    SettingRow("Import chord files", "The same, for files you pick.", onClick = { importFiles.launch(arrayOf("*/*")) })
+    SettingRow("All chords green", "Off: the chords have the colour of the words, and the line playing now has them green.", toggle = Chords.allGreen) { Chords.allGreen = !Chords.allGreen }
 }
 
 @Composable
@@ -354,6 +378,89 @@ private fun AboutPage() {
         "SpotCopy" to "AGPL-3.0, Mark Maakt Media",
     ).forEach { (name, licence) -> ValueRow(name, licence) }
 }
+
+/** The line under Updates and what's new on the settings page: a new version when there is one, else the version you have. */
+@Composable
+private fun updatesLine(): String {
+    val state by androidx.compose.runtime.produceState<nl.markmaaktmedia.markupdate.UpdateState>(nl.markmaaktmedia.markupdate.UpdateState.Idle) {
+        nl.markmaaktmedia.markupdate.MarkUpdate.get().state.collect { value = it }
+    }
+    return when (val s = state) {
+        is nl.markmaaktmedia.markupdate.UpdateState.Available -> "New version ${s.release.versionName} • What's new"
+        else -> "Version ${BuildInfo.version} • What's new"
+    }
+}
+
+/**
+ * Updates and what's new, as in Mark's other apps: the version, looking for updates by itself or now, and what changed in
+ * each version (the changelog the build puts in the app). A new version opens the update sheet, also after Not now.
+ */
+@Composable
+private fun UpdatesPage() {
+    val updater = remember { nl.markmaaktmedia.markupdate.MarkUpdate.get() }
+    val state by updater.state.collectAsState()
+    val auto by updater.autoCheck.collectAsState()
+    Group("Updates")
+    ValueRow("Version", BuildInfo.version)
+    SettingRow("Look for updates", "When you open SpotCopy, at most every six hours.", toggle = auto) { updater.setAutoCheck(!auto) }
+    val (title, sub) = when (val s = state) {
+        is nl.markmaaktmedia.markupdate.UpdateState.Checking -> "Checking for updates" to "Looking on GitHub"
+        is nl.markmaaktmedia.markupdate.UpdateState.UpToDate -> "Check for updates" to "You have the newest version"
+        is nl.markmaaktmedia.markupdate.UpdateState.Available -> "Update to ${s.release.versionName}" to "See what's new and update"
+        is nl.markmaaktmedia.markupdate.UpdateState.Downloading -> "Downloading ${s.release.versionName}" to "${(s.progress * 100).toInt()}%"
+        is nl.markmaaktmedia.markupdate.UpdateState.ReadyToInstall, is nl.markmaaktmedia.markupdate.UpdateState.Installing -> "Installing" to "SpotCopy closes for a moment to update"
+        is nl.markmaaktmedia.markupdate.UpdateState.AwaitingConfirmation -> "Install ${s.release.versionName}" to "Tap to finish"
+        is nl.markmaaktmedia.markupdate.UpdateState.NeedsPermission -> "Allow installing updates" to "Allow SpotCopy to install updates, then come back"
+        is nl.markmaaktmedia.markupdate.UpdateState.Failed -> "Check for updates" to s.reason
+        else -> "Check for updates" to "Looks for a new version of SpotCopy now"
+    }
+    SettingRow(title, sub) {
+        when (val s = state) {
+            is nl.markmaaktmedia.markupdate.UpdateState.Available -> UpdateAgain.tag = s.release.tag
+            is nl.markmaaktmedia.markupdate.UpdateState.Downloading -> UpdateAgain.tag = s.release.tag
+            is nl.markmaaktmedia.markupdate.UpdateState.AwaitingConfirmation -> updater.launchConfirmation()
+            is nl.markmaaktmedia.markupdate.UpdateState.NeedsPermission -> updater.openInstallPermissionSettings()
+            is nl.markmaaktmedia.markupdate.UpdateState.Checking, is nl.markmaaktmedia.markupdate.UpdateState.ReadyToInstall, is nl.markmaaktmedia.markupdate.UpdateState.Installing -> Unit
+            else -> updater.checkAsync()
+        }
+    }
+    Line()
+    Group("What's new")
+    Changelog.entries.forEachIndexed { i, e ->
+        if (i > 0) Box(Modifier.padding(horizontal = 16.8.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2A2A2A)))
+        ChangeBlock(e, installed = e.version == BuildInfo.version)
+    }
+}
+
+/** One version in What's new: the number (green "Installed" on the one you have), the date, its title and the lines. */
+@Composable
+private fun ChangeBlock(e: ChangeEntry, installed: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.8.dp, end = 16.8.dp, top = 14.dp, bottom = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt(e.version, 16f, weight = Bold)
+            if (installed) Box(Modifier.padding(start = 8.dp).clip(CircleShape).background(C.green).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                Txt("Installed", 11f, color = Color.Black, weight = Bold)
+            }
+            Spacer(Modifier.weight(1f))
+            Txt(niceDate(e.date), 13f, color = C.sub)
+        }
+        if (e.title.isNotEmpty()) Txt(e.title, 14f, Modifier.padding(top = 3.dp), color = C.sub, lines = 2)
+        listOf("New" to e.new, "Better" to e.better, "Fixed" to e.fixed).filter { it.second.isNotEmpty() }.forEach { (label, items) ->
+            Txt(label, 12.5f, Modifier.padding(top = 12.dp, bottom = 2.dp), color = C.sub, weight = Bold)
+            items.forEach { line ->
+                Row(Modifier.padding(top = 5.dp)) {
+                    Box(Modifier.padding(top = 7.dp).size(5.dp).clip(CircleShape).background(C.green))
+                    Txt(line, 14.5f, Modifier.padding(start = 10.dp), lines = 3)
+                }
+            }
+        }
+    }
+}
+
+/** "2026-11-29" as "29 November 2026". */
+private fun niceDate(iso: String): String = runCatching {
+    java.time.LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH))
+}.getOrDefault(iso)
 
 private const val MIX_SYNC = "Your Daily Mixes as playlists on your server, the same in every app you use. New every day."
 
@@ -511,6 +618,10 @@ private val INDEX = listOf(
     Found("Media quality", "", null),
     Found("Wi-Fi streaming quality", "Choose the quality of your streaming when you're connected to Wi-Fi.", Section.Quality, "Audio streaming quality", "bitrate kbps wifi lossless original sound"),
     Found("Cellular streaming quality", "Choose the quality of your streaming when you're using mobile data.", Section.Quality, "Audio streaming quality", "bitrate kbps mobile data cellular lossless original"),
+    Found("Updates and what's new", "", null),
+    Found("Look for updates", "When you open SpotCopy, at most every six hours.", Section.Updates, "Updates", "update automatic new version github"),
+    Found("Check for updates", "Looks for a new version of SpotCopy now.", Section.Updates, "Updates", "update new version install download"),
+    Found("What's new", "What changed in each version.", Section.Updates, "What's new", "changelog changes release notes new"),
     Found("About and support", "", null),
     Found("Version", "The version of SpotCopy on this phone.", Section.About, words = "about update"),
     Found("Third-party licences", "The open source parts SpotCopy is made with.", Section.About, words = "licenses open source"),

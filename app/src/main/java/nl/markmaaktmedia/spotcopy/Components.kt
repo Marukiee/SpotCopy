@@ -47,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -98,20 +100,21 @@ fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier
         }
         Art.Liked -> LikedCover(size, radius, modifier)
         is Art.Mix -> MixCover(art, size, radius, modifier)
+        Art.Chords -> ChordsCover(size, radius, modifier)
     }
 }
 
 /** The round letter for the person whose library this is. */
 @Composable
-fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter) {
+fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter, scale: Float = 0.45f) {
     Box(Modifier.size(size).clip(CircleShape).background(Color(0xFFF59B4C)), contentAlignment = Alignment.Center) {
-        Txt(letter, size.value * 0.45f, color = Color(0xFF121212), weight = Bold)
+        Txt(letter, size.value * scale, color = Color(0xFF121212), weight = Bold)
     }
 }
 
 @Composable
-fun Chip(label: String, selected: Boolean = false, onClick: () -> Unit = {}) {
-    val back by animateColorAsState(if (selected) C.green else C.chip, tween(150, easing = Motion.tap), label = "chip")
+fun Chip(label: String, selected: Boolean = false, rest: Color = C.chip, onClick: () -> Unit = {}) {
+    val back by animateColorAsState(if (selected) C.green else rest, tween(150, easing = Motion.tap), label = "chip")
     Box(
         Modifier.height(32.dp).clip(CircleShape).background(back).press(0.95f, onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -120,8 +123,8 @@ fun Chip(label: String, selected: Boolean = false, onClick: () -> Unit = {}) {
 
 /** The round cross in front of a chosen chip that takes the choice away again. */
 @Composable
-fun ClearChip(onClick: () -> Unit) {
-    Box(Modifier.size(32.dp).clip(CircleShape).background(C.chip).label("Clear filter").press(0.95f, onClick), contentAlignment = Alignment.Center) {
+fun ClearChip(back: Color = C.chip, onClick: () -> Unit) {
+    Box(Modifier.size(32.dp).clip(CircleShape).background(back).label("Clear filter").press(0.95f, onClick), contentAlignment = Alignment.Center) {
         Icon(G.Close, 12.dp, C.text)
     }
 }
@@ -146,6 +149,8 @@ fun GreenPlay(size: Dp = 52.dp, playing: Boolean = false, onClick: () -> Unit = 
 /** The like button: an outlined plus, or the green tick once the song is in Liked Songs. */
 @Composable
 fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier, box: Dp = size + 18.dp) {
+    // A song a taken-over speaker plays that isn't yours: nothing to like (its place stays, so nothing shifts).
+    if (item.fromSpeaker) { Box(modifier.size(box)); return }
     val liked = Now.liked(item)
     // Liking pops the button up and back, and the plus turns into the green tick (and back) with a little spring.
     val pop = remember { Animatable(1f) }
@@ -173,53 +178,27 @@ fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier,
     }
 }
 
-/** The player above the tabs: in the colour of the cover, a thin line for the position along its bottom. Swipe for the next song. */
+/**
+ * The player above the tabs: in the colour of the cover, a thin line for the position along its bottom. Swipe the song
+ * sideways for the next one or the one before, as Spotify's carousel. The bar doesn't dim when touched, as Spotify's.
+ */
 @Composable
 fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Unit = {}, onRelease: (Float) -> Unit = {}, fade: () -> Float = { 0f }) {
     val item = Now.item ?: return
     val back by animateColorAsState(tintColor(item.album.tint, 0.3f, 0.5f), tween(400), label = "mini")
-    val slide = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    // Long titles only run while the bar can be seen, not under the open player.
+    val fadeNow by androidx.compose.runtime.rememberUpdatedState(fade)
+    val seen by remember { androidx.compose.runtime.derivedStateOf { fadeNow() < 0.4f } }
     Box(
         Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(56.dp)
             .graphicsLayer { alpha = (1f - fade() * 2.5f).coerceIn(0f, 1f) }
             .clip(RoundedCornerShape(6.dp))
-            .background(back).label("Now playing").press(0.98f, onOpen)
+            .background(back).label("Now playing").tap(onOpen)
             // Up opens the player and it follows the finger, as on Spotify.
-            .draggable(rememberDraggableState { onPull(it) }, Orientation.Vertical, onDragStopped = { onRelease(it) })
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        scope.launch {
-                            val v = slide.value
-                            if (v < -120f) Now.next() else if (v > 120f) Now.previous()
-                            slide.animateTo(0f, tween(200))
-                        }
-                    },
-                ) { _, dx -> scope.launch { slide.snapTo(slide.value + dx) } }
-            },
+            .draggable(rememberDraggableState { onPull(it) }, Orientation.Vertical, onDragStopped = { onRelease(it) }),
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 9.5.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(item.album.cover, 38.dp, 4.dp)
-            Column(
-                Modifier.weight(1f).padding(start = 12.7.dp, end = 8.dp)
-                    .offset { IntOffset(slide.value.roundToInt(), 0) }
-                    .graphicsLayer { alpha = 1f - (kotlin.math.abs(slide.value) / 400f).coerceAtMost(0.8f) },
-            ) {
-                if (Now.onPhone) {
-                    Txt(item.track.title, 13.5f, weight = Bold)
-                    Txt(item.track.artistLine(), 13f, color = C.sub)
-                } else {
-                    // Spotify while it plays on another device (measured on the Oppo): song and, lighter, artist on one line
-                    // that fades out; under it a green "plays on" mark with the device's name, regular.
-                    TxtPair(item.track.title, item.track.artistLine(), 13.5f, Modifier.fillMaxWidth())
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PlaysOn(11.8.dp, C.green)
-                        Spacer(Modifier.width(5.7.dp))
-                        Txt(Now.device, 12f, color = C.green)
-                    }
-                }
-            }
+        Row(Modifier.fillMaxSize().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            MiniSongs(item, seen, Modifier.weight(1f).fillMaxHeight())
             // The Connect button becomes the green icon of the device that plays.
             Box(Modifier.size(40.dp).label("Devices").press(0.9f, onDevices), contentAlignment = Alignment.Center) {
                 if (Now.onPhone) Icon(G.Connect, 20.2.dp, C.text) else Icon(deviceGlyph(), 19.8.dp, C.green)
@@ -231,6 +210,102 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
         }
         Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
         Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth(Now.position.coerceIn(0.01f, 1f)).height(2.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+/**
+ * The song in the mini player as Spotify's carousel: the whole song (cover and text) follows the finger, with the next
+ * song (or the one before) right beside it. Let go past a quarter of the way, or flick, and that song slides into place
+ * and plays; else it springs back. Where there is no song on that side it only gives a little. Nothing slides under the
+ * buttons, and there is no moment without a song.
+ */
+@Composable
+private fun MiniSongs(item: Item, seen: Boolean, modifier: Modifier) {
+    val prev = Now.queue.getOrNull(Now.prevIndex)
+    val next = Now.upNext.firstOrNull()?.let { Now.queue.getOrNull(it) }
+    val hasPrev by androidx.compose.runtime.rememberUpdatedState(prev != null)
+    val hasNext by androidx.compose.runtime.rememberUpdatedState(next != null)
+    val scope = rememberCoroutineScope()
+    var dx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var job by remember { androidx.compose.runtime.mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var w by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    val flick = with(androidx.compose.ui.platform.LocalDensity.current) { 400.dp.toPx() }
+    // The song the offset belongs to: once the next song plays, it stands in the middle in that same frame (no jump back).
+    var owner by remember { androidx.compose.runtime.mutableStateOf(item.key) }
+    val shift = if (owner == item.key) dx else 0f
+    androidx.compose.runtime.LaunchedEffect(item.key) { job?.cancel(); dx = 0f; owner = item.key }
+    fun settle(v: Float) {
+        job?.cancel()
+        job = scope.launch {
+            val slide = tween<Float>(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            val back = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.8f, stiffness = 500f)
+            when {
+                (dx < -w * 0.25f || (v < -flick && dx < 0f)) && hasNext -> {
+                    androidx.compose.animation.core.animate(dx, -w.toFloat(), animationSpec = slide) { a, _ -> dx = a }
+                    Now.next()
+                    // Should the player not move on, the song comes back (a new song cancels this first).
+                    kotlinx.coroutines.delay(1500)
+                    androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
+                }
+                // Always the song before (not the start of this one), as the cover in the player.
+                (dx > w * 0.25f || (v > flick && dx > 0f)) && hasPrev -> {
+                    androidx.compose.animation.core.animate(dx, w.toFloat(), animationSpec = slide) { a, _ -> dx = a }
+                    Now.previousTrack()
+                    kotlinx.coroutines.delay(1500)
+                    androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
+                }
+                else -> androidx.compose.animation.core.animate(dx, 0f, animationSpec = back) { a, _ -> dx = a }
+            }
+        }
+    }
+    val drag = rememberDraggableState { d ->
+        job?.cancel()
+        owner = Now.item?.key ?: owner
+        val toward = dx + d
+        dx += if ((toward < 0 && hasNext) || (toward > 0 && hasPrev)) d else d * 0.3f
+    }
+    Box(
+        modifier.clipToBounds().onSizeChanged { w = it.width.coerceAtLeast(1) }
+            .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> settle(v) }),
+    ) {
+        if (shift > 0f) MiniSong(prev, shift - w, running = false)
+        if (shift < 0f) MiniSong(next, shift + w, running = false)
+        MiniSong(item, shift, running = seen)
+    }
+}
+
+/** One song in the mini player: its cover and its title and artist (or, playing elsewhere, the device). */
+@Composable
+private fun MiniSong(i: Item?, at: Float, running: Boolean) {
+    if (i == null) return
+    androidx.compose.runtime.key(i.key) {
+        Row(Modifier.fillMaxSize().graphicsLayer { translationX = at }.padding(start = 9.5.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Each song keeps its own cover as it slides in, without the crossfade of a fresh load.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(4.dp)).background(C.tile), contentAlignment = Alignment.Center) {
+                if (i.album.cover == null) Icon(G.Note, 38.dp * 0.36f, C.dim)
+                else coil.compose.AsyncImage(
+                    remember(i.album.cover) { coil.request.ImageRequest.Builder(context).data(i.album.cover).crossfade(false).build() }, null,
+                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                )
+            }
+            Column(Modifier.weight(1f).padding(start = 12.7.dp, end = 8.dp)) {
+                if (Now.onPhone) {
+                    // Too long for the line, they run sideways as on Spotify instead of ending in dots.
+                    Marquee(i.track.title, 13.5f, weight = Bold, running = running)
+                    Marquee(i.track.artistLine(), 13f, color = C.sub, running = running)
+                } else {
+                    // Spotify while it plays on another device (measured on the Oppo): song and, lighter, artist on one line
+                    // that fades out; under it a green "plays on" mark with the device's name, regular.
+                    TxtPair(i.track.title, i.track.artistLine(), 13.5f, Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PlaysOn(11.8.dp, C.green)
+                        Spacer(Modifier.width(5.7.dp))
+                        Txt(Now.device, 12f, color = C.green)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -336,8 +411,7 @@ fun PlaysOn(size: Dp, color: Color) {
  * the pattern from its beginning; the bars rise into it in 0.15 s and drop back to squares in 0.13 s.
  */
 @Composable
-fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier) {
-    val playing = Now.playing
+fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier, playing: Boolean = Now.playing) {
     val still = Prefs.reduce
     val level = remember { Animatable(if (playing) 1f else 0f) }
     val time = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -406,7 +480,8 @@ fun OwnerMark(c: Collection, size: Dp) {
     when {
         c.album != null -> Cover(Lib.cover(c.album.artist) ?: c.album.cover, size, size / 2)
         c.owner == "SpotCopy" -> AppMark(size)
-        else -> Avatar(size, c.owner.take(1))
+        // As Spotify's: always a capital, and a little larger in the round.
+        else -> Avatar(size, c.owner.take(1).uppercase(), scale = 0.55f)
     }
 }
 
@@ -428,6 +503,42 @@ fun LikedCover(size: Dp, radius: Dp = size * 0.1f, modifier: Modifier = Modifier
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(size * 0.35f, size * 0.35f * 117f / 125f)) { drawPath(likedHeart(this.size.width), Color.White) }
+    }
+}
+
+/**
+ * Songs with chords: on a green gradient, a chord diagram as on a chord card, as Mark chose it (2026-12-02): a thick nut
+ * rounded only on top and flush with the outer strings, six thin strings, four frets with the last one closing the
+ * bottom, and the three dots of C major. The outer strings and the frets end exactly at the edges, so the corners close
+ * cleanly. The same measures as the Mac's ChordDiagramGlyph: 0.34 by 0.40 of the cover, line 0.045 of its width.
+ */
+@Composable
+fun ChordsCover(size: Dp, radius: Dp = size * 0.1f, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(radius)).background(Brush.linearGradient(listOf(Color(0xFF0E5A3A), Color(0xFF1DB954), Color(0xFFB9F2CF)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(size * 0.34f, size * 0.40f)) {
+            val w = this.size.width
+            val h = this.size.height
+            val line = kotlin.math.max(1f, kotlin.math.round(w * 0.045f))
+            val nut = w * 0.11f
+            val top = nut
+            val corner = androidx.compose.ui.geometry.CornerRadius(nut * 0.45f)
+            val bar = androidx.compose.ui.graphics.Path().apply {
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(androidx.compose.ui.geometry.Rect(0f, 0f, w, nut), topLeft = corner, topRight = corner))
+            }
+            drawPath(bar, Color.White)
+            // Strings: the outer ones on the edges, from the nut down to the bottom.
+            for (i in 0..5) drawRect(Color.White, androidx.compose.ui.geometry.Offset((w - line) * i / 5f, top), androidx.compose.ui.geometry.Size(line, h - top))
+            // Frets: the full width, the last one along the bottom.
+            val fret = (h - nut - line) / 4f
+            for (j in 1..4) drawRect(Color.White, androidx.compose.ui.geometry.Offset(0f, top + fret * j), androidx.compose.ui.geometry.Size(w, line))
+            val r = w * 0.085f
+            listOf(1 to 3, 2 to 2, 4 to 1).forEach { (string, at) ->
+                drawCircle(Color.White, r, androidx.compose.ui.geometry.Offset(line / 2f + (w - line) * string / 5f, top + fret * (at - 0.5f) + line / 2f))
+            }
+        }
     }
 }
 

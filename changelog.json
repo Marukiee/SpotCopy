@@ -1,0 +1,436 @@
+[
+  {
+    "version": "0.7.0",
+    "date": "2026-12-02",
+    "en": {
+      "title": "See what your speakers play",
+      "new": [
+        "Connect shows what other speakers play",
+        "Keep playing this, or play yours",
+        "Capo in Edit chords",
+        "New Songs with chords cover",
+        "Get Spotify's letter during setup"
+      ]
+    },
+    "nl": {
+      "title": "Zie wat je speakers spelen",
+      "new": [
+        "Connect toont wat andere speakers spelen",
+        "Laat het spelen, of speel jouw muziek",
+        "Capo in Akkoorden bewerken",
+        "Nieuwe cover voor Songs with chords",
+        "Spotify-letter kiezen bij het instellen"
+      ]
+    }
+  },
+  {
+    "version": "0.6.10",
+    "date": "2026-12-02",
+    "en": {
+      "title": "Chords you approve",
+      "new": [
+        "Generated chords wait for your approval",
+        "Approve chords in the lyrics menu"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden die jij goedkeurt",
+      "new": [
+        "Gemaakte akkoorden wachten op goedkeuring",
+        "Goedkeuren in het songtekstmenu"
+      ]
+    }
+  },
+  {
+    "version": "0.6.9",
+    "date": "2026-12-02",
+    "en": {
+      "title": "Your listening history",
+      "new": [
+        "Recents shows the songs you played",
+        "Songs shown under their playlist",
+        "Listens go to Navidrome, as PixelPlayer"
+      ]
+    },
+    "nl": {
+      "title": "Je luistergeschiedenis",
+      "new": [
+        "Recents toont de nummers die je speelde",
+        "Nummers onder hun playlist",
+        "Luisterbeurten naar Navidrome, zoals PixelPlayer"
+      ]
+    }
+  },
+  {
+    "version": "0.6.8",
+    "date": "2026-12-02",
+    "en": {
+      "title": "Better song radio and mixes",
+      "better": [
+        "Song radio picks only alike artists",
+        "Mixes never repeat an artist",
+        "Play and pause switch at once",
+        "Sung line higher, more to come"
+      ]
+    },
+    "nl": {
+      "title": "Betere song radio en mixen",
+      "better": [
+        "Song radio kiest alleen verwante artiesten",
+        "Mixen herhalen geen artiest achter elkaar",
+        "Play en pauze springen meteen om",
+        "Regel die speelt hoger, meer vooruit"
+      ]
+    }
+  },
+  {
+    "version": "0.6.7",
+    "date": "2026-12-02",
+    "en": {
+      "title": "Simplify chords",
+      "new": [
+        "Simplify chords, as Ultimate Guitar"
+      ],
+      "fixed": [
+        "Lyrics close smoothly with chords on",
+        "No jump when the app opens"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden vereenvoudigen",
+      "new": [
+        "Simplify voor akkoorden, zoals Ultimate Guitar"
+      ],
+      "fixed": [
+        "Songtekst sluit soepel met akkoorden",
+        "Geen sprong bij het openen"
+      ]
+    }
+  },
+  {
+    "version": "0.6.6",
+    "date": "2026-12-01",
+    "en": {
+      "title": "Tab staffs that go on",
+      "fixed": [
+        "Tab blocks under each other join up"
+      ]
+    },
+    "nl": {
+      "title": "Doorlopende tab",
+      "fixed": [
+        "Tabblokken onder elkaar lopen door"
+      ]
+    }
+  },
+  {
+    "version": "0.6.5",
+    "date": "2026-12-01",
+    "en": {
+      "title": "Tab as a real staff",
+      "new": [
+        "Tab drawn as a staff, no dashes"
+      ],
+      "better": [
+        "Long tab breaks at its bar lines",
+        "More room around the chords"
+      ]
+    },
+    "nl": {
+      "title": "Tab als echte notenbalk",
+      "new": [
+        "Tab als notenbalk, zonder streepjes"
+      ],
+      "better": [
+        "Lange tab breekt af bij de maatstreep",
+        "Meer ruimte rond de akkoorden"
+      ]
+    }
+  },
+  {
+    "version": "0.6.4",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Tab fits the screen",
+      "fixed": [
+        "Tab fits the screen, nothing cut off"
+      ],
+      "better": [
+        "Tab lights up in its turn"
+      ]
+    },
+    "nl": {
+      "title": "Tab past op het scherm",
+      "fixed": [
+        "Tab past op het scherm, niets afgesneden"
+      ],
+      "better": [
+        "Tab licht op als hij aan de beurt is"
+      ]
+    }
+  },
+  {
+    "version": "0.6.3",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Songs with chords in one list",
+      "new": [
+        "Songs with chords, with a refresh button"
+      ],
+      "better": [
+        "Lines glide when they wrap anew",
+        "Intros light up with their chords",
+        "Your Library ordered by last played"
+      ]
+    },
+    "nl": {
+      "title": "Nummers met akkoorden in een lijst",
+      "new": [
+        "Songs with chords, met een ververs-knop"
+      ],
+      "better": [
+        "Regels glijden als ze anders afbreken",
+        "Intro's lichten op met hun akkoorden",
+        "Your Library op laatst afgespeeld"
+      ]
+    }
+  },
+  {
+    "version": "0.6.2",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Chords fit the lyrics better",
+      "fixed": [
+        "Lyrics with commas in their times sync",
+        "No doubled word under split lines"
+      ],
+      "better": [
+        "Bigger chords on the line sung now"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden passen beter bij de songtekst",
+      "fixed": [
+        "Songteksten met komma-tijden lopen mee",
+        "Geen dubbel woord bij gesplitste regels"
+      ],
+      "better": [
+        "Grotere akkoorden op de regel die speelt"
+      ]
+    }
+  },
+  {
+    "version": "0.6.1",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Chords open over your lyrics",
+      "new": [
+        "Chords open smoothly over your lyrics"
+      ],
+      "fixed": [
+        "Chords folder works where the picker is empty",
+        "Tap beside a chord card closes it"
+      ],
+      "better": [
+        "Finds folders with chords by itself",
+        "Capo and Transpose keep their width"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden openen boven je songtekst",
+      "new": [
+        "Akkoorden openen soepel boven je songtekst"
+      ],
+      "fixed": [
+        "Akkoordenmap werkt waar de kiezer leeg is",
+        "Tik naast een greepkaart sluit hem"
+      ],
+      "better": [
+        "Vindt mappen met akkoorden zelf",
+        "Capo en Transpose houden hun breedte"
+      ]
+    }
+  },
+  {
+    "version": "0.6.0",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Chords with the lyrics",
+      "new": [
+        "Add chords from the lyrics menu",
+        "Chords over the words, green when sung",
+        "Tap a chord to see the grip",
+        "Transpose and capo kept per song",
+        "Your own chords folder, also Syncthing",
+        "Chord history: every save kept"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden bij de songtekst",
+      "new": [
+        "Akkoorden toevoegen via het songtekstmenu",
+        "Akkoorden boven de woorden, groen bij zingen",
+        "Tik een akkoord voor de greep",
+        "Transponeren en capo per nummer onthouden",
+        "Eigen akkoordenmap, ook via Syncthing",
+        "Akkoordgeschiedenis: elke opslag bewaard"
+      ]
+    }
+  },
+  {
+    "version": "0.5.3",
+    "date": "2026-11-30",
+    "en": {
+      "title": "Sonos groups up close",
+      "new": [
+        "A group shows its rooms with volume",
+        "Swipe search songs into the queue"
+      ]
+    },
+    "nl": {
+      "title": "Sonos-groepen van dichtbij",
+      "new": [
+        "Een groep toont zijn kamers met volume",
+        "Nummers in Zoeken naar de wachtrij vegen"
+      ]
+    }
+  },
+  {
+    "version": "0.5.2",
+    "date": "2026-11-30",
+    "en": {
+      "title": "The queue moves as Spotify's",
+      "better": [
+        "Queue opens, closes and drags as Spotify's",
+        "Connect sheet moves the same way",
+        "Smoother at 120 Hz, as Spotify"
+      ]
+    },
+    "nl": {
+      "title": "De wachtrij beweegt als die van Spotify",
+      "better": [
+        "Wachtrij opent, sluit en sleept als Spotify",
+        "Connect-paneel beweegt op dezelfde manier",
+        "Soepeler op 120 Hz, zoals Spotify"
+      ]
+    }
+  },
+  {
+    "version": "0.5.1",
+    "date": "2026-11-29",
+    "en": {
+      "title": "Speakers follow the phone",
+      "fixed": [
+        "Paused stays paused on a speaker",
+        "Smooth position line on speakers",
+        "Lyrics line fades out on a new song"
+      ],
+      "better": [
+        "A phone in use says In use"
+      ]
+    },
+    "nl": {
+      "title": "Speakers volgen de telefoon",
+      "fixed": [
+        "Gepauzeerd blijft gepauzeerd op een speaker",
+        "Soepele voortgangsbalk op speakers",
+        "Lyricsregel vervaagt bij een nieuw nummer"
+      ],
+      "better": [
+        "Een bezette telefoon zegt In use"
+      ]
+    }
+  },
+  {
+    "version": "0.5.0",
+    "date": "2026-11-29",
+    "en": {
+      "title": "Sonos groups and updates in the app",
+      "new": [
+        "Updates straight from the app",
+        "Sonos plays on from the same moment",
+        "Sonos groups as a tree in Connect",
+        "Share the song file itself"
+      ],
+      "better": [
+        "Lyrics open and close smoothly",
+        "Grouped rooms reach 0 and 100 together",
+        "Volume keys work on speakers",
+        "Menus, lists and player closer to Spotify"
+      ]
+    },
+    "nl": {
+      "title": "Sonos-groepen en updates in de app",
+      "new": [
+        "Bijwerken vanuit de app zelf",
+        "Sonos speelt verder vanaf hetzelfde moment",
+        "Sonos-groepen als boom in Connect",
+        "Het muziekbestand zelf delen"
+      ],
+      "better": [
+        "Lyrics openen en sluiten soepel",
+        "Gegroepeerde kamers samen op 0 en 100",
+        "Volumeknoppen werken op speakers",
+        "Menu's, lijsten en speler meer als Spotify"
+      ]
+    }
+  },
+  {
+    "version": "0.4.0",
+    "date": "2026-11-26",
+    "en": {
+      "title": "Connect and Navidrome settings",
+      "new": [
+        "Connect sheet as Spotify's",
+        "Navidrome settings: quality, likes, log out",
+        "Landscape layout with Spotify's rail"
+      ],
+      "better": [
+        "Retries Navidrome when the network is back",
+        "Turning the phone keeps your page",
+        "Queue tap animation as Spotify's"
+      ]
+    },
+    "nl": {
+      "title": "Connect en Navidrome-instellingen",
+      "new": [
+        "Connect-paneel zoals Spotify",
+        "Navidrome-instellingen: kwaliteit, likes, uitloggen",
+        "Liggend scherm met Spotify's zijbalk"
+      ],
+      "better": [
+        "Probeert Navidrome opnieuw als het netwerk terug is",
+        "Draaien houdt je pagina vast",
+        "Animatie bij tikken in de wachtrij zoals Spotify"
+      ]
+    }
+  },
+  {
+    "version": "0.3.0",
+    "date": "2026-11-26",
+    "en": {
+      "title": "The queue as Spotify's",
+      "new": [
+        "Queue sheet with Edit, Move up and Remove",
+        "Drag songs by the handle or hold",
+        "Swipe right to queue, left to remove",
+        "Library sort, recent searches, sleep timer"
+      ],
+      "better": [
+        "Add to queue plays next, also shuffled"
+      ]
+    },
+    "nl": {
+      "title": "De wachtrij zoals Spotify",
+      "new": [
+        "Wachtrij met Bewerken, Omhoog en Verwijderen",
+        "Nummers slepen aan het handvat of vasthouden",
+        "Veeg naar rechts voor de wachtrij, links om te verwijderen",
+        "Sorteren, recente zoekopdrachten, slaaptimer"
+      ],
+      "better": [
+        "Toevoegen aan de wachtrij speelt hierna, ook bij shuffle"
+      ]
+    }
+  }
+]

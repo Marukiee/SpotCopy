@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -34,8 +35,11 @@ import java.net.Socket
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** One room, and the rooms it plays together with (its group). */
-data class Speaker(val uuid: String, val name: String, val host: String, val coordinator: String, val group: List<String>, val model: String = "")
+/**
+ * One room, and the rooms it plays together with (its group). [paired]: the room itself is a set of speakers, a stereo
+ * pair or a home theatre with surrounds or a sub, which Spotify shows with its two-speaker icon.
+ */
+data class Speaker(val uuid: String, val name: String, val host: String, val coordinator: String, val group: List<String>, val model: String = "", val paired: Boolean = false)
 
 /**
  * Sonos, the way PixelPlayer does it: found with SSDP (and any address added by hand), rooms and groups from the
@@ -45,9 +49,32 @@ data class Speaker(val uuid: String, val name: String, val host: String, val coo
 object Sonos {
     val speakers = mutableStateListOf<Speaker>()
     var active by mutableStateOf<Speaker?>(null)
-    var playing by mutableStateOf(false)
-    var positionMs by mutableStateOf(0L)
+    private var playingState by mutableStateOf(false)
+    /** Plays on the speaker; changing it stops or starts the clock that runs the position line on. */
+    var playing: Boolean
+        get() = playingState
+        set(v) { if (v != playingState) { mark(positionNow()); playingState = v } }
     var durationMs by mutableStateOf(0L)
+
+    // The position line: the speaker tells where it is about once a second, in whole seconds, so between its answers the
+    // line runs on by the clock (as smooth as playing here). After a new song it stands at the start until the speaker
+    // plays that song, so it doesn't run on with the old one and jump back (Mark: "dan hapert hij een beetje").
+    private var basePos = 0L
+    private var baseAt = 0L
+    /** The stream sent last while the speaker still reports the song before ("" while its address is being worked out). */
+    private var awaiting: String? = null
+    private var awaitingSince = 0L
+    /** Right after a seek the speaker can still report the old spot: its answers wait a moment. */
+    private var quietUntil = 0L
+    private val running get() = playingState && awaiting == null
+    private fun mark(ms: Long) { basePos = ms; baseAt = android.os.SystemClock.elapsedRealtime() }
+
+    /** Where the song is on the speaker now. */
+    fun positionNow(): Long {
+        val p = if (running) basePos + (android.os.SystemClock.elapsedRealtime() - baseAt) else basePos
+        return if (durationMs > 0) p.coerceAtMost(durationMs) else p
+    }
+    val positionMs: Long get() = positionNow()
     var volume by mutableIntStateOf(30)
     /** Each room's own volume, for the rooms in the group that plays. */
     val volumes = androidx.compose.runtime.mutableStateMapOf<String, Int>()
@@ -61,6 +88,74 @@ object Sonos {
     private var sentKey: String? = null
     /** Seen playing since the last song was sent: only then does a stop mean the song ended. */
     private var heard = false
+    /** Where a paused song should start once it plays, when the speaker wouldn't seek before playing. */
+    private var pendingSeekMs = 0L
+
+    /**
+     * Rooms (and groups, as "group:<lead>") a tap is still waiting on, for Connect's spinner: to play there or join
+     * ([Wait.joining]), or to leave. Done when the room is in the group that plays (or out of it) and, when music should
+     * play, the speaker itself says PLAYING; given up after 20 seconds.
+     */
+    class Wait(val joining: Boolean, val needsPlay: Boolean, val since: Long)
+    val waiting = androidx.compose.runtime.mutableStateMapOf<String, Wait>()
+    /** What went wrong after a tap, shown under the room in Connect until the next tap. */
+    val trouble = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** The speaker's own word that it plays (GetTransportInfo), not that it was told to. */
+    private var reallyPlaying = false
+
+    /**
+     * What the other groups play while Connect is open, by the id of the room that leads them: another app, the Sonos
+     * app, Spotify, the radio or the TV. Without the position, so Connect only redraws when the song or its state changes.
+     */
+    val others = androidx.compose.runtime.mutableStateMapOf<String, SpeakerNow>()
+
+    /**
+     * Keep playing this (Mark, 2026-12-02, as on the Mac): a group that plays something else is taken over as it plays.
+     * [active] is its lead; the player shows what it plays and its buttons work it (play, pause, next, back, seek, volume),
+     * while the speaker's own queue goes on as it was. SpotCopy's own song and queue wait on the phone, paused. Picking a
+     * song of your own plays it there; going back to the phone or to another speaker brings your own song back, paused,
+     * and leaves the speaker playing its music.
+     */
+    var following by mutableStateOf(false)
+        private set
+    /** What the taken-over group plays, as a song: the library's own copy when it has it, else as the speaker names it. */
+    var followItem by mutableStateOf<Item?>(null)
+        private set
+    /** Where the taken-over group's music comes from (the Sonos queue, Spotify, the radio, the TV), for the player's heading. */
+    var followSource by mutableStateOf(SpeakerNow.Source.Queue)
+        private set
+    /** What comes after the song on a taken-over speaker, which this app doesn't see: its own queue (or source) plays on. */
+    val playsOn: String? get() = if (!following) null else if (followSource == SpeakerNow.Source.Queue) "The Sonos queue plays on" else "${followSource.label} plays on"
+    /** The song shown, so a reading of the same song only moves the position line. */
+    private var shownKey = ""
+
+    /** A tap on a room or group in Connect: show the spinner until it has come through. */
+    fun expect(key: String, joining: Boolean, needsPlay: Boolean = joining && playsNow() && Now.item != null) {
+        trouble.remove(key)
+        val w = Wait(joining, needsPlay, System.currentTimeMillis())
+        waiting[key] = w
+        scope.launch { delay(20_000); if (waiting[key] === w) waiting.remove(key) }
+    }
+
+    /** Clears the waits that have come through. */
+    private fun settle() {
+        val a = active
+        waiting.toMap().forEach { (key, w) ->
+            val inPlay = if (key.startsWith("group:")) a?.uuid == key.removePrefix("group:")
+            else speakers.firstOrNull { it.uuid == key }?.let { r -> a != null && r.coordinator == a.uuid } == true
+            // Leaving is done once the room stands alone, whether or not anything plays here.
+            val alone = speakers.firstOrNull { it.uuid == key }?.let { r -> speakers.none { it.uuid != r.uuid && it.coordinator == r.coordinator } } ?: true
+            val done = if (w.joining) inPlay && (!w.needsPlay || reallyPlaying) else alone
+            if (done) waiting.remove(key)
+        }
+    }
+
+    /** A tap didn't come through: the spinners go and the reason shows under those rooms (or as a message when none waits). */
+    private fun fail(text: String) {
+        if (waiting.isEmpty()) { Toast.show(text); return }
+        waiting.keys.toList().forEach { trouble[it] = text }
+        waiting.clear()
+    }
     private lateinit var app: Context
 
     fun init(context: Context) {
@@ -71,18 +166,40 @@ object Sonos {
     }
 
     /** Look for speakers: SSDP on the Wi-Fi, plus the addresses added by hand, then ask one for the groups. */
+    /** For tests in a debug build: only this speaker's household is used (the pretend speakers on the computer), never the network's. */
+    var onlyHost: String? = null
+
+    /**
+     * While Connect is open: how the rooms are grouped, read again from a speaker every few seconds (reads only), so a change
+     * made in the Sonos app shows up. The list only changes when something did, so nothing moves without a reason.
+     */
+    suspend fun reread() {
+        if (searching) return
+        val host = onlyHost ?: active?.host ?: speakers.firstOrNull()?.host ?: return
+        val fresh = runCatching { topology(host) }.getOrNull()?.distinctBy { it.uuid }?.sortedBy { it.name } ?: return
+        if (fresh.isEmpty()) return
+        fun shape(l: List<Speaker>) = l.map { Triple(it.uuid, it.coordinator, it.name) }
+        if (shape(fresh) == shape(speakers)) return
+        speakers.clear(); speakers.addAll(fresh)
+        Store.saveSpeakers(speakers)
+        active = active?.let { a -> speakers.firstOrNull { it.uuid == a.uuid } ?: a }
+        settle()
+    }
+
     fun discover() {
         if (searching) return
         searching = true
         scope.launch {
-            val hosts = withContext(Dispatchers.IO) { (ssdp() + Store.sonosHosts()).distinct() }
+            val hosts = onlyHost?.let { listOf(it) } ?: withContext(Dispatchers.IO) { (ssdp() + Store.sonosHosts()).distinct() }
             val found = mutableListOf<Speaker>()
             for (host in hosts) {
                 val groups = runCatching { topology(host) }.getOrNull() ?: continue
                 found += groups
                 break
             }
-            if (found.isEmpty()) hosts.forEach { h -> runCatching { single(h) }.getOrNull()?.let(found::add) }
+            // No speaker told how the rooms are grouped (Sonos was slow to answer): keep the last good list rather than one
+            // row per box, which would list each part of a stereo pair or home theatre on its own and lose the groups.
+            if (found.isEmpty() && speakers.isEmpty()) hosts.forEach { h -> runCatching { single(h) }.getOrNull()?.let(found::add) }
             if (found.isNotEmpty() || speakers.isEmpty()) {
                 speakers.clear(); speakers.addAll(found.distinctBy { it.uuid }.sortedBy { it.name })
                 Store.saveSpeakers(speakers)
@@ -128,10 +245,12 @@ object Sonos {
                 if (attr("Invisible") == "1") return@mapNotNull null
                 val uuid = attr("UUID") ?: return@mapNotNull null
                 val location = attr("Location") ?: return@mapNotNull null
-                Triple(uuid, attr("ZoneName") ?: "Sonos", Regex("http://([^/]+)/").find(location)?.groupValues?.get(1) ?: return@mapNotNull null)
+                val host = Regex("http://([^/]+)/").find(location)?.groupValues?.get(1) ?: return@mapNotNull null
+                // A stereo pair carries ChannelMapSet, a home theatre with surrounds or a sub HTSatChanMapSet.
+                Speaker(uuid, attr("ZoneName") ?: "Sonos", host, coordinator, emptyList(), paired = attr("ChannelMapSet") != null || attr("HTSatChanMapSet") != null)
             }.toList()
-            val names = members.map { it.second }
-            members.forEach { (uuid, name, h) -> out += Speaker(uuid, name, h, coordinator, names) }
+            val names = members.map { it.name }
+            members.forEach { out += it.copy(group = names) }
         }
         return out
     }
@@ -147,23 +266,189 @@ object Sonos {
     /** The speaker that plays for a group: commands go to it. */
     private fun coordinatorOf(s: Speaker) = speakers.firstOrNull { it.uuid == s.coordinator } ?: s
 
-    /** Play here: the song that plays now continues on the speaker, from where it was. */
-    fun choose(s: Speaker?) {
+    /**
+     * Whether music plays right now, wherever: on a speaker, on the other phone or here. A speaker you pick only starts
+     * playing when it did (Mark: paused on the phone stays paused on the speaker, as with Spotify).
+     */
+    private fun playsNow(): Boolean = when {
+        active != null -> playing
+        Remote.active != null -> Remote.playing
+        else -> Now.playing
+    }
+
+    /** What a group plays, read from the room that leads it (three reads); null when it didn't answer. */
+    private suspend fun nowPlaying(lead: Speaker): SpeakerNow? = runCatching {
+        val transport = call(lead.host, AVT, "GetTransportInfo", "InstanceID" to "0")
+        val position = call(lead.host, AVT, "GetPositionInfo", "InstanceID" to "0")
+        val media = runCatching { call(lead.host, AVT, "GetMediaInfo", "InstanceID" to "0") }.getOrDefault(emptyMap())
+        SpeakerNow.parse(transport, position, media, lead.host)
+    }.getOrNull()
+
+    /** While Connect is open: what every group that isn't ours plays, all at once (reads only). */
+    suspend fun readOthers() {
+        val leads = speakers.filter { it.uuid == it.coordinator && it.uuid != active?.uuid }
+        val found = kotlinx.coroutines.coroutineScope {
+            leads.map { l -> async { l.uuid to nowPlaying(l) } }.map { it.await() }
+        }
+        val at = android.os.SystemClock.elapsedRealtime()
+        found.forEach { (id, now) -> if (now != null) readAt[id] = now.positionMs to at }
+        val fresh = found.mapNotNull { (id, now) -> now?.takeIf { it.hasContent }?.let { id to it.copy(positionMs = 0) } }.toMap()
+        others.keys.filter { it !in fresh }.forEach { others.remove(it) }
+        fresh.forEach { (id, now) -> if (others[id] != now) others[id] = now }
+    }
+
+    /** Where each other group was in its song at its last reading, and when: a takeover starts the line from there. */
+    private val readAt = HashMap<String, Pair<Long, Long>>()
+    private fun guessedPosition(id: String, now: SpeakerNow): Long {
+        val (ms, at) = readAt[id] ?: return 0L
+        return ms + if (now.state == SpeakerNow.State.Playing) android.os.SystemClock.elapsedRealtime() - at else 0L
+    }
+
+    /** Keep playing this: take over the group of [lead] as it plays. What played here or on our other speaker stops. */
+    fun keepPlaying(lead: Speaker) {
+        val group = coordinatorOf(lead)
+        if (Remote.active != null) Remote.release(playHere = false)
+        val before = active
+        if (before != null && !following && before.uuid != group.uuid) stopHere()
+        poll?.cancel()
+        Now.localPause()
+        following = true
+        active = group
+        sentKey = null; awaiting = null; wanted = null; pendingSeekMs = 0L; heard = false
+        shownKey = ""
+        others.remove(group.uuid)?.let { n -> showRead(n.copy(positionMs = guessedPosition(group.uuid, n))) }
+        poll = scope.launch { while (isActive) { refresh(); delay(1000) } }
+        readVolumes()
+        scope.launch { runCatching { volume = call(group.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() ?: volume } }
+        Now.sync()
+    }
+
+    /** Lets the taken-over group go as it plays; the phone's own song and queue are back, paused. */
+    fun letGo() {
+        if (!following) return
+        following = false
+        followItem = null
+        poll?.cancel(); active = null; playing = false; durationMs = 0L
+        Now.sync()
+    }
+
+    /** A song of your own while a group was taken over: it plays there, as Play my music here would (Mark). */
+    fun mine() {
+        if (!following) return
+        following = false
+        followItem = null
+        sentKey = null
+    }
+
+    /** The next song on a taken-over group, or the one before (back to the start when it has played a few seconds). */
+    fun skip(forward: Boolean, always: Boolean = false) {
+        val s = active ?: return
+        if (!forward && !always && positionNow() > 3000) { seek(0); return }
+        quietUntil = android.os.SystemClock.elapsedRealtime() + 1800
+        scope.launch { runCatching { call(s.host, AVT, if (forward) "Next" else "Previous", "InstanceID" to "0") }.onFailure { fail("${s.name} can't skip here") } }
+    }
+
+    /** What the taken-over group plays now: a new song shows as one, the same song only moves the line along. */
+    private fun showRead(now: SpeakerNow) {
+        val key = now.title + "|" + now.artist + "|" + now.album
+        val plays = now.state == SpeakerNow.State.Playing
+        if (followSource != now.source) followSource = now.source
+        if (key != shownKey) {
+            shownKey = key
+            followItem = itemFor(now)
+            durationMs = now.durationMs
+            wanted = null
+            playingState = plays
+            mark(now.positionMs)
+            Now.sync()
+            return
+        }
+        if (now.durationMs > 0) durationMs = now.durationMs
+        heard(plays)
+        if (android.os.SystemClock.elapsedRealtime() >= quietUntil && kotlin.math.abs(positionNow() - now.positionMs) > 1500) mark(now.positionMs)
+    }
+
+    /**
+     * The song as the player shows it: the library's own copy when it has the song (so its cover, lyrics and chords come
+     * along), found by the Navidrome stream another app sent or by title and artist; else the song as the speaker names it,
+     * with the speaker's cover. Such a song isn't liked, saved or sent to Navidrome.
+     */
+    private fun itemFor(now: SpeakerNow): Item {
+        // The library's copy with the length the speaker gives, so the times under the line match what plays.
+        fun own(it: Item) = if (now.durationMs > 0) it.copy(track = it.track.copy(seconds = (now.durationMs / 1000).toInt())) else it
+        Regex("/rest/stream(?:\\.view)?\\?(?:[^#]*&)?id=([^&]+)").find(now.trackUri)?.groupValues?.get(1)?.let { id -> Lib.item("nd:$id")?.let { return own(it) } }
+        fun loose(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+        val title = loose(now.title)
+        val artist = loose(now.artist)
+        if (title.isNotEmpty()) Lib.all.firstOrNull { loose(it.track.title) == title && (artist.isEmpty() || loose(it.track.artist).let { a -> a.contains(artist) || artist.contains(a) }) }?.let { return own(it) }
+        val name = now.title.ifEmpty { now.source.label }
+        return Item(
+            Track("$SPEAKER_SONG$shownKey", name, (now.durationMs / 1000).toInt(), now.artist, 0, ""),
+            Album("sonos-album:${now.album}|${now.artist}", now.album, now.artist, "", now.art, emptyList(), local = false),
+        )
+    }
+
+    /** Play here: the song continues on the speaker from where it was, playing if it played and paused if it was paused. */
+    fun choose(s: Speaker?, play: Boolean = playsNow()) {
+        letGo()
         // One place plays at a time: a phone playing as remote player lets go first, and the speaker starts where it was.
         if (s != null && Remote.active != null) Remote.release(playHere = false)
         active = s?.let(::coordinatorOf)
         sentKey = null
         poll?.cancel()
         if (s == null) { playing = false; return }
+        reallyPlaying = false
         Now.localPause()
-        Now.item?.let { send(it, Now.millis, play = true) }
+        val item = Now.item
+        if (item == null) fail("Nothing to play yet") else send(item, Now.millis, play = play)
         poll = scope.launch { while (isActive) { refresh(); delay(1130) } }
         readVolumes()
         scope.launch { runCatching { volume = call(active!!.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() ?: volume } }
     }
 
+    /**
+     * Play on this one room alone. A room in a Sonos group comes out of it first (or, when it leads the group, the others
+     * go), so the rooms it was grouped with don't play along; what played before on another speaker stops.
+     */
+    fun playOnly(room: Speaker) {
+        // Another speaker while one was taken over: your own music goes there (paused, as it waited on the phone).
+        letGo()
+        val others = speakers.filter { it.coordinator == room.coordinator && it.uuid != room.uuid }
+        val before = active
+        val play = playsNow()
+        if (others.isEmpty() && before?.uuid == room.uuid) { settle(); return }
+        scope.launch {
+            if (others.isNotEmpty()) {
+                if (room.uuid == room.coordinator) others.forEach { o -> runCatching { call(o.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") } }
+                else runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }
+                val out = if (room.uuid == room.coordinator) others.map { it.uuid }.toSet() else setOf(room.uuid)
+                speakers.replaceAll { if (it.uuid in out) it.copy(coordinator = it.uuid) else it }
+            }
+            if (before != null && before.uuid != room.uuid) stopHere()
+            choose(speakers.firstOrNull { it.uuid == room.uuid } ?: room, play)
+            settle()
+            discover()
+        }
+    }
+
+    /** Play on a whole Sonos group as it is (its lead takes the commands); what played before on another speaker stops. */
+    fun playGroup(lead: Speaker) {
+        if (following && active?.uuid != lead.uuid) letGo()
+        val before = active
+        if (before?.uuid == lead.uuid) { settle(); return }
+        val play = playsNow()
+        if (before != null) stopHere()
+        choose(lead, play)
+        settle()
+    }
+
+    /** Take a Sonos group apart: every room but the lead leaves; the lead plays on if it played. */
+    fun ungroup(lead: Speaker) = speakers.filter { it.coordinator == lead.uuid && it.uuid != lead.uuid }.forEach(::leave)
+
     /** Stop on the speaker and let go of it (the phone takes over). */
     fun stopHere() {
+        // A taken-over group keeps its own music.
+        if (following) { letGo(); return }
         val s = active ?: return
         poll?.cancel(); active = null; playing = false; sentKey = null
         scope.launch { runCatching { call(s.host, AVT, "Pause", "InstanceID" to "0") } }
@@ -171,7 +456,7 @@ object Sonos {
 
     /** Called when the queue moves on: the new song goes to the speaker. */
     fun follow(item: Item?) {
-        if (active == null || item == null || item.key == sentKey) return
+        if (active == null || following || item == null || item.key == sentKey) return
         send(item, 0, play = true)
     }
 
@@ -179,25 +464,78 @@ object Sonos {
         val s = active ?: return
         sentKey = item.key
         heard = false
+        // The line goes to where the song starts at once and waits there for the speaker.
+        awaiting = ""; awaitingSince = android.os.SystemClock.elapsedRealtime()
+        mark(fromMs)
+        durationMs = item.track.seconds * 1000L
         scope.launch {
             runCatching {
-                val url = streamUrl(item) ?: return@runCatching
-                call(s.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to url, "CurrentURIMetaData" to didl(item, url))
-                if (fromMs > 2000) call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(fromMs))
+                val stream = streamFor(item) ?: run { awaiting = null; fail("This song isn't on your server, so ${s.name} can't play it"); return@runCatching }
+                if (sentKey == item.key) awaiting = stream.url
+                // Just out of a group, a speaker can turn the song down for a moment: tried again a few times, briefly.
+                var tries = 0
+                while (true) {
+                    val ok = runCatching { call(s.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to stream.url, "CurrentURIMetaData" to didl(item, stream.url, stream.mime)) }
+                    if (ok.isSuccess) break
+                    if (++tries >= 4 || active?.uuid != s.uuid) throw ok.exceptionOrNull() ?: Exception()
+                    delay(350)
+                }
+                // Paused, the song waits at the right moment; a speaker that won't seek before it plays gets it on Play.
+                pendingSeekMs = 0L
+                if (fromMs > 2000) {
+                    val sought = runCatching { call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(fromMs)) }
+                    if (sought.isFailure) { if (play) sought.getOrThrow() else pendingSeekMs = fromMs }
+                }
                 if (play) call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
                 playing = play
-            }.onFailure { Toast.show("${s.name} didn't take the song") }
+            }.onFailure { awaiting = null; fail("${s.name} didn't take the song") }
         }
     }
 
+    /**
+     * Play or pause shows at once, as Spotify's: the button doesn't wait for the speaker (Mark, 2026-12-02: he couldn't
+     * see whether he had pressed it). What the speaker reports against it in the next few seconds doesn't count; if it
+     * never follows, or doesn't answer, the button goes back.
+     */
     fun toggle() {
         val s = active ?: return
-        scope.launch { runCatching { if (playing) call(s.host, AVT, "Pause", "InstanceID" to "0") else call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1"); playing = !playing } }
+        val want = !playing
+        playing = want
+        wanted = want
+        wantedAt = android.os.SystemClock.elapsedRealtime()
+        scope.launch {
+            runCatching {
+                if (!want) call(s.host, AVT, "Pause", "InstanceID" to "0")
+                else {
+                    call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
+                    val at = pendingSeekMs
+                    pendingSeekMs = 0L
+                    if (at > 2000) runCatching { call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(at)) }
+                }
+            }.onFailure {
+                if (wanted == want) { wanted = null; playing = !want; fail("${s.name} didn't respond") }
+            }
+        }
+    }
+
+    /** The last tap on play or pause and when, while the speaker hasn't caught up with it yet. */
+    private var wanted: Boolean? = null
+    private var wantedAt = 0L
+
+    /** What the speaker reports: it counts, unless it goes against a tap of the last few seconds that it hasn't followed yet. */
+    private fun heard(nowPlaying: Boolean) {
+        val w = wanted
+        if (w != null && android.os.SystemClock.elapsedRealtime() - wantedAt < 4_000) {
+            if (nowPlaying != w) return
+        }
+        wanted = null
+        playing = nowPlaying
     }
 
     fun seek(ms: Long) {
         val s = active ?: return
-        positionMs = ms
+        mark(ms)
+        quietUntil = android.os.SystemClock.elapsedRealtime() + 1800
         scope.launch { runCatching { call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(ms)) } }
     }
 
@@ -211,13 +549,19 @@ object Sonos {
     val members: List<Speaker> get() = active?.let { a -> speakers.filter { it.coordinator == a.uuid }.sortedByDescending { it.uuid == a.uuid } }.orEmpty()
 
     /** Read every room's volume in the group that plays. */
-    fun readVolumes() {
-        members.forEach { m ->
+    fun readVolumes(of: List<Speaker> = members) {
+        of.forEach { m ->
             scope.launch { runCatching { call(m.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() }.getOrNull()?.let { volumes[m.uuid] = it } }
         }
     }
 
+    /** One room set by hand: the next group change works from the rooms as they are then, as PixelPlayer does. */
     fun setRoomVolume(room: Speaker, v: Int) {
+        shares = null
+        sendRoomVolume(room, v)
+    }
+
+    private fun sendRoomVolume(room: Speaker, v: Int) {
         volumes[room.uuid] = v.coerceIn(0, 100)
         scope.launch { runCatching { call(room.host, RC, "SetVolume", "InstanceID" to "0", "Channel" to "Master", "DesiredVolume" to volumes[room.uuid].toString()) } }
     }
@@ -226,8 +570,10 @@ object Sonos {
     val groupVolume: Int get() = members.mapNotNull { volumes[it.uuid] }.takeIf { it.isNotEmpty() }?.average()?.toInt() ?: volume
 
     /**
-     * Set the group volume as PixelPlayer does: every room moves in proportion to where it was when the gesture
-     * began, so a quiet room does not hit 0 long before a loud one; a room at 100 stops there and the rest go on.
+     * Set the group volume so every room arrives at 0 and at 100 together (Mark: "dat ze dan tegelijk bij de 0 en de 100
+     * komen"): below where the rooms were, each goes down in proportion to its volume; above it, each goes up in
+     * proportion to the room it has left. Rooms at 50 and 25 meet at 0 and at 100; the slider stays their average.
+     * Each gesture works from where the rooms were when it began.
      */
     fun setGroupVolume(v: Int) {
         val rooms = members
@@ -236,33 +582,39 @@ object Sonos {
         val base = shares?.takeIf { now - sharesAt < 1500 && it.keys == rooms.map { r -> r.uuid }.toSet() }
             ?: rooms.associate { it.uuid to (volumes[it.uuid] ?: volume) }
         shares = base; sharesAt = now
-        groupTargets(base, v).forEach { (uuid, t) -> rooms.firstOrNull { it.uuid == uuid }?.let { setRoomVolume(it, t) } }
+        groupTargets(base, v).forEach { (uuid, t) -> rooms.firstOrNull { it.uuid == uuid }?.let { sendRoomVolume(it, t) } }
     }
 
+    /** Where each room goes for this group volume: down towards 0 or up towards 100 in step with the others, so they arrive together. */
     fun groupTargets(base: Map<String, Int>, groupVolume: Int): Map<String, Int> {
         val target = groupVolume.coerceIn(0, 100).toDouble()
-        val quietest = base.values.filter { it > 0 }.minOrNull() ?: return base.mapValues { target.toInt() }
-        fun spread(f: Double) = base.mapValues { (_, v) -> (v * f).coerceIn(0.0, 100.0) }
-        var low = 0.0
-        var high = 100.0 / quietest
-        repeat(40) { val mid = (low + high) / 2; if (spread(mid).values.average() < target) low = mid else high = mid }
-        return spread(high).mapValues { Math.round(it.value).toInt() }
+        val avg = base.values.average()
+        if (base.isEmpty() || avg <= 0.0) return base.mapValues { target.toInt() }
+        if (avg >= 100.0) return base.mapValues { 100 }
+        return base.mapValues { (_, v) ->
+            val to = if (target <= avg) v * target / avg else v + (100 - v) * (target - avg) / (100 - avg)
+            Math.round(to.coerceIn(0.0, 100.0)).toInt()
+        }
     }
 
     /** Put a room in the group that plays now, or take it out again. */
     fun join(room: Speaker) {
         val lead = active ?: return
         scope.launch {
-            runCatching { call(room.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to "x-rincon:${lead.uuid}", "CurrentURIMetaData" to "") }
+            val ok = runCatching { call(room.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to "x-rincon:${lead.uuid}", "CurrentURIMetaData" to "") }.isSuccess
+            if (!ok) { fail("${room.name} didn't answer"); return@launch }
             speakers.replaceAll { if (it.uuid == room.uuid) it.copy(coordinator = lead.uuid) else it }
+            settle()
             readVolumes(); discover()
         }
     }
 
     fun leave(room: Speaker) {
         scope.launch {
-            runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }
+            val ok = runCatching { call(room.host, AVT, "BecomeCoordinatorOfStandaloneGroup", "InstanceID" to "0") }.isSuccess
+            if (!ok) { fail("${room.name} didn't answer"); return@launch }
             speakers.replaceAll { if (it.uuid == room.uuid) it.copy(coordinator = it.uuid) else it }
+            settle()
             volumes.remove(room.uuid); discover()
         }
     }
@@ -270,24 +622,65 @@ object Sonos {
     /** Position and state from the speaker; at the end of a song the queue moves on. */
     private suspend fun refresh() {
         val s = active ?: return
+        if (following) { nowPlaying(s)?.let { if (following && active?.uuid == s.uuid) showRead(it) }; return }
         runCatching {
             val pos = call(s.host, AVT, "GetPositionInfo", "InstanceID" to "0")
-            positionMs = ms(pos["RelTime"]); durationMs = ms(pos["TrackDuration"])
             val state = call(s.host, AVT, "GetTransportInfo", "InstanceID" to "0")["CurrentTransportState"]
+            val rel = ms(pos["RelTime"])
+            val now = android.os.SystemClock.elapsedRealtime()
+            // Still the song before (or its address not known yet): the line keeps waiting at the start, for at most 6 s.
+            val wait = awaiting
+            if (wait != null) {
+                val uri = pos["TrackURI"].orEmpty()
+                val old = wait.isEmpty() || (uri.isNotEmpty() && uri != wait)
+                if (old && now - awaitingSince < 6000) { heard(state == "PLAYING" || state == "TRANSITIONING"); return@runCatching }
+                awaiting = null
+                mark(rel)
+            }
+            ms(pos["TrackDuration"]).takeIf { it > 0 }?.let { durationMs = it }
             if (state == "PLAYING") heard = true
-            playing = state == "PLAYING" || state == "TRANSITIONING"
+            reallyPlaying = state == "PLAYING"
+            heard(state == "PLAYING" || state == "TRANSITIONING")
+            // The speaker counts whole seconds: only a real difference (a seek elsewhere, a stall) moves the line.
+            if (now >= quietUntil && kotlin.math.abs(positionNow() - rel) > 1500) mark(rel)
             // The song ended on the speaker: the queue moves on, which sends the next one.
             if (heard && state == "STOPPED") { heard = false; Now.next() }
         }
+        settle()
     }
 
-    private fun streamUrl(item: Item): String? = when {
-        item.key.startsWith("nd:") -> item.track.uri
-        item.key.startsWith("local:") -> Files.url("song/" + item.key.removePrefix("local:"))
-        else -> null
+    /** A song as the speaker fetches it, and its type for the speaker. */
+    private class Stream(val url: String, val mime: String)
+
+    /**
+     * Where the speaker fetches a song, as PixelPlayer does: the copy on Navidrome when there is one (a speaker fetches from
+     * the server more steadily than from a phone that may sleep), the file as it is unless the speaker can't play that
+     * (above 48 kHz, Opus, DSD: then an MP3 at 320 kbps); a song only on this phone from the phone's own little server.
+     */
+    private suspend fun streamFor(item: Item): Stream? {
+        val server = if (Prefs.offline) null else Lib.onServer(item)
+        if (server != null) {
+            val info = Navidrome.fileInfo(server)
+            val suffix = info?.format?.lowercase().orEmpty()
+            val convert = suffix in NOT_FOR_SPEAKERS || (info?.hz ?: 0) > 48_000
+            Navidrome.sonosUrl(server.key.removePrefix("nd:"), convert)?.let { return Stream(it, if (convert) "audio/mpeg" else mimeOf(suffix)) }
+        }
+        if (!item.key.startsWith("local:")) return null
+        val ext = item.track.path.substringAfterLast('.', "").lowercase()
+        return Files.url("song/" + item.key.removePrefix("local:"))?.let { Stream(it, mimeOf(ext)) }
     }
 
-    private fun didl(item: Item, url: String): String {
+    private val NOT_FOR_SPEAKERS = setOf("opus", "dsf", "dff", "dsd", "ape", "wv", "mpc", "tak")
+    private fun mimeOf(suffix: String) = when (suffix) {
+        "flac" -> "audio/flac"
+        "m4a", "mp4", "aac", "alac" -> "audio/mp4"
+        "ogg", "oga" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        "aif", "aiff" -> "audio/aiff"
+        else -> "audio/mpeg"
+    }
+
+    private fun didl(item: Item, url: String, mime: String = "audio/mpeg"): String {
         val art = when (val c = item.album.cover) {
             is String -> c
             is android.net.Uri -> if (item.album.id.startsWith("local:")) Files.url("art/" + item.album.id.removePrefix("local:")) else c.toString()
@@ -299,7 +692,7 @@ object Sonos {
             "<item id=\"${e(item.key)}\" parentID=\"spotcopy\" restricted=\"true\"><dc:title>${e(item.track.title)}</dc:title>" +
             "<dc:creator>${e(item.track.artistLine())}</dc:creator><upnp:album>${e(item.album.title)}</upnp:album>" +
             (art?.let { "<upnp:albumArtURI>${e(it)}</upnp:albumArtURI>" } ?: "") +
-            "<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:audio/mpeg:*\">${e(url)}</res></item></DIDL-Lite>"
+            "<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:$mime:*\">${e(url)}</res></item></DIDL-Lite>"
     }
 
     private const val AVT = "/MediaRenderer/AVTransport/Control|urn:schemas-upnp-org:service:AVTransport:1"

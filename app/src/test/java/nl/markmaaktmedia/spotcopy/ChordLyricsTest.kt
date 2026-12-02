@@ -1,0 +1,97 @@
+package nl.markmaaktmedia.spotcopy
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The sheet's chords moved onto the lyrics' own lines, so switching chords on changes no word. All made up. */
+class ChordLyricsTest {
+    private fun lrc(vararg lines: String) = Words(lines.mapIndexed { i, t -> Line(10_000L + i * 5_000L, t) }, synced = true)
+    private fun make(sheet: String, words: Words) = ChordLyrics.make(ChordTimeline.make(ChordPro.parse(sheet), words), words)!!
+    /** The chords of a line as "chord@word": which word of the lyric line each one lands on. */
+    private fun ChordLyrics.on(i: Int, text: String) = this[i]!!.chords.map { p -> "${p.chord}@${text.substring(p.at).substringBefore(' ').ifEmpty { "end" }}" }
+
+    @Test fun sameWordsSameLetters() {
+        val words = lrc("Paper boats along the harbour wall", "Neon fading into blue")
+        val c = make("[Am]Paper boats a[F]long the harbour [C]wall\n[G]Neon fading into [Am]blue", words)
+        assertEquals(listOf("Am@Paper", "F@long", "C@wall"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("G@Neon", "Am@blue"), c.on(1, words.lines[1].text))
+        // "a[F]long": on the second letter of "along", as in the sheet.
+        assertEquals(words.lines[0].text.indexOf("along") + 1, c[0]!!.chords[1].at)
+    }
+
+    @Test fun otherSpellingsAndAWordOnlyTheSheetHas() {
+        val words = lrc("Tonight the city sleeps", "Because you never called")
+        val c = make("[G]Tonite the city [D]sleeps\n'Cause you [C]never, ever [G]called", words)
+        assertEquals(listOf("G@Tonight", "D@sleeps"), c.on(0, words.lines[0].text))
+        // "ever" is not in the lyrics: its chord goes with the nearest word that is.
+        assertEquals(listOf("C@never", "G@called"), c.on(1, words.lines[1].text))
+    }
+
+    @Test fun oneSheetLineForTwoLyricLines() {
+        val words = lrc("Paper boats along the harbour wall", "Neon fading into blue", "Slow down")
+        val c = make("[Am]Paper boats along the harbour wall, [F]neon fading into [C]blue\n[G]Slow down", words)
+        assertEquals(listOf("Am@Paper"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("F@Neon", "C@blue"), c.on(1, words.lines[1].text))
+        assertEquals(listOf("G@Slow"), c.on(2, words.lines[2].text))
+    }
+
+    @Test fun twoSheetLinesForOneLyricLine() {
+        val words = lrc("Slow down, the road will wait", "Stay a little longer")
+        val c = make("[C]Slow down\nthe [G]road will wait\n[F]Stay a little [C]longer", words)
+        assertEquals(listOf("C@Slow", "G@road"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("F@Stay", "C@longer"), c.on(1, words.lines[1].text))
+        assertTrue(c[1]!!.before.isEmpty())
+    }
+
+    @Test fun partNamesAndChordLinesComeBetweenTheLines() {
+        val words = lrc("Your coat still on the chair", "Stay a little longer")
+        val c = make("{comment: Intro}\n[G] [D] [Em]\n\n{comment: Verse}\n[Am]Your coat still on the [F]chair\n\n{comment: Chorus}\n[C]Stay a little [G]longer\n{comment: Outro}\n[G] [D]", words)
+        assertEquals(listOf(ChordKind.Section, ChordKind.Chords, ChordKind.Section), c[0]!!.before.map { it.kind })
+        assertEquals(listOf("Chorus"), c[1]!!.before.map { it.text })
+        assertEquals(listOf(ChordKind.Section, ChordKind.Chords), c[1]!!.after.map { it.kind })
+        assertEquals(listOf("C@Stay", "G@longer"), c.on(1, words.lines[1].text))
+    }
+
+    @Test fun theSheetBreaksTwoSharedLinesElsewhere() {
+        // The sheet runs one line on into the next lyric line and puts its last word on a line of its own: that word is the
+        // end of the second lyric line, not an extra line.
+        val words = lrc("Paper boats along the harbour wall", "Neon fading into blue", "Slow down")
+        val c = make("[Am]Paper boats along the harbour [F]wall, neon fading into\n[C]blue\n[G]Slow down", words)
+        assertEquals(listOf("Am@Paper", "F@wall"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("C@blue"), c.on(1, words.lines[1].text))
+        assertTrue(c[1]!!.before.isEmpty() && c[2]!!.before.isEmpty())
+    }
+
+    @Test fun commaInTheTimes() {
+        val w = Lyrics.parse("[00:01,30]Paper boats\n[00:05.34]Neon fading\n[01:02:50]Slow down")
+        assertTrue(w.synced)
+        assertEquals(listOf(1_300L, 5_340L, 62_500L), w.lines.map { it.ms })
+        assertEquals("Paper boats", w.lines[0].text)
+    }
+
+    @Test fun tabLightsUpInItsTurn() {
+        // An intro of only tab plays from the start; a tab between two lines in the middle of the gap. Its width is known.
+        val words = lrc("Your coat still on the chair", "Stay a little longer")
+        val c = make("{comment: Intro}\n{start_of_tab}\ne|-----0-----|\nB|---1---1---|\n{end_of_tab}\n[Am]Your coat still on the [F]chair\n{start_of_tab}\ne|--3--|\n{end_of_tab}\n[C]Stay a little [G]longer", words)
+        val intro = c[0]!!.before.filter { it.kind == ChordKind.Tab }
+        // Its two lines are one block.
+        assertEquals(listOf(0L), intro.map { it.ms })
+        assertEquals(2, intro.single().text.lines().size)
+        assertEquals(listOf(12_500L), c[1]!!.before.filter { it.kind == ChordKind.Tab }.map { it.ms })
+        assertEquals(14, c.tabChars)
+    }
+
+    @Test fun aChordAfterTheLastWord() {
+        val words = lrc("Your coat still on the chair", "Stay a little longer")
+        val c = make("Your coat still on the chair [G]\n[C]Stay a little longer", words)
+        assertEquals(words.lines[0].text.length, c[0]!!.chords.single().at)
+    }
+
+    @Test fun noTimesNoLaying() {
+        val sheet = ChordPro.parse("[G]Tonight the city [D]sleeps")
+        val words = Words(listOf(Line(0, "Tonight the city sleeps")), synced = false)
+        assertNull(ChordLyrics.make(ChordTimeline.make(sheet, words), words))
+    }
+}

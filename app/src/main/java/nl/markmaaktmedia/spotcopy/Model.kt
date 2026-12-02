@@ -15,6 +15,8 @@ data class Track(
     val plays: Int = 0,
     /** Where the file sits on this phone, as "Music/Artist/Album/01 Song.mp3"; empty for a server song. */
     val path: String = "",
+    /** When the server last counted it played (seconds since 1970, Navidrome's "played"), 0 when never or unknown. */
+    val played: Long = 0,
 )
 
 data class Album(
@@ -49,6 +51,8 @@ sealed interface Art {
     data class Mix(val model: Any?, val n: Int, val tint: Long, val label: String? = null) : Art
     /** A playlist with nothing in it yet. */
     data object Blank : Art
+    /** Songs with chords: a chord grid on green. */
+    data object Chords : Art
 }
 
 /** Where a tile or a row leads. */
@@ -61,6 +65,12 @@ sealed interface Ref {
     data class Tile(val title: String) : Ref
     /** A radio: endless-feeling play from a song or an artist, made from your own library. */
     data class Radio(val seed: String, val song: Boolean) : Ref
+    /** Songs played from search results: Spotify's "Playing from search", the term typed as its name. */
+    data class Search(val query: String) : Ref
+    /** Your liked songs by one artist (the row on the artist page). */
+    data class LikedBy(val artist: String) : Ref
+    /** Every song of the library that has chords in the chords folder. */
+    data object WithChords : Ref
 
     /** As text, to keep in the app's storage. */
     fun code(): String = when (this) {
@@ -71,6 +81,9 @@ sealed interface Ref {
         is Artist -> "artist:$name"
         is Tile -> "tile:$title"
         is Radio -> (if (song) "songradio:" else "radio:") + seed
+        is Search -> "search:$query"
+        is LikedBy -> "likedby:$artist"
+        WithChords -> "chords"
     }
 
     companion object {
@@ -85,6 +98,9 @@ sealed interface Ref {
                 "tile" -> Tile(arg)
                 "radio" -> Radio(arg, false)
                 "songradio" -> Radio(arg, true)
+                "search" -> Search(arg)
+                "likedby" -> LikedBy(arg)
+                "chords" -> WithChords
                 else -> null
             }
         }

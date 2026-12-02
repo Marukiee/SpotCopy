@@ -44,7 +44,7 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /** A phone running PixelPlayer as remote player ("Use as remote player" on), reached over Bluetooth or, for tests, TCP. */
-/** [busy]: paired and has PixelPlayer's remote player, but it didn't answer (it plays for another phone or app now). */
+/** [busy]: paired and has PixelPlayer's remote player, but it didn't answer (it plays for another phone or app now): "In use" in Connect. */
 data class RemotePhone(val name: String, val address: String, val tcp: Boolean = false, val busy: Boolean = false) {
     val key get() = (if (tcp) "tcp:" else "bt:") + address
 }

@@ -1,5 +1,6 @@
 package nl.markmaaktmedia.spotcopy
 
+import kotlinx.coroutines.flow.first
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
@@ -64,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
@@ -95,6 +98,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        fastestScreen()
         access = granted()
         if (access && !Lib.scanned) rescan()
         Navidrome.restore(lifecycleScope)
@@ -102,9 +106,41 @@ class MainActivity : ComponentActivity() {
         openOnboarding(intent)
         contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, changes)
         // A screen to open straight away, for tests and screenshots: home, search, find, library, settings, login,
-        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create, onboarding:<page>.
+        // album:<id>, artist:<name>, playlist:<id>, mix:<n>, player, queue, lyrics, devices, create, onboarding:<page>,
+        // settings:<section> (a page by its name, such as updates).
         val start = intent.getStringExtra("screen") ?: "home"
-        setContent { App(start, Starts(!access, ::allow) { }, request) { request = null } }
+        InsetsGate.top = -1
+        setContent { InsetsReady { App(start, Starts(!access, ::allow) { }, request) { request = null } } }
+        // The logo Android shows on opening stays until the app knows where the status bar and the camera cutout are, so
+        // its first frame is already in place instead of jumping down a moment later (Mark, 2026-12-01). Never longer
+        // than a moment.
+        val content = findViewById<android.view.View>(android.R.id.content)
+        val opened = android.os.SystemClock.uptimeMillis()
+        content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                // Ready once the status bar's height the layout used (told by InsetsReady) is the window's.
+                val window = content.rootWindowInsets?.let { androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(it, content) }
+                val platform = window?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top
+                val go = (platform != null && InsetsGate.top == platform) || android.os.SystemClock.uptimeMillis() - opened > 800
+                if (go) content.viewTreeObserver.removeOnPreDrawListener(this)
+                return go
+            }
+        })
+        // A skipped frame may not be asked for again by itself: after the moment, ask for one.
+        content.postDelayed({ content.invalidate(); content.requestLayout() }, 850)
+    }
+
+    /**
+     * Spotify draws at 120 Hz on the Oppo (its queue measured 8.3 ms a frame); without asking, ColorOS gives an app 90 Hz.
+     * So ask for the fastest mode up to 120 Hz at the screen's current size, as Spotify gets.
+     */
+    private fun fastestScreen() {
+        val screen = (if (android.os.Build.VERSION.SDK_INT >= 30) display else null) ?: @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val now = screen.mode
+        screen.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight && it.refreshRate <= 121f }
+            .maxByOrNull { it.refreshRate }
+            ?.let { best -> window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -115,6 +151,50 @@ class MainActivity : ComponentActivity() {
 
     /** For tests and screenshots: "onboarding" or "onboarding:<page>" (welcome, music, server, login, mixes) shows that page. */
     private fun openOnboarding(intent: Intent) {
+        // For screenshots in a debug build: "spin" puts Connect's spinner on a room (by its name) for 20 s, telling the speaker nothing.
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
+            // "sonoshost": only that speaker's household (the pretend speakers on the computer), so tests never reach real ones.
+            intent.getStringExtra("sonoshost")?.let { Sonos.onlyHost = it; Sonos.discover() }
+            // Chords for screenshots: "chords" = sample or tint (the made-up sheet of Night Signal, chords green or in the
+            // words' colour), "playtitle" plays a song of this phone by its title, "chordsat" shows the chords at that
+            // millisecond, "chordpaste" opens Add chords with a made-up page from Ultimate Guitar.
+            intent.getStringExtra("chords")?.let { Chords.sample = true; Chords.allGreen = it == "green"; Chords.on = it != "off" }
+            // "chordimportdir": imports every file in that folder (one the app may read, such as its own files folder).
+            intent.getStringExtra("chordimportdir")?.let { dir ->
+                Chords.import(java.io.File(dir).listFiles().orEmpty().sortedBy { it.name }.map { f -> f.name to { runCatching { f.readText() }.getOrNull() } })
+            }
+            // "chordhistory": opens Chord history for the song that plays.
+            if (intent.getStringExtra("chordhistory") != null) Now.item?.let { Chords.history = it }
+            // "chordcard": opens that chord's card, as a tap on it does.
+            intent.getStringExtra("chordcard")?.let { Chords.card = it }
+            intent.getStringExtra("chordsat")?.toLongOrNull()?.let { Chords.at = it }
+            intent.getStringExtra("playtitle")?.let { title ->
+                lifecycleScope.launch {
+                    repeat(40) {
+                        val album = Lib.local.firstOrNull { a -> a.tracks.any { it.title == title } }
+                        if (album != null) {
+                            Now.play(Lib.open(Ref.AlbumOf(album.id)), album.tracks.indexOfFirst { it.title == title })
+                            kotlinx.coroutines.delay(1500)
+                            Chords.at?.let { Now.seekMs(it) }
+                            if (Now.playing) Now.toggle()
+                            return@launch
+                        }
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
+            }
+            if (intent.getStringExtra("chordpaste") != null) lifecycleScope.launch {
+                kotlinx.coroutines.delay(2500)
+                Now.item?.let { Chords.pasteText = Chords.PASTED; Chords.adding = it }
+            }
+            // "update": preview (a pretend 9.9.9 that runs through every step without downloading), fail or clear.
+            when (intent.getStringExtra("update")) {
+                "preview" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showPreview()
+                "fail" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showFailurePreview("No connection with GitHub")
+                "clear" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().reset()
+            }
+        }
         val s = intent.getStringExtra("screen") ?: return
         if (!s.startsWith("onboarding")) return
         val name = s.substringAfter(":", "welcome")
@@ -129,6 +209,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // New versions: at most every six hours on opening; back from "install unknown apps" the download goes on, and an
+        // install that waited for the app to come forward asks now.
+        nl.markmaaktmedia.markupdate.MarkUpdate.get().run { resume(); resumeConfirmation(); checkIfDueAsync() }
+        // The chords folder read again on coming back: sheets that arrived meanwhile (Syncthing) show up in Songs with chords.
+        Chords.reload()
+        // Listens kept while there was no connection go to the server now.
+        Scrobbles.send()
         val now = granted()
         if (now && !access) rescan()
         access = now
@@ -191,7 +278,7 @@ private fun startDest(start: String): Dest? {
         "mix" -> Dest.Page(Ref.Mix(arg.toIntOrNull() ?: 1))
         "liked" -> Dest.Page(Ref.Liked)
         "find" -> Dest.Find
-        "settings" -> Dest.Settings
+        "settings" -> Section.entries.firstOrNull { it.name.equals(arg, ignoreCase = true) }?.let { Dest.SettingsPage(it) } ?: Dest.Settings
         "login" -> Dest.Login
         "recents" -> Dest.Recents
         "stats" -> Dest.Stats
@@ -202,6 +289,22 @@ private fun startDest(start: String): Dest? {
 
 /** What the page area shows: a tab, and how deep into it. */
 private data class Screen(val tab: Int, val depth: Int, val dest: Dest?)
+
+/** The status bar's height (px) the app's layout uses now; the opening logo stays until it is the window's (see onCreate). */
+object InsetsGate {
+    @Volatile var top = -1
+}
+
+/**
+ * Tells [InsetsGate] once the insets the layout uses (the status bar with the camera cutout) are the window's: the very
+ * first frame comes before them, and everything then jumped down a moment later (Mark, 2026-12-01).
+ */
+@Composable
+private fun InsetsReady(content: @Composable () -> Unit) {
+    val top = WindowInsets.statusBars.getTop(androidx.compose.ui.platform.LocalDensity.current)
+    androidx.compose.runtime.SideEffect { InsetsGate.top = top }
+    content()
+}
 
 @Composable
 fun App(start: String, starts: Starts, request: String? = null, handled: () -> Unit = {}) {
@@ -244,6 +347,12 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     val ask = Ask.open
     var lastAsk by remember { mutableStateOf<Ask.Kind?>(null) }
     if (ask != null) lastAsk = ask
+    // A room's sheet comes from Connect and goes back there however it is closed (back, the arrow, a tap beside it).
+    var fromRoom by remember { mutableStateOf(false) }
+    LaunchedEffect(ask) {
+        if (ask is Ask.Kind.Room) fromRoom = true
+        else if (fromRoom) { fromRoom = false; if (ask == null && !Connect.open) { Connect.keepPlace = true; Connect.open = true } }
+    }
     val stack = stacks[tab]
     val sheet = menu != null || create || ask != null
 
@@ -258,7 +367,18 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             queue -> queue = false
             player -> closePlayer()
             stacks[tab].isNotEmpty() -> stacks[tab] = stacks[tab].dropLast(1)
+            tab == 2 && LibSearch.on -> LibSearch.close()
             else -> tab = 0
+        }
+    }
+    // Tapping a tab: another tab opens; the one you are on goes back to its start first, then scrolls to the top.
+    fun onTab(t: Int) {
+        when {
+            // Back to Search with only the search open: a new, empty search with the keyboard up (Spotify).
+            t != tab -> { if (t == 1 && stacks[1].lastOrNull() == Dest.Find) query = ""; tab = t }
+            stacks[tab].isNotEmpty() -> stacks[tab] = emptyList()
+            t == 2 && LibSearch.on -> LibSearch.close()
+            else -> TabTaps.tap(t)
         }
     }
     // Back closes the top layer first: a sheet, Connect, lyrics, the queue, the player, a page, then the tab goes back to Home.
@@ -283,7 +403,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         when (r) {
             "player" -> openPlayer()
             "queue" -> { openPlayer(); queue = true }
-            "lyrics" -> { openPlayer(); lyrics = true }
+            "lyrics" -> { openPlayer(); LyricsOpen.ready = false; lyrics = true }
             "devices" -> devices = true
             "home", "search", "library" -> { tab = listOf("home", "search", "library").indexOf(r); stacks[tab] = emptyList() }
             else -> startDest(r)?.let { closePlayer(); push(it) }
@@ -293,6 +413,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
     // What you open moves to the front of Home and Your Library, but only once the page covers them: otherwise the
     // tiles swap places under the finger while the page fades in (Mix 1 turned into Mix 2).
     val open: (Ref) -> Unit = { ref -> closePlayer(); queue = false; lyrics = false; push(Dest.Page(ref)); scope.launch { delay(700); Store.opened(ref) } }
+    // "Playing from search" leads back to the search, with the term it played from.
+    val openOrSearch: (Ref) -> Unit = { ref -> if (ref is Ref.Search) { closePlayer(); queue = false; lyrics = false; query = ref.query; tab = 1; stacks[1] = listOf(Dest.Find) } else open(ref) }
     val withLogin = starts.copy(connect = { push(Dest.Login) })
     val profile = { drawer = true }
     val homeList = rememberLazyListState()
@@ -329,7 +451,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         ) { s ->
             Box(Modifier.fillMaxSize().background(C.bg)) {
                 when (val d = s.dest) {
-                    is Dest.Page -> CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
+                    // A genre tile has a genre page of its own (Spotify); everything else is a list page.
+                    is Dest.Page -> genreTile(d.ref)?.let { GenreScreen(it, onBack = ::back, open = open) } ?: CollectionScreen(Lib.open(d.ref), onBack = ::back, open = open)
                     Dest.Find -> FindScreen(query, { query = it }, onBack = ::back, open = open)
                     Dest.Settings -> SettingsScreen(onBack = ::back, onAccount = { push(Dest.Account) }, onSection = { push(Dest.SettingsPage(it)) }, onSearch = { push(Dest.SettingsSearch) })
                     is Dest.SettingsPage -> SettingsSection(d.section, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = { push(Dest.Account) }, starts = starts, onSearch = { push(Dest.SettingsSearch) })
@@ -339,17 +462,18 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                     Dest.Stats -> StatsScreen(onBack = ::back, open = open)
                     Dest.Account -> SettingsSection(Section.Account, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = {}, starts = starts)
                     null -> when (s.tab) {
-                        1 -> SearchScreen(searchList, open, onFind = { push(Dest.Find) }, onProfile = profile)
-                        2 -> LibraryScreen(libraryList, open, onSearch = { tab = 1; stacks[1] = listOf(Dest.Find) }, onCreate = { Ask.open = Ask.Kind.NewPlaylist(emptyList()) }, onProfile = profile, start = withLogin)
-                        else -> HomeScreen(homeList, open, onProfile = profile, start = withLogin)
+                        // Tapping the field starts a new search, empty and with the keyboard up (Spotify); back from a result keeps it.
+                        1 -> SearchScreen(searchList, open, onFind = { query = ""; push(Dest.Find) }, onProfile = profile)
+                        2 -> LibraryScreen(libraryList, open, onCreate = { Ask.open = Ask.Kind.NewPlaylist(emptyList()) }, onProfile = profile, start = withLogin)
+                        else -> HomeScreen(homeList, open, onProfile = profile, start = withLogin, onRecents = { push(Dest.Recents) })
                     }
                 }
             }
         }
-        if (wide) Rail(tab, onTab = { if (it == tab) stacks[tab] = emptyList() else tab = it }, onOpenPlayer = ::openPlayer, onDevices = { devices = true }, open = open)
+        if (wide) Rail(tab, onTab = ::onTab, onOpenPlayer = ::openPlayer, onDevices = { devices = true }, open = open)
         else BottomBar(
             tab,
-            onTab = { if (it == tab) stacks[tab] = emptyList() else tab = it },
+            onTab = ::onTab,
             onOpenPlayer = ::openPlayer,
             onPull = ::pull,
             onRelease = ::release,
@@ -360,20 +484,38 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         // Only the drawing moves, not where touches land: a finger dragging the player down keeps its full distance.
         if (sheetUp.value > 0f && Now.item != null) Box(Modifier.fillMaxSize().drawWithContent { translate(top = (1f - sheetUp.value) * size.height) { this@drawWithContent.drawContent() } }) {
             PlayerScreen(
-                onClose = ::closePlayer, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { lyrics = true },
-                pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = open,
+                onClose = ::closePlayer, onDevices = { devices = true }, onQueue = { queue = true }, onLyrics = { LyricsOpen.ready = false; lyrics = true },
+                pulled = { sheetUp.value < 1f || sheetUp.isRunning }, onPull = ::pull, onRelease = ::release, open = openOrSearch,
             )
         }
         // Today's mixes to Navidrome when that's on: once the library has been read, and again each time it's read.
         LaunchedEffect(Prefs.mixSync, Navidrome.lastRead, Lib.mixes) { if (Prefs.mixSync) MixSync.soon() }
+        // The server's similar artists for the artists you play most, once the library has been read (kept a month).
+        LaunchedEffect(Navidrome.lastRead) { if (Navidrome.connected) { Similar.wantMost(Lib.artists); Scrobbles.send() } }
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
         Connect.settings = { s -> closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(s)) }
         ConnectSheet(open = devices, onClose = { devices = false })
         // The lyrics page grows out of the lyrics card in the player and shrinks back into it (Mark prefers that to
         // Spotify's page that is simply there).
         val grow = remember { Animatable(0f) }
-        LaunchedEffect(lyrics) { grow.animateTo(if (lyrics) 1f else 0f, androidx.compose.animation.core.tween(if (lyrics) 380 else 300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
-        if ((lyrics || grow.value > 0f) && Now.item != null) Grow(grow.value, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = grow.value) }
+        LaunchedEffect(lyrics) {
+            if (lyrics) {
+                // The page is built first, out of sight, and stands at the line being sung; then it grows, so no frame is lost.
+                kotlinx.coroutines.withTimeoutOrNull(600) { androidx.compose.runtime.snapshotFlow { LyricsOpen.ready }.first { it } }
+                grow.animateTo(1f, androidx.compose.animation.core.tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            } else {
+                // Chords on the page fold away first, so the lines shrink back into the card where they belong.
+                if (LyricsOpen.chordsOpen && grow.value >= 1f) { LyricsOpen.closing = true; kotlinx.coroutines.delay(230) }
+                grow.animateTo(0f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                LyricsOpen.closing = false
+            }
+        }
+        // Read through a lambda and a derived state, so the app isn't built again on every frame of the animation.
+        val lyricsShown by remember { androidx.compose.runtime.derivedStateOf { lyrics || grow.value > 0f } }
+        if (lyricsShown && Now.item != null) Grow({ grow.value }, LyricsOpen.from) { LyricsScreen(onClose = { lyrics = false }, reveal = { grow.value }) }
+        Chords.adding?.let { AddChordsPage(it) { Chords.adding = null } }
+        Chords.imported?.let { ChordImportPage(it) { Chords.imported = null } }
+        Chords.history?.let { ChordHistoryPage(it) { Chords.history = null } }
         AnimatedVisibility(sheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
             // Lighter as a sheet is dragged down, as Spotify's.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { devices = false; create = false; Menus.open = null; Ask.open = null })
@@ -386,20 +528,43 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
             ProfilePanel { d -> drawer = false; push(d) }
         }
         OnboardingScreen(starts)
-        Toaster(Modifier.align(Alignment.BottomCenter))
+        // What a list page opens over everything: Add to this playlist, Edit playlist, Sort and removing a download.
+        PageLayers()
+        // A new version as a sheet: over a dark scrim, Not now when it is tapped or dragged away.
+        val update = rememberUpdate()
+        val updateSheet = update.visible
+        AnimatedVisibility(updateSheet, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { if (update.phase == UpdatePhase.Rest) update.later() })
+        }
+        Slide(updateSheet, onDismiss = { update.later() }) { UpdateSheetContent(update) }
+        // Above every sheet, as Spotify's messages always are.
+        Toaster(Modifier.align(Alignment.BottomCenter).zIndex(1f))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }
+        // How to play a chord, from a tap on it in the lyrics; back closes it.
+        val card = Chords.card
+        var lastCard by remember { mutableStateOf<String?>(null) }
+        if (card != null) lastCard = card
+        androidx.activity.compose.BackHandler(enabled = card != null) { Chords.card = null }
+        // Over the same dark scrim as every sheet; a tap beside the card closes it (Mark, 2026-11-30).
+        AnimatedVisibility(card != null, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - SheetDrag.shown }.background(Color.Black.copy(alpha = 0.7f)).tap { Chords.card = null })
+        }
+        Slide(card != null, onDismiss = { Chords.card = null }) { lastCard?.let { ChordCardSheet(it) } }
     }
     }
 }
 
 /** Shows [content] clipped to a rounded box that grows from [from] (or the lower part of the screen) to the whole screen. */
 @Composable
-private fun Grow(progress: Float, from: androidx.compose.ui.geometry.Rect?, content: @Composable () -> Unit) {
+private fun Grow(progressOf: () -> Float, from: androidx.compose.ui.geometry.Rect?, content: @Composable () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val corner = with(density) { 12.dp.toPx() }
     Box(
         Modifier.fillMaxSize().drawWithContent {
+            val progress = progressOf()
+            // Still being built (it hasn't started growing): nothing over the card yet.
+            if (progress <= 0f) return@drawWithContent
             val full = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
             val start = from ?: androidx.compose.ui.geometry.Rect(0f, size.height * 0.6f, size.width, size.height)
             fun mix(a: Float, b: Float) = a + (b - a) * progress

@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,24 +76,133 @@ private fun PageTop(title: String, onBack: () -> Unit) {
     }
 }
 
-/** What you opened and played last, newest first. */
+/** What you opened and played last, newest first, under a heading per day as on Spotify: Today, Yesterday, then dates. */
 @Composable
 fun RecentsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
-    val list = Store.recents.mapNotNull(Lib::find)
+    // Once each: the Liked Songs tile from Search and Liked Songs itself are the same page.
+    val pages = Store.recents.mapNotNull(Lib::find).distinctBy { it.ref }
+    // Songs too, as Spotify's Recents (Mark, 2026-12-02): each once, when it was played last, here or (by Navidrome's
+    // count) in another app; the phone's copy where there is one. A song played from a playlist, album or radio shows
+    // under it ("you play songs from a playlist too"); a song played on its own, or from before the app kept where it was
+    // played from, stands alone.
+    val songs = remember(Store.songPlays.size, Lib.all.size) { playedSongs() }
+    val blocks = remember(pages, songs) { recentBlocks(pages, songs) }
+    val days = blocks.groupBy { dayOf(it.at) }
+    val opened = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     Column(Modifier.fillMaxSize().background(C.bg)) {
         PageTop("Recents", onBack)
-        if (list.isEmpty()) Txt("What you play shows up here.", 15f, Modifier.padding(24.dp), color = C.sub)
+        if (blocks.isEmpty()) Txt("What you play shows up here.", 15f, Modifier.padding(24.dp), color = C.sub)
         LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
-            items(list, key = { it.ref.code() }) { c ->
-                Row(Modifier.fillMaxWidth().press(0.98f) { open(c.ref) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ArtView(c.art, 64.dp, if (c.kind == Kind.Artist) 32.dp else 4.dp)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Txt(c.title, 16f)
-                        Txt(c.subtitle, 13.5f, color = C.sub)
+            days.forEach { (day, group) ->
+                item(key = "day/$day") { Txt(day, 16f, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), weight = Bold) }
+                group.forEach { b ->
+                    val page = b.page
+                    if (page != null) item(key = "page/$day/${page.ref.code()}") {
+                        Row(Modifier.fillMaxWidth().press(0.98f) { open(page.ref) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ArtView(page.art, 64.dp, if (page.kind == Kind.Artist) 32.dp else 4.dp)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Txt(page.title, 16f)
+                                Txt(page.subtitle, 13.5f, color = C.sub)
+                            }
+                        }
+                    }
+                    // Under a page at most four songs, the rest behind "more songs"; songs on their own each as a line.
+                    val all = b.songs
+                    val blockKey = "$day/${page?.ref?.code() ?: all.first().first.key}"
+                    val shown = if (page == null || opened[blockKey] == true) all else all.take(4)
+                    items(shown, key = { "song/$blockKey/${it.first.key}" }) { (item, _) -> SongLine(item, under = page != null) }
+                    if (page != null && opened[blockKey] != true && all.size > 4) item(key = "more/$blockKey") {
+                        Row(Modifier.fillMaxWidth().press(0.98f) { opened[blockKey] = true }.padding(start = 40.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Txt("+ ${all.size - 4} more songs", 14f, color = C.sub)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** A song in Recents: its cover, title and "Song • artist"; under its playlist a little in and smaller. Tap plays it. */
+@Composable
+private fun SongLine(item: Item, under: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().press(0.98f) {
+            // Plays from its album, so what comes after is the rest of the album.
+            val album = Lib.open(Ref.AlbumOf(item.album.id))
+            Now.play(album, album.items.indexOfFirst { it.key == item.key }.coerceAtLeast(0))
+        }.padding(start = if (under) 40.dp else 12.dp, top = if (under) 4.dp else 8.dp, bottom = if (under) 4.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(item.album.cover, if (under) 44.dp else 64.dp, 4.dp)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Txt(item.track.title, if (under) 15f else 16f, color = if (Now.item?.key == item.key) C.green else C.text)
+            Txt((if (under) "" else "Song \u2022 ") + item.track.artistLine(), 13.5f, color = C.sub)
+        }
+        Box(Modifier.size(48.dp).label("More").press(0.9f) { Menus.open = Menu(item = item) }, contentAlignment = Alignment.Center) { Icon(G.MoreVert, 16.dp, C.sub) }
+    }
+}
+
+/** A block of Recents: a page you opened or played from, with the songs you played from it that day, or songs on their own. */
+private class Block(val page: Collection?, val songs: List<Pair<Item, Long>>, val at: Long?)
+
+/**
+ * The blocks of Recents: per day, a page with the songs played from it that day (a page's time is its latest song, or
+ * when it was opened); each song played on its own a block of one. Newest first.
+ */
+private fun recentBlocks(pages: List<Collection>, songs: List<Pair<Item, Long>>): List<Block> {
+    fun day(at: Long?) = dayOf(at)
+    val byCode = pages.associateBy { it.ref.code() }
+    val out = mutableListOf<Block>()
+    val withPage = HashMap<Pair<String, String>, MutableList<Pair<Item, Long>>>()
+    for ((item, at) in songs) {
+        val code = Store.playedFrom[item.key] ?: Store.playedFrom[Lib.onServer(item)?.key ?: ""]
+        val ref = code?.let(Ref::parse)?.takeIf { it !is Ref.Search }
+        val page = ref?.let { byCode[it.code()] ?: Lib.find(it) }
+        if (page == null) out += Block(null, listOf(item to at), at)
+        else withPage.getOrPut(day(at) to page.ref.code()) { mutableListOf() } += item to at
+    }
+    val used = HashSet<Pair<String, String>>()
+    for ((k, list) in withPage) {
+        val page = byCode[k.second] ?: Ref.parse(k.second)?.let(Lib::find) ?: continue
+        out += Block(page, list.sortedByDescending { it.second }, list.maxOf { it.second })
+        used += k
+    }
+    // Pages opened without a song played from them that day.
+    for (p in pages) {
+        val at = Store.openedAt[p.ref.code()]
+        if ((day(at) to p.ref.code()) !in used) out += Block(p, emptyList(), at)
+    }
+    return out.sortedByDescending { it.at ?: 0L }
+}
+
+/**
+ * Every song played, once, with when it was played last: here (Store.lastPlayed) or by Navidrome's count of the server's
+ * songs (its "played", read only), the latest of the two; the phone's copy where there is one. At most the last 300.
+ */
+private fun playedSongs(): List<Pair<Item, Long>> {
+    val latest = HashMap<String, Pair<Item, Long>>()
+    fun add(item: Item, at: Long) {
+        if (at <= 0) return
+        val here = Lib.here(item)
+        val known = latest[here.key]
+        if (known == null || known.second < at) latest[here.key] = here to at
+    }
+    Store.lastPlayed.forEach { (key, at) -> Lib.item(key)?.let { add(it, at) } }
+    Lib.all.forEach { if (it.track.played > 0) add(it, it.track.played) }
+    return latest.values.sortedByDescending { it.second }.take(300)
+}
+
+/** The heading for a day: "Today", "Yesterday", else the date; what was opened before the app kept times is "Earlier". */
+private fun dayOf(seconds: Long?): String {
+    if (seconds == null) return "Earlier"
+    val zone = java.time.ZoneId.systemDefault()
+    val day = java.time.Instant.ofEpochSecond(seconds).atZone(zone).toLocalDate()
+    val today = java.time.LocalDate.now(zone)
+    return when {
+        day == today -> "Today"
+        day == today.minusDays(1) -> "Yesterday"
+        day.year == today.year -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
+        else -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy", java.util.Locale.ENGLISH))
     }
 }
 

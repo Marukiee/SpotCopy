@@ -29,8 +29,8 @@ enum class G(val aspect: Float = 1f) {
     Shuffle(160f / 146f), Loop(160f / 148f), Prev, Next, Queue, Connect(160f / 150f),
     AddCircle, Check, Play, Pause, More, MoreVert, Back, Down, Share, Download, Sort, Grid, Pin,
     Speaker, Phone, Heart, Bars, Clock, Settings, Plus, Close, Note, Person, Disc, SearchField, Radio, Expand, AddQueue(160f / 150f), Moon, Tick(1.3f), Downloaded, Handle, Timer, Checkbox, CheckSmall, CloseSmall, Trash, SwipeQueue, DevicePhone(74f / 106f), DeviceSpeaker, DeviceGroup, Bluetooth, Dots, Chevron, LyricsTile(59f / 53f), Stats, Recents, Gear(63f / 62f),
-    SetAccount, SetContent(19f / 42f), SetPlayback(61f / 59f), SetDevices(63f / 53f), SetOffline, SetQuality(53f / 58f), SetAbout,
-    SetPrivacy(47f / 56f), DataSaver(53f / 48f), OfflineTile(59f / 57f), PrivateTile(63f / 55f), Pencil, Link(56f / 57f), Queued, Code,
+    SetAccount, SetContent(19f / 42f), SetPlayback(61f / 59f), SetDevices(63f / 53f), SetOffline, SetQuality(53f / 58f), SetAbout, SetUpdates,
+    SetPrivacy(47f / 56f), DataSaver(53f / 48f), OfflineTile(59f / 57f), PrivateTile(63f / 55f), Pencil, Link(56f / 57f), Queued, Code, ListView,
 }
 
 /**
@@ -312,6 +312,8 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawLine(c, n(0.7f, 0.12f), n(0.7f, 0.88f), lw, StrokeCap.Round)
             stroke(Path().apply { moveTo(0.5f * w, 0.68f * h); lineTo(0.7f * w, 0.88f * h); lineTo(0.9f * w, 0.68f * h) }, c, lw)
         }
+        // Your Library's switch back to the list: three bars as thick as the middle bar of the sort icon (not traced).
+        G.ListView -> for (y in listOf(0.06f, 0.44f, 0.82f)) drawRect(c, n(0f, y), Size(w, 0.12f * h))
         G.Grid -> {
             val lw = line(0.09f)
             for (x in listOf(0.06f, 0.56f)) for (y in listOf(0.06f, 0.56f))
@@ -360,6 +362,14 @@ private fun DrawScope.draw(kind: G, c: Color, back: Color) {
             drawCircle(c, w * 0.15f, center, style = Stroke(lw))
             for (i in 0 until 8) rotate(i * 45f) { drawLine(c, n(0.5f, 0.06f), n(0.5f, 0.2f), lw * 1.6f, StrokeCap.Round) }
             drawCircle(c, w * 0.32f, center, style = Stroke(lw))
+        }
+        G.SetUpdates -> {
+            // A round arrow, in the line of Spotify's settings icons: open at the top right, the head pointing on.
+            val lw = line(0.085f)
+            val r = w * 0.42f
+            drawArc(c, -30f, 300f, false, topLeft = Offset(center.x - r, center.y - r), size = androidx.compose.ui.geometry.Size(2 * r, 2 * r), style = Stroke(lw, cap = StrokeCap.Round))
+            val top = center.y - r
+            stroke(Path().apply { moveTo(center.x - 0.03f * w, top - 0.15f * h); lineTo(center.x + 0.12f * w, top); lineTo(center.x - 0.03f * w, top + 0.15f * h) }, c, lw)
         }
     }
 }

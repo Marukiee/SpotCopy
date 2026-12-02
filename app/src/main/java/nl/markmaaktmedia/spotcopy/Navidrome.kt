@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * A Navidrome (or any Subsonic) server: log in, read the whole library, stream, covers and lyrics, and keep your
- * playlists and stars (likes) in step with it, as PixelPlayer does. It only writes when you change a playlist or a like
- * yourself; no scrobbles. The password is never stored,
+ * playlists and stars (likes) in step with it, as PixelPlayer does. It writes when you change a playlist or a like
+ * yourself, and the songs you listened to (Scrobbles, as PixelPlayer and the Mac do). The password is never stored,
  * only a salted token, and urls with that token are never logged.
  */
 object Navidrome {
@@ -182,7 +182,10 @@ object Navidrome {
                         year = (a?.optInt("year") ?: first.optInt("year")).takeIf { it > 0 }?.toString() ?: "",
                         cover = (a?.optString("coverArt") ?: first.optString("coverArt")).ifBlank { null }?.let { cover(it) },
                         tracks = list.map { s ->
-                            Track("nd:" + s.getString("id"), s.optString("title"), s.optInt("duration"), s.optString("artist"), s.optInt("track"), stream(s.getString("id")), s.optInt("playCount"))
+                            Track(
+                                "nd:" + s.getString("id"), s.optString("title"), s.optInt("duration"), s.optString("artist"), s.optInt("track"), stream(s.getString("id")), s.optInt("playCount"),
+                                played = s.optString("played").takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() } ?: 0,
+                            )
                         }.sortedWith(compareBy({ it.number }, { it.title })),
                         local = false,
                         genre = a?.optString("genre")?.ifBlank { null } ?: first.optString("genre"),
@@ -220,7 +223,7 @@ object Navidrome {
                         JSONObject().put("id", a.id).put("title", a.title).put("artist", a.artist).put("year", a.year)
                             .put("cover", (a.cover as? String)?.toHttpUrlOrNull()?.queryParameter("id").orEmpty()).put("genre", a.genre).put("added", a.added)
                             .put("tracks", org.json.JSONArray(a.tracks.map { t ->
-                                JSONObject().put("key", t.key).put("title", t.title).put("seconds", t.seconds).put("artist", t.artist).put("number", t.number).put("plays", t.plays)
+                                JSONObject().put("key", t.key).put("title", t.title).put("seconds", t.seconds).put("artist", t.artist).put("number", t.number).put("plays", t.plays).put("played", t.played)
                             }))
                     }))
                     .put("starred", JSONObject(starred as Map<*, *>))
@@ -250,7 +253,7 @@ object Navidrome {
                     cover = a.optString("cover").ifBlank { null }?.let { cover(it) },
                     tracks = List(tracks.length()) { j ->
                         val t = tracks.getJSONObject(j)
-                        Track(t.getString("key"), t.optString("title"), t.optInt("seconds"), t.optString("artist"), t.optInt("number"), stream(t.getString("key").removePrefix("nd:")), t.optInt("plays"))
+                        Track(t.getString("key"), t.optString("title"), t.optInt("seconds"), t.optString("artist"), t.optInt("number"), stream(t.getString("key").removePrefix("nd:")), t.optInt("plays"), played = t.optLong("played"))
                     },
                     local = false, genre = a.optString("genre"), added = a.optLong("added"),
                 )
@@ -303,6 +306,68 @@ object Navidrome {
         val problem = write("updatePlaylist", "playlistId" to id, "name" to name)
         if (problem == null) playlists = playlists.map { if (it.id == id) it.copy(name = name) else it }
         return problem
+    }
+
+    /**
+     * An edited playlist (songs moved or taken out), saved when you tap Save: createPlaylist with the playlist's id puts
+     * these songs in, in this order, and keeps its name, comment and who can see it.
+     */
+    suspend fun replacePlaylistSongs(id: String, keys: List<String>, was: List<String>): String? {
+        // Only when the playlist is still as the edit started: changed meanwhile (on the Mac, in PixelPlayer), it isn't overwritten.
+        val now = playlistSongs(id) ?: return "Can't reach your Navidrome server right now."
+        if (now != was) {
+            playlists = playlists.map { if (it.id == id) it.copy(songs = now) else it }
+            return "This playlist changed on Navidrome meanwhile. Open Edit again to see it."
+        }
+        val problem = write("createPlaylist", "playlistId" to id, *ids(keys).map { "songId" to it }.toTypedArray())
+        if (problem == null) playlists = playlists.map { if (it.id == id) it.copy(songs = keys.filter { k -> k.startsWith("nd:") }) else it }
+        return problem
+    }
+
+    /** A playlist's songs as the server has them right now, or null when it can't be asked. Reads only. */
+    private suspend fun playlistSongs(id: String): List<String>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            val answer = get(base, user, token, salt, "getPlaylist", "id" to id)
+            if (answer?.optString("status") != "ok") return@runCatching null
+            val entries = answer.optJSONObject("playlist")?.optJSONArray("entry")
+            if (entries == null) emptyList() else List(entries.length()) { "nd:" + entries.getJSONObject(it).getString("id") }
+        }.getOrNull()
+    }
+
+    /** What a scrobble came to: sent, refused for good (this listen only), or to try again later. */
+    enum class Sent { Done, Refused, Later }
+
+    /**
+     * Tells the server a song was listened to, from [startedAtMs] (Subsonic "scrobble", submission). No connection or a
+     * login that stopped working: try later; anything else the server refuses is about this one listen.
+     */
+    suspend fun scrobble(id: String, startedAtMs: Long): Sent = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext Sent.Later
+        val answer = runCatching { get(base, user, token, salt, "scrobble", "id" to id, "time" to "$startedAtMs", "submission" to "true") }.getOrNull()
+            ?: return@withContext Sent.Later
+        if (answer.optString("status") == "ok") return@withContext Sent.Done
+        val code = answer.optJSONObject("error")?.optInt("code") ?: 0
+        if (code in 40..59) Sent.Later else Sent.Refused
+    }
+
+    /**
+     * The artists the server finds alike an artist (Navidrome asks Last.fm), only ones in the library, most alike first;
+     * null when it can't be asked. Reads only.
+     */
+    suspend fun similarArtists(name: String): List<String>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            val found = get(base, user, token, salt, "search3", "query" to name, "artistCount" to "5", "albumCount" to "0", "songCount" to "0")
+            if (found?.optString("status") != "ok") return@runCatching null
+            val artists = found.optJSONObject("searchResult3")?.optJSONArray("artist") ?: return@runCatching emptyList<String>()
+            val id = (0 until artists.length()).map { artists.getJSONObject(it) }.firstOrNull { it.optString("name").equals(name, ignoreCase = true) }?.optString("id")
+                ?: return@runCatching emptyList<String>()
+            val info = get(base, user, token, salt, "getArtistInfo2", "id" to id, "count" to "30", "includeNotPresent" to "false")
+            if (info?.optString("status") != "ok") return@runCatching null
+            val similar = info.optJSONObject("artistInfo2")?.optJSONArray("similarArtist") ?: return@runCatching emptyList<String>()
+            (0 until similar.length()).map { similar.getJSONObject(it).optString("name") }.filter { it.isNotBlank() }
+        }.getOrNull()
     }
 
     /** Forget the copy of the library saved on this phone (Developer options); the next read starts from nothing. */
@@ -362,6 +427,15 @@ object Navidrome {
     fun stream(id: String) = (if (quality > 0) url(server!!, user, token, salt, "stream", "id" to id, "maxBitRate" to "$quality", "format" to "mp3")
         else url(server!!, user, token, salt, "stream", "id" to id)).toString()
     fun cover(id: String) = url(server!!, user, token, salt, "getCoverArt", "id" to id, "size" to "600").toString()
+    /**
+     * A song as a Sonos speaker fetches it: the file as it is (so it stays lossless), or, for what a speaker can't play
+     * (above 48 kHz, Opus, DSD and the like), an MP3 at 320 kbps, as PixelPlayer does. Reads only.
+     */
+    fun sonosUrl(id: String, mp3: Boolean): String? = server?.let {
+        (if (mp3) url(it, user, token, salt, "stream", "id" to id, "maxBitRate" to "320", "format" to "mp3") else url(it, user, token, salt, "stream", "id" to id, "format" to "raw")).toString()
+    }
+    /** The song's own file as it is on the server (Subsonic "download": never transcoded), for a copy on this phone. Reads only. */
+    fun downloadUrl(id: String): String? = server?.let { url(it, user, token, salt, "download", "id" to id).toString() }
 
     /** What the server knows about a song's file: format, bit rate, sample rate, bit depth and size. Reads only. */
     suspend fun fileInfo(item: Item): FileInfo? = withContext(Dispatchers.IO) {
@@ -373,6 +447,15 @@ object Navidrome {
         }.getOrNull()
     }
 
+    /** An album's release date (OpenSubsonic) as year, month and day (0 when not known), or null. Reads only. */
+    suspend fun releaseDate(albumId: String): Triple<Int, Int, Int>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            get(base, user, token, salt, "getAlbum", "id" to albumId.removePrefix("nd:"))?.optJSONObject("album")?.optJSONObject("releaseDate")
+                ?.let { d -> Triple(d.optInt("year"), d.optInt("month"), d.optInt("day")).takeIf { it.first > 0 } }
+        }.getOrNull()
+    }
+
     /** ReplayGain the server knows for a song (OpenSubsonic), as loudness (LUFS) and peak; null when it has none. Reads only. */
     suspend fun replayGain(item: Item): Pair<Float, Float>? = withContext(Dispatchers.IO) {
         val base = server ?: return@withContext null
@@ -381,6 +464,12 @@ object Navidrome {
                 if (!rg.has("trackGain")) null else (-18f - rg.optDouble("trackGain").toFloat()) to rg.optDouble("trackPeak", 1.0).toFloat()
             }
         }.getOrNull()
+    }
+
+    /** A song as the server describes it (OpenSubsonic artists and contributors, for the credits in the player). Reads only. */
+    suspend fun song(item: Item): JSONObject? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching { get(base, user, token, salt, "getSong", "id" to item.key.removePrefix("nd:"))?.optJSONObject("song") }.getOrNull()
     }
 
     /** Lyrics the server keeps for a song: synced (OpenSubsonic) when it has them, else plain. */
