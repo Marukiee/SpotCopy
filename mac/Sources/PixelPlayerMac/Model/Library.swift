@@ -548,7 +548,9 @@ final class Library {
         } else if Debug.active, env["PP_MUSIC_FOLDER"] != nil {
             // A scripted run against a music folder and no server: the live app as it is with only local files.
             Task { await scanLocal() }
-        } else if Debug.active {
+        } else if Debug.active || env["PP_TRY"] != nil {
+            // PP_TRY=1: the made-up music to click through by hand, with the pointer working as usual (a scripted run
+            // turns hovering off).
             loadSample()
         } else if let settings = ServerSettings.saved, let config = settings.config {
             client = SubsonicClient(config: config)
