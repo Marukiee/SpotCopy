@@ -44,6 +44,14 @@ Je hebt JDK 21 nodig en de Android SDK met platform 37.
 ./gradlew :app:assembleDebug
 ```
 
+Spotify-nummers spelen op de telefoon via de Spotify-app, met Spotify's App Remote SDK. Dat bestand is van Spotify en staat niet in deze repository; haal het een keer op (gecontroleerd met een checksum) voordat je bouwt:
+
+```bash
+sh tools/fetch_spotify_sdk.sh
+```
+
+Zonder dat bestand werkt een debug-build gewoon, alleen spelen Spotify-nummers dan niet op de telefoon; een release-build stopt en zegt waarom.
+
 De APK komt in `app/build/outputs/apk/debug/`. Wil je hem op een emulator proberen zonder echte muziek, lees dan [docs/SAMPLE.md](docs/SAMPLE.md). Wat er nog komt staat in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Licentie

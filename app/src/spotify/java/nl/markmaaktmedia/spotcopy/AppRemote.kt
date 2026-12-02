@@ -44,7 +44,11 @@ object AppRemote {
             onState(EngineState(track.uri ?: "", s.isPaused, s.playbackPosition, track.duration, s.playbackSpeed))
         }
 
-        override fun play(uri: String) { if (uri.startsWith(Spotify.TRACK)) remote?.playerApi?.play(uri) }
+        override fun play(uri: String) {
+            if (!uri.startsWith(Spotify.TRACK)) return
+            // A refusal (no Premium, a song not available here) only shows in the log; the bridge notices it doesn't start.
+            remote?.playerApi?.play(uri)?.setErrorCallback { e -> android.util.Log.w("SpotifyApp", "play refused: ${e.javaClass.simpleName} ${e.message}") }
+        }
         override fun pause() { remote?.playerApi?.pause() }
         override fun resume() { remote?.playerApi?.resume() }
         override fun seek(ms: Long) { remote?.playerApi?.seekTo(ms.coerceAtLeast(0)) }
