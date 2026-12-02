@@ -1,4 +1,5 @@
 import SwiftUI
+import PixelPlayerKit
 import CoreImage
 
 // MARK: Player bar
@@ -449,7 +450,8 @@ struct FullScreenPlayer: View {
 /// into another order, and every change moves the rows around instead of jumping.
 struct QueueInspector: View {
     @Environment(PlayerModel.self) private var model
-    @LocalState private var tab: Tab = .upNext
+    /// A scripted run can open on Recently played: PP_QUEUE_TAB=history.
+    @LocalState private var tab: Tab = Debug.active && ProcessInfo.processInfo.environment["PP_QUEUE_TAB"] == "history" ? .history : .upNext
     /// Where a dragged song would land, for the green line Spotify shows there: "user:<id>" or "next:<id>" before that
     /// song, "user:end" or "next:end" at the end of that part.
     @LocalState private var dropTarget: String?
@@ -584,22 +586,36 @@ struct QueueInspector: View {
 
     // MARK: History
 
+    /// Everything you played, kept over launches: each song once, at its last play here or in another app (Navidrome),
+    /// by day, newest first, as SpotCopy's Recents (Mark, 2026-12-02). A click plays the song from its album.
     private var history: some View {
-        let played = Array(Playback.shared.history.reversed().prefix(50))
+        let entries = ListenHistory.shared.entries
+        let songs = Dictionary(entries.map { ($0.song.id, $0.song) }, uniquingKeysWith: { first, _ in first })
+        let days = PlayHistory.byDay(entries.map { PlayHistory.Entry(id: $0.song.id, at: $0.at) })
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
-                if played.isEmpty {
+                if entries.isEmpty {
                     QueueEmpty(symbol: "queue", title: "Nothing played yet", text: "Songs you played show up here.")
                 } else {
-                    QueueHeading(text: "Played before")
-                    ForEach(Array(played.enumerated()), id: \.offset) { _, song in
-                        QueueRow(song: song, play: { model.play(song) })
+                    ForEach(days, id: \.day) { day in
+                        QueueHeading(text: day.day)
+                        ForEach(day.entries, id: \.id) { entry in
+                            if let song = songs[entry.id] {
+                                QueueRow(song: song, play: { playFromAlbum(song) }, playing: song.id == model.current.id)
+                            }
+                        }
                     }
                 }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 90)
         }
+    }
+
+    /// From its album, so what comes after is the rest of the album, as on Android.
+    private func playFromAlbum(_ song: Song) {
+        let album = Library.shared.songs(for: .album(song.album.id))
+        model.play(song, in: album.contains { $0.id == song.id } ? album : [song])
     }
 }
 
@@ -687,6 +703,8 @@ struct QueueRow: View {
     let song: Song
     var remove: (() -> Void)? = nil
     var play: (() -> Void)? = nil
+    /// In Recently played: the song that plays now has a green title.
+    var playing = false
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
@@ -712,7 +730,7 @@ struct QueueRow: View {
             .buttonStyle(PressStyle())
             .help("Play \(song.title)")
             VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).font(.mix(16))
+                Text(song.title).font(.mix(16)).foregroundStyle(playing ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                 LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(PP.subdued)
             }
             .lineLimit(1)

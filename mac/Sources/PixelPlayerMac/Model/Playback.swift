@@ -72,6 +72,8 @@ final class Playback {
         model.current = song
         model.position = seconds
         guard !Library.shared.isSample else { return }
+        // To the top of Recently played (Mark, 2026-12-02).
+        ListenHistory.shared.record(song)
         model.saveNowPlaying()
         // On a phone the phone plays; the Mac only tells it what.
         if RemoteController.shared.controlsPlayback { SpotifyAppPlayer.shared.stop(); RemoteController.shared.userChangedTrack(); return }

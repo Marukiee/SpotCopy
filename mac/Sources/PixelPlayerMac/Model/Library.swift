@@ -510,6 +510,13 @@ final class Library {
 
     func song(id: String) -> Song? { songByID[id] ?? songs.first { $0.id == id } ?? SpotifyAccount.shared.songs[id] }
 
+    /// The id the library shows for a song: itself, or the copy on this Mac of a server song; nil when it is gone.
+    func shownID(for id: String) -> String? {
+        if songByID[id] != nil || SpotifyAccount.shared.songs[id] != nil { return id }
+        if let local = localByServerID[id], songByID[local] != nil { return local }
+        return nil
+    }
+
     /// The library's own, newest copy of a song: a song kept from before the server's list came in (the queue restored at
     /// launch) then knows its server copy. A server song that now plays from a local copy becomes that copy.
     func fresh(_ song: Song) -> Song {
