@@ -27,6 +27,8 @@ struct RouteContent: View {
                 TrackListPage(header: TrackHeader(kind: "Playlist", title: "Liked Songs", meta: Library.shared.isSample ? "141 songs, 9 hr 12 min" : Library.summary(Library.shared.liked),
                                                   art: .liked, tint: Color(hex: 0x5038A0)),
                               songs: Library.shared.liked, share: "Liked Songs")
+                // The likes on Spotify read again when the page opens (at most once in five minutes).
+                .task { await SpotifyAccount.shared.refreshLiked() }
             case .playlist(let id):
                 let list = Library.shared.playlists.first { $0.id == id } ?? Playlist(id: id, title: "Playlist", songs: [])
                 TrackListPage(header: TrackHeader(kind: "Playlist", title: list.title, meta: Library.summary(list.songs),

@@ -620,7 +620,7 @@ struct LibraryItem: Identifiable {
     @MainActor static var all: [LibraryItem] {
         let library = Library.shared
         let fixed = [
-            LibraryItem(route: .liked, title: "Liked Songs", subtitle: "Playlist • \(songCount(library.likedIDs.count))", art: .liked, kind: .playlists),
+            LibraryItem(route: .liked, title: "Liked Songs", subtitle: "Playlist • \(songCount(library.liked.count))", art: .liked, kind: .playlists),
             LibraryItem(route: .songs, title: "All Songs", subtitle: "Library • \(songCount(library.songs.count))", art: .songs, kind: .playlists),
         ]
         // Songs with chords as soon as the chords folder has sheets: a playlist like the others (Mark, 2026-11-30).

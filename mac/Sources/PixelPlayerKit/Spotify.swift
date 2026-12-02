@@ -23,8 +23,32 @@ public enum SpotifyWeb {
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "state", value: state),
+            // Only reading the songs liked on Spotify, for Liked Songs; nothing on the account changes.
+            URLQueryItem(name: "scope", value: likesScope),
         ]
         return parts.url!
+    }
+
+    /// The one permission asked: read the liked songs.
+    public static let likesScope = "user-library-read"
+
+    /// One page of the songs liked on Spotify, 50 at a time (the most Spotify gives), newest first.
+    public static func savedTracksURL(apiBase: URL, offset: Int) -> URL {
+        var parts = URLComponents(url: apiBase.appendingPathComponent("v1/me/tracks"), resolvingAgainstBaseURL: false)!
+        parts.queryItems = [URLQueryItem(name: "limit", value: "50"), URLQueryItem(name: "offset", value: String(offset))]
+        return parts.url!
+    }
+
+    /// The liked songs on a page with the moment each was liked, and whether another page follows.
+    public static func savedTracks(from data: Data) -> (tracks: [(track: SpotifyTrack, likedAt: Date?)], more: Bool) {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let iso = ISO8601DateFormatter()
+        let items = json?["items"] as? [[String: Any]] ?? []
+        let tracks = items.compactMap { item -> (track: SpotifyTrack, likedAt: Date?)? in
+            guard let raw = item["track"] as? [String: Any], let track = track(from: raw) else { return nil }
+            return (track, (item["added_at"] as? String).flatMap { iso.date(from: $0) })
+        }
+        return (tracks, json?["next"] is String)
     }
 
     /// The code in Spotify's answer, after checking it belongs to the login that was started. Nil when it does not, or
@@ -78,7 +102,11 @@ public enum SpotifyWeb {
     public static func tracks(from data: Data) -> [SpotifyTrack] {
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let items = (json?["tracks"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
-        return items.compactMap { track in
+        return items.compactMap(track(from:))
+    }
+
+    /// One song of an answer, or nil when it can't be played or its id is not a Spotify id.
+    static func track(from track: [String: Any]) -> SpotifyTrack? {
             guard let id = track["id"] as? String, isItemID(id), (track["is_playable"] as? Bool) ?? true else { return nil }
             let album = track["album"] as? [String: Any] ?? [:]
             let images = album["images"] as? [[String: Any]] ?? []
@@ -89,7 +117,6 @@ public enum SpotifyWeb {
             let year = Int(((album["release_date"] as? String) ?? "").prefix(4)) ?? 0
             return SpotifyTrack(id: id, title: track["name"] as? String ?? "", artists: artists, album: album["name"] as? String ?? "",
                                 albumID: album["id"] as? String ?? id, coverURL: cover, durationMs: (track["duration_ms"] as? Int) ?? 0, year: year)
-        }
     }
 
     /// The name on the account, for Settings.
