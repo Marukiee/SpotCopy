@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.6.10",
+    "date": "2026-12-02",
+    "en": {
+      "title": "Chords you approve",
+      "new": [
+        "Generated chords wait for your approval",
+        "Approve chords in the lyrics menu"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden die jij goedkeurt",
+      "new": [
+        "Gemaakte akkoorden wachten op goedkeuring",
+        "Goedkeuren in het songtekstmenu"
+      ]
+    }
+  },
+  {
     "version": "0.6.9",
     "date": "2026-12-02",
     "en": {
