@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.7.0",
+    "date": "2026-12-02",
+    "en": {
+      "title": "See what your speakers play",
+      "new": [
+        "Connect shows what other speakers play",
+        "Keep playing this, or play yours",
+        "Capo in Edit chords",
+        "New Songs with chords cover",
+        "Get Spotify's letter during setup"
+      ]
+    },
+    "nl": {
+      "title": "Zie wat je speakers spelen",
+      "new": [
+        "Connect toont wat andere speakers spelen",
+        "Laat het spelen, of speel jouw muziek",
+        "Capo in Akkoorden bewerken",
+        "Nieuwe cover voor Songs with chords",
+        "Spotify-letter kiezen bij het instellen"
+      ]
+    }
+  },
+  {
     "version": "0.6.10",
     "date": "2026-12-02",
     "en": {

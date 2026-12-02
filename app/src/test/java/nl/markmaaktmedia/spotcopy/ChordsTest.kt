@@ -126,4 +126,29 @@ class ChordsTest {
         assertEquals(listOf("C", "G", "Am"), sheet.lines.first().chords)
         assertEquals("Paper boats along the wall", sheet.lines.first().text)
     }
+
+    @Test fun repeatsKeepALineOfChords() {
+        val line = ChordPro.line("[Em] [Bm] [Am] [Am] x2")
+        assertEquals(ChordKind.Chords, line.kind)
+        assertEquals("\u00D72", line.repeat)
+        assertEquals("\u00D73", ChordPro.line("[G] | [D] | (x3)").repeat)
+        assertEquals("\u00D72", ChordPro.line("[C] [F] 2x").repeat)
+        assertEquals(ChordKind.Chords, ChordPro.line("[G] N.C. [D]").kind)
+        // A bare number is no repeat, and real words stay words.
+        assertEquals(null, ChordPro.line("[G] [D] 3").repeat)
+        assertEquals(ChordKind.Words, ChordPro.line("[G]Paper boats x2").kind)
+    }
+
+    @Test fun capoInTheText() {
+        val pro = "{title: Made Up}\n{artist: Nobody}\n\n{comment: Verse}\n[G]Paper boats"
+        val two = ChordText.settingCapo(2, pro)
+        assertEquals(listOf("{title: Made Up}", "{artist: Nobody}", "{capo: 2}", ""), two.lines().take(4))
+        assertEquals(2, ChordText.sheet(two).capo)
+        assertEquals("{capo: 3}", ChordText.settingCapo(3, two).lines()[2])
+        assertEquals(pro, ChordText.settingCapo(0, two))
+        // A page from Ultimate Guitar gets "Capo: N" on top.
+        val ug = "[Verse]\nG       D\nPaper boats along the wall"
+        assertEquals("Capo: 4", ChordText.settingCapo(4, ug).lines().first())
+        assertEquals(ug, ChordText.settingCapo(0, ChordText.settingCapo(4, ug)))
+    }
 }

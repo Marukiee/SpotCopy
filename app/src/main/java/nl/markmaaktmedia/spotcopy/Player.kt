@@ -124,15 +124,17 @@ fun PlayerScreen(
                     Box(Modifier.padding(start = 8.dp, top = 15.dp).size(42.dp).label("Close player").press(0.9f, onClose), contentAlignment = Alignment.Center) {
                         Icon(G.Down, 11.dp)
                     }
-                    val from = Now.from?.let(Lib::find)
+                    // A taken-over speaker plays from its own queue (or Spotify, the radio, the TV), not from a list of yours.
+                    val from = if (Sonos.following) null else Now.from?.let(Lib::find)
                     Column(
                         Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp).press(0.97f) { from?.let { open(it.ref) } },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Txt(if (from == null) "Playing" else if (from.ref is Ref.Search) "Playing from search" else "Playing from ${from.kind.name.lowercase().replaceFirstChar { it.uppercase() }}", 11f, align = TextAlign.Center)
-                        Txt(from?.title ?: album.title, 12.5f, weight = Bold, align = TextAlign.Center)
+                        Txt(if (Sonos.following) "Playing from" else if (from == null) "Playing" else if (from.ref is Ref.Search) "Playing from search" else "Playing from ${from.kind.name.lowercase().replaceFirstChar { it.uppercase() }}", 11f, align = TextAlign.Center)
+                        Txt(if (Sonos.following) Sonos.followSource.label else from?.title ?: album.title, 12.5f, weight = Bold, align = TextAlign.Center)
                     }
-                    Box(
+                    // A song of the speaker's that isn't yours has no menu (nothing to save, share or go to).
+                    if (!item.fromSpeaker) Box(
                         Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 13.dp).size(42.dp).label("More")
                             .press(0.9f) { Menus.open = Menu(item = Now.item, from = Now.from, player = true) },
                         contentAlignment = Alignment.Center,
@@ -201,7 +203,7 @@ fun PlayerScreen(
                             Txt(Now.device, 12f, color = C.green)
                         }
                     }
-                    Box(Modifier.size(52.2.dp).label("Share").press(0.9f) { Ask.open = Ask.Kind.Share(key = item.key) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(52.2.dp).then(if (item.fromSpeaker) Modifier.graphicsLayer { alpha = 0f } else Modifier.label("Share").press(0.9f) { Ask.open = Ask.Kind.Share(key = item.key) }), contentAlignment = Alignment.Center) {
                         Icon(G.Share, 19.4.dp)
                     }
                     Spacer(Modifier.width(7.6.dp))
@@ -218,7 +220,7 @@ fun PlayerScreen(
                         }
                         Spacer(Modifier.height(14.dp))
                         val next = Now.upNext.firstOrNull()?.let { Now.queue.getOrNull(it) }
-                        if (next == null) Txt("Nothing after this song", 14f, color = Color.White.copy(alpha = 0.7f))
+                        if (next == null) Txt(Sonos.playsOn ?: "Nothing after this song", 14f, color = Color.White.copy(alpha = 0.7f))
                         else Row(Modifier.fillMaxWidth().press(0.98f) { Now.jump(Now.upNext.first()) }, verticalAlignment = Alignment.CenterVertically) {
                             Cover(next.album.cover, 56.dp, 4.dp)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {

@@ -149,6 +149,8 @@ fun GreenPlay(size: Dp = 52.dp, playing: Boolean = false, onClick: () -> Unit = 
 /** The like button: an outlined plus, or the green tick once the song is in Liked Songs. */
 @Composable
 fun LikeButton(item: Item, size: Dp, back: Color, modifier: Modifier = Modifier, box: Dp = size + 18.dp) {
+    // A song a taken-over speaker plays that isn't yours: nothing to like (its place stays, so nothing shifts).
+    if (item.fromSpeaker) { Box(modifier.size(box)); return }
     val liked = Now.liked(item)
     // Liking pops the button up and back, and the plus turns into the green tick (and back) with a little spring.
     val pop = remember { Animatable(1f) }
@@ -409,8 +411,7 @@ fun PlaysOn(size: Dp, color: Color) {
  * the pattern from its beginning; the bars rise into it in 0.15 s and drop back to squares in 0.13 s.
  */
 @Composable
-fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier) {
-    val playing = Now.playing
+fun PlayingBars(size: Dp, color: Color = C.green, modifier: Modifier = Modifier, playing: Boolean = Now.playing) {
     val still = Prefs.reduce
     val level = remember { Animatable(if (playing) 1f else 0f) }
     val time = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -505,25 +506,38 @@ fun LikedCover(size: Dp, radius: Dp = size * 0.1f, modifier: Modifier = Modifier
     }
 }
 
-/** Songs with chords: on a green gradient, a white chord grid (strings, frets and three dots) as on a chord card. */
+/**
+ * Songs with chords: on a green gradient, a chord diagram as on a chord card, as Mark chose it (2026-12-02): a thick nut
+ * rounded only on top and flush with the outer strings, six thin strings, four frets with the last one closing the
+ * bottom, and the three dots of C major. The outer strings and the frets end exactly at the edges, so the corners close
+ * cleanly. The same measures as the Mac's ChordDiagramGlyph: 0.34 by 0.40 of the cover, line 0.045 of its width.
+ */
 @Composable
 fun ChordsCover(size: Dp, radius: Dp = size * 0.1f, modifier: Modifier = Modifier) {
     Box(
         modifier.size(size).clip(RoundedCornerShape(radius)).background(Brush.linearGradient(listOf(Color(0xFF0E5A3A), Color(0xFF1DB954), Color(0xFFB9F2CF)))),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Canvas(Modifier.size(size * 0.36f, size * 0.42f)) {
+        androidx.compose.foundation.Canvas(Modifier.size(size * 0.34f, size * 0.40f)) {
             val w = this.size.width
             val h = this.size.height
-            val stroke = (w * 0.055f).coerceAtLeast(1f)
-            val top = h * 0.12f
-            // The nut, five strings, four frets.
-            drawLine(Color.White, androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Offset(w, top), stroke * 2f)
-            for (i in 0..4) { val x = w * i / 4f; drawLine(Color.White, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Offset(x, h), stroke) }
-            for (j in 1..4) { val y = top + (h - top) * j / 4f; drawLine(Color.White, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(w, y), stroke) }
-            val r = w * 0.11f
-            val fret = (h - top) / 4f
-            listOf(1 to 1, 3 to 2, 2 to 2).forEach { (s, f) -> drawCircle(Color.White, r, androidx.compose.ui.geometry.Offset(w * s / 4f, top + fret * (f - 0.5f))) }
+            val line = kotlin.math.max(1f, kotlin.math.round(w * 0.045f))
+            val nut = w * 0.11f
+            val top = nut
+            val corner = androidx.compose.ui.geometry.CornerRadius(nut * 0.45f)
+            val bar = androidx.compose.ui.graphics.Path().apply {
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(androidx.compose.ui.geometry.Rect(0f, 0f, w, nut), topLeft = corner, topRight = corner))
+            }
+            drawPath(bar, Color.White)
+            // Strings: the outer ones on the edges, from the nut down to the bottom.
+            for (i in 0..5) drawRect(Color.White, androidx.compose.ui.geometry.Offset((w - line) * i / 5f, top), androidx.compose.ui.geometry.Size(line, h - top))
+            // Frets: the full width, the last one along the bottom.
+            val fret = (h - nut - line) / 4f
+            for (j in 1..4) drawRect(Color.White, androidx.compose.ui.geometry.Offset(0f, top + fret * j), androidx.compose.ui.geometry.Size(w, line))
+            val r = w * 0.085f
+            listOf(1 to 3, 2 to 2, 4 to 1).forEach { (string, at) ->
+                drawCircle(Color.White, r, androidx.compose.ui.geometry.Offset(line / 2f + (w - line) * string / 5f, top + fret * (at - 0.5f) + line / 2f))
+            }
         }
     }
 }

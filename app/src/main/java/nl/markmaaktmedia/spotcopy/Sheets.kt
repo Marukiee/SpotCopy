@@ -72,10 +72,17 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
         Remote.look(open)
         if (open && Remote.needsPermission(context)) allowBluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
     }
-    // While Connect is open, a regrouping made in the Sonos app shows up within a few seconds.
+    // While Connect is open, a regrouping made in the Sonos app shows up within a few seconds, and what the other speakers
+    // play (another app, the Sonos app, the radio, the TV) is read when it opens and every few seconds after (reads only).
     androidx.compose.runtime.LaunchedEffect(open) {
-        while (open) { kotlinx.coroutines.delay(3000); Sonos.reread() }
+        if (!open) return@LaunchedEffect
+        Sonos.readOthers()
+        while (true) { kotlinx.coroutines.delay(3000); Sonos.reread(); Sonos.readOthers() }
     }
+    // A speaker that plays something else asks first: keep that playing, or play your own music there. Its choice opens
+    // under its row; one at a time, and back closes it.
+    var choice by remember(open) { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(open && choice != null) { choice = null }
     // Back from a room's sheet Connect stands where it was; opened anew it starts at its usual place, scrolled to the top.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val keep = remember(open) { Connect.keepPlace }
@@ -109,7 +116,8 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                     // Spotify's grey tag with the quality you hear, also on a speaker or another phone (Spotify shows it for
                                     // every device). On this phone it and its arrow lead to the quality; on a speaker the row leads to the room.
                                     val onPhone = active == null && Remote.active == null
-                                    Row(
+                                    // A taken-over speaker plays what someone else put on it, in a quality this app doesn't know.
+                                    if (!Sonos.following) Row(
                                         Modifier.padding(start = 9.1.dp).then(if (onPhone) Modifier.press(0.95f) { onClose(); Ask.open = Ask.Kind.PhoneQuality } else Modifier),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -160,24 +168,27 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                     .map { g -> g.sortedBy { it.name } }
                     .sortedWith(compareByDescending<List<Speaker>> { g -> g.any { it.uuid in favs } }.thenBy { g -> (g.firstOrNull { it.uuid == it.coordinator } ?: g.first()).name })
                 // One room's row (with its volume bar while it plays in a group of more).
-                val roomRow: @Composable (Speaker, androidx.compose.ui.unit.Dp, Color) -> Unit = { room, indent, back ->
+                val roomRow: @Composable (Speaker, androidx.compose.ui.unit.Dp, Color, SpeakerNow?) -> Unit = { room, indent, back, foreign ->
                     val inGroup = members.any { it.uuid == room.uuid }
+                    // A room of a Sonos group (a branch of the tree) always plays on its own: out of the group, the others
+                    // stop. To play on the whole group you tap the group's row (Mark asked for exactly this).
+                    val mine = {
+                        val ofAGroup = Sonos.speakers.count { it.coordinator == room.coordinator } > 1
+                        when {
+                            // While a speaker is taken over another room gets your own music, as on the Mac.
+                            active == null || ofAGroup || (Sonos.following && !inGroup) -> { Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
+                            !inGroup -> { Sonos.expect(room.uuid, true); Sonos.join(room) }
+                            grouped && room.uuid != active.uuid -> { Sonos.expect(room.uuid, false); Sonos.leave(room) }
+                            grouped -> Toast.show("Take the other rooms out first, or choose Play here on one of them")
+                        }
+                    }
                     Column {
                         DeviceRow(
                             if (room.paired) G.DeviceGroup else G.DeviceSpeaker, room.name, on = inGroup,
                             more = { Connect.keepPlace = true; onClose(); Ask.open = Ask.Kind.Room(room.uuid) },
-                            busy = room.uuid in Sonos.waiting, trouble = Sonos.trouble[room.uuid], indent = indent, back = back,
-                        ) {
-                            // A room of a Sonos group (a branch of the tree) always plays on its own: out of the group, the
-                            // others stop. To play on the whole group you tap the group's row (Mark asked for exactly this).
-                            val ofAGroup = Sonos.speakers.count { it.coordinator == room.coordinator } > 1
-                            when {
-                                active == null || ofAGroup -> { Sonos.expect(room.uuid, true); Sonos.playOnly(room) }
-                                !inGroup -> { Sonos.expect(room.uuid, true); Sonos.join(room) }
-                                grouped && room.uuid != active.uuid -> { Sonos.expect(room.uuid, false); Sonos.leave(room) }
-                                grouped -> Toast.show("Take the other rooms out first, or choose Play here on one of them")
-                            }
-                        }
+                            busy = room.uuid in Sonos.waiting, trouble = Sonos.trouble[room.uuid], indent = indent, back = back, now = foreign,
+                        ) { if (foreign != null) choice = if (choice == room.uuid) null else room.uuid else mine() }
+                        DeviceChoice(choice == room.uuid, room.name, foreign, keep = { choice = null; Sonos.keepPlaying(room) }, mine = { choice = null; mine() })
                         if (inGroup && grouped) VolumeBar((Sonos.volumes[room.uuid] ?: Sonos.volume) / 100f, Modifier.padding(start = 56.4.dp + indent, end = 20.dp, bottom = 6.dp)) {
                             Sonos.setRoomVolume(room, (it * 100).toInt())
                         }
@@ -194,21 +205,27 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                     if (block.size > 1) item(key = "group:" + lead.uuid) {
                         val playingHere = active?.uuid == lead.uuid
                         val key = "group:" + lead.uuid
-                        Box(Modifier.animateItem(fadeInSpec = tween(220), placementSpec = move, fadeOutSpec = tween(160)).background(sheet).drawBehind {
+                        val title = "${lead.name} + ${block.size - 1}"
+                        val foreign = if (playingHere) null else Sonos.others[lead.uuid]
+                        // While the group's choice is open its line to the rooms waits (Mark, on the Mac).
+                        val lineShown by androidx.compose.animation.core.animateFloatAsState(if (choice == key) 0f else 1f, tween(160), label = "groupLine")
+                        val mine = {
+                            when {
+                                playingHere -> Toast.show("Playing on $title")
+                                active == null || Sonos.following -> { Sonos.expect(key, true); Sonos.playGroup(lead) }
+                                else -> block.forEach { Sonos.expect(it.uuid, true); Sonos.join(it) }
+                            }
+                        }
+                        Column(Modifier.animateItem(fadeInSpec = tween(220), placementSpec = move, fadeOutSpec = tween(160)).background(sheet).drawBehind {
                             val x = 32.dp.toPx()
-                            drawLine(line, androidx.compose.ui.geometry.Offset(x, 44.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 1.5.dp.toPx())
+                            if (lineShown > 0f) drawLine(line.copy(alpha = lineShown), androidx.compose.ui.geometry.Offset(x, 44.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 1.5.dp.toPx())
                         }) {
                             DeviceRow(
-                                G.DeviceGroup, "${lead.name} + ${block.size - 1}", on = playingHere,
+                                G.DeviceGroup, title, on = playingHere,
                                 more = { Connect.keepPlace = true; onClose(); Ask.open = Ask.Kind.Room(lead.uuid, group = true) },
-                                busy = key in Sonos.waiting, trouble = Sonos.trouble[key],
-                            ) {
-                                when {
-                                    active == null -> { Sonos.expect(key, true); Sonos.playGroup(lead) }
-                                    playingHere -> Toast.show("Playing on ${lead.name} + ${block.size - 1}")
-                                    else -> block.forEach { Sonos.expect(it.uuid, true); Sonos.join(it) }
-                                }
-                            }
+                                busy = key in Sonos.waiting, trouble = Sonos.trouble[key], now = foreign,
+                            ) { if (foreign != null) choice = if (choice == key) null else key else mine() }
+                            DeviceChoice(choice == key, title, foreign, keep = { choice = null; Sonos.keepPlaying(lead) }, mine = { choice = null; mine() })
                         }
                     }
                     block.forEachIndexed { i, room ->
@@ -219,7 +236,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                             val indent by androidx.compose.animation.core.animateDpAsState(
                                 if (inTree) 28.dp else 0.dp, androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow), label = "indent",
                             )
-                            val shown by androidx.compose.animation.core.animateFloatAsState(if (inTree) 1f else 0f, tween(200), label = "line")
+                            val shown by androidx.compose.animation.core.animateFloatAsState(if (inTree && choice != "group:" + lead.uuid) 1f else 0f, tween(200), label = "line")
                             Box(Modifier.animateItem(fadeInSpec = tween(220), placementSpec = move, fadeOutSpec = tween(160)).background(sheet).drawBehind {
                                 if (shown > 0f) {
                                     val c = line.copy(alpha = shown)
@@ -228,7 +245,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                     drawLine(c, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, if (last) mid else size.height), 1.5.dp.toPx())
                                     drawLine(c, androidx.compose.ui.geometry.Offset(x, mid), androidx.compose.ui.geometry.Offset((18.dp + indent).toPx(), mid), 1.5.dp.toPx())
                                 }
-                            }) { roomRow(room, indent, Color(0xFF1F1F1F)) }
+                            }) { roomRow(room, indent, Color(0xFF1F1F1F), if (inTree || active?.uuid == room.uuid) null else Sonos.others[room.uuid]) }
                         }
                     }
                 }
@@ -452,11 +469,44 @@ fun PhoneQualitySheet(done: () -> Unit) {
     Spacer(Modifier.height(16.dp))
 }
 
+/**
+ * The choice under a speaker that plays something else (Mark, 2026-12-02, as on the Mac): a card as wide as the row with
+ * the room and what it plays, then Keep playing this (SpotCopy takes it over as it plays) and Play my music here.
+ */
+@Composable
+private fun DeviceChoice(open: Boolean, title: String, now: SpeakerNow?, keep: () -> Unit, mine: () -> Unit) {
+    // What it played when the choice opened, so the card doesn't change while it closes.
+    var shown by remember { mutableStateOf(now) }
+    if (open && now != null) shown = now
+    androidx.compose.animation.AnimatedVisibility(
+        open && shown != null,
+        enter = androidx.compose.animation.expandVertically(tween(220), expandFrom = Alignment.Top) + androidx.compose.animation.fadeIn(tween(180, 40)),
+        exit = androidx.compose.animation.shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + androidx.compose.animation.fadeOut(tween(120)),
+    ) {
+        val n = shown ?: return@AnimatedVisibility
+        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card)) {
+            Txt("$title \u00b7 ${n.song}", 13f, Modifier.padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 3.dp), color = C.sub)
+            ChoiceRow(G.Connect, 19.dp, "Keep playing this", keep)
+            ChoiceRow(G.Play, 15.dp, "Play my music here", mine)
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun ChoiceRow(icon: G, size: androidx.compose.ui.unit.Dp, text: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(52.dp).label(text).press(0.98f, onClick).padding(start = 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { Icon(icon, size, C.text, back = Card) }
+        Txt(text, 15f, Modifier.padding(start = 14.dp))
+    }
+}
+
 /** A device in Connect: Spotify's grey icon, the name, a green tick where it plays, and the dots for its menu. */
 @Composable
 private fun DeviceRow(
     icon: G, name: String, on: Boolean, more: (() -> Unit)? = null, note: String? = null, sub: String? = null,
-    busy: Boolean = false, trouble: String? = null, indent: androidx.compose.ui.unit.Dp = 0.dp, back: Color = Color(0xFF1F1F1F), onClick: () -> Unit,
+    busy: Boolean = false, trouble: String? = null, indent: androidx.compose.ui.unit.Dp = 0.dp, back: Color = Color(0xFF1F1F1F),
+    now: SpeakerNow? = null, onClick: () -> Unit,
 ) {
     // A device that can't be reached now ([note]): the whole row dimmed with the reason under the name, as Spotify's.
     Row(
@@ -468,6 +518,11 @@ private fun DeviceRow(
             Txt(name, 16f)
             if (note != null) Txt(note, 13f, color = C.sub)
             if (sub != null) Txt(sub, 13f, color = C.sub)
+            // What it plays when that isn't ours: Spotify's green bars while it plays, then the song (or the source).
+            if (now != null) Row(Modifier.padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (now.state == SpeakerNow.State.Playing) { PlayingBars(10.dp, playing = true); Spacer(Modifier.width(6.dp)) }
+                Txt(now.line, 13f, color = C.sub)
+            }
             if (trouble != null) Txt(trouble, 13f, color = Color(0xFFF15E6C), lines = 2)
         }
         // After a tap: a spinner until the speaker has really taken it, then the tick springs in (as on the Mac).

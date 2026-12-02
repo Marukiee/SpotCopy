@@ -53,7 +53,18 @@ data class ChordLine(val kind: ChordKind, val parts: List<ChordPart>) {
     val text: String get() = parts.joinToString("") { it.text }
     val chords: List<String> get() = parts.mapNotNull { it.chord }
 
+    /** A line of chords played more than once: "×2" (from "x2", "(x3)", "2x", "×2"), else null. A bare number isn't one. */
+    val repeat: String? get() = if (kind != ChordKind.Chords) null else parts.firstNotNullOfOrNull { p ->
+        repeatPattern.find(p.text)?.let { m -> "\u00D7" + (m.groupValues[1].ifEmpty { m.groupValues[2] }) }
+    }
+
     companion object {
+        private val repeatPattern = Regex("""(?i)\(?\s*[x\u00D7]\s*(\d+)\s*\)?|\(?\s*(\d+)\s*[x\u00D7]\s*\)?""")
+        private val markPattern = Regex("""(?i)^(\s|\|{1,2}|/|-|\.|n\.?c\.?|\(n\.?c\.?\)|\(?\s*[x\u00D7]\s*\d+\s*\)?|\(?\s*\d+\s*[x\u00D7]\s*\)?)*$""")
+
+        /** Text between chords that is only repeats, bar lines and N.C.: not words. */
+        fun onlyMarks(text: String) = markPattern.matches(text)
+
         fun words(vararg parts: ChordPart) = ChordLine(ChordKind.Words, parts.toList())
         fun section(name: String) = ChordLine(ChordKind.Section, listOf(ChordPart(text = name)))
         val blank = ChordLine(ChordKind.Blank, emptyList())
@@ -208,7 +219,9 @@ object ChordPro {
             i = close + 1
         }
         if (chord != null || words.isNotEmpty()) parts += ChordPart(chord, words.toString())
-        val hasWords = parts.any { it.text.isNotBlank() }
+        // Repeats ("x2", "(x3)", "2x", "×2"), bar lines and N.C. between the chords keep it a line of chords (Mark: "x2" stood
+        // big on a line of its own).
+        val hasWords = parts.any { it.text.isNotBlank() && !ChordLine.onlyMarks(it.text) }
         return ChordLine(if (hasWords) ChordKind.Words else ChordKind.Chords, parts)
     }
 
@@ -294,6 +307,9 @@ object UltimateGuitar {
         .replace(' ', ' ').replace("\t", "    ")
 
     /** "Capo: 2nd fret", "Capo 3", "capo on 4", "Capo: no capo". */
+    /** The capo a line of a copied page names, or null when it isn't a capo line (for Edit chords' Capo). */
+    fun capoOf(line: String): Int? = capo(line)
+
     private fun capo(line: String): Int? {
         if (!Regex("^capo\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) return null
         return Regex("[0-9]+").find(line)?.value?.toIntOrNull()?.coerceAtMost(12) ?: 0
@@ -381,13 +397,42 @@ object UltimateGuitar {
 object ChordText {
     private val inline = Regex("\\[([A-G][^\\]\\s]*)\\][^\\s\\[]")
 
-    fun sheet(text: String): ChordSheet {
-        if (text.contains("[ch]") || text.contains("[tab]")) return UltimateGuitar.sheet(text)
-        val isChordPro = text.lines().any { row ->
-            val line = row.trim()
-            (line.startsWith("{") && line.endsWith("}")) || inline.find(line)?.let { Chord.isChord(it.groupValues[1]) } == true
+    fun isChordPro(text: String): Boolean = !(text.contains("[ch]") || text.contains("[tab]")) && text.lines().any { row ->
+        val line = row.trim()
+        (line.startsWith("{") && line.endsWith("}")) || inline.find(line)?.let { Chord.isChord(it.groupValues[1]) } == true
+    }
+
+    fun sheet(text: String): ChordSheet = if (isChordPro(text)) ChordPro.parse(text) else UltimateGuitar.sheet(text)
+
+    /**
+     * The text with the capo the chords are written for set to [capo] (Edit chords' Capo, Mark 2026-12-02), so saving keeps
+     * it: ChordPro gets "{capo: N}" after its head lines, a page from Ultimate Guitar "Capo: N" at the top; an existing capo
+     * line is changed; 0 takes it away. The same as the Mac (ChordText.settingCapo).
+     */
+    fun settingCapo(capo: Int, text: String): String {
+        val lines = text.split("\n").toMutableList()
+        val chordPro = isChordPro(text)
+        fun isCapoLine(line: String): Boolean {
+            val t = line.trim()
+            if (Regex("^\\{\\s*capo\\s*:", RegexOption.IGNORE_CASE).containsMatchIn(t)) return true
+            return !chordPro && UltimateGuitar.capoOf(t) != null
         }
-        return if (isChordPro) ChordPro.parse(text) else UltimateGuitar.sheet(text)
+        val at = lines.indexOfFirst(::isCapoLine)
+        if (at >= 0) {
+            if (capo > 0) lines[at] = if (chordPro) "{capo: $capo}" else "Capo: $capo" else lines.removeAt(at)
+            return lines.joinToString("\n")
+        }
+        if (capo <= 0) return text
+        if (chordPro) {
+            var i = 0
+            while (i < lines.size) {
+                val l = lines[i].trim().lowercase()
+                if (!l.startsWith("{") || l.startsWith("{comment") || l.startsWith("{c:") || l.startsWith("{start_of") || l.startsWith("{so")) break
+                i++
+            }
+            lines.add(i, "{capo: $capo}")
+        } else lines.add(0, "Capo: $capo")
+        return lines.joinToString("\n")
     }
 }
 

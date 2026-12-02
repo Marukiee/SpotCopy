@@ -63,6 +63,16 @@ class SessionPlayer(player: Player, private val ownPackage: String) : Forwarding
         }
     private val steer: Boolean get() = elsewhere && fromOutside
 
+    /** A taken-over speaker's song, for the notification, lock screen and Drip, while your own queue waits underneath. */
+    private fun followed(): androidx.media3.common.MediaMetadata? {
+        val item = Sonos.followItem?.takeIf { Sonos.following } ?: return null
+        val art = when (val c = item.album.cover) { is android.net.Uri -> c; is String -> android.net.Uri.parse(c); else -> null }
+        return androidx.media3.common.MediaMetadata.Builder().setTitle(item.track.title).setArtist(item.track.artistLine())
+            .setAlbumTitle(item.album.title).setArtworkUri(art).setIsPlayable(true).build()
+    }
+
+    override fun getMediaMetadata(): androidx.media3.common.MediaMetadata = followed() ?: super.getMediaMetadata()
+
     override fun getPlayWhenReady() = if (elsewhere) there else super.getPlayWhenReady()
     override fun isPlaying() = if (elsewhere) there else super.isPlaying()
     override fun getPlaybackState() = if (elsewhere && mediaItemCount > 0) Player.STATE_READY else super.getPlaybackState()
@@ -147,10 +157,11 @@ class SessionPlayer(player: Player, private val ownPackage: String) : Forwarding
     fun check() {
         if (!elsewhere && told.firstOrNull() == false) return
         val name = Remote.active?.name ?: Sonos.active?.name
-        val now = listOf(elsewhere, playWhenReady, playbackState, deviceVolume, deviceInfo.maxVolume, name, if (elsewhere) thereDuration else 0L)
+        val now = listOf(elsewhere, playWhenReady, playbackState, deviceVolume, deviceInfo.maxVolume, name, if (elsewhere) thereDuration else 0L, Sonos.followItem?.key)
         val moved = elsewhere && there && kotlin.math.abs(thereMs - expectedMs()) > 2500
         if (now == told && !moved) return
         val nameChanged = told.getOrNull(5) != name || told.size < 2
+        val songChanged = told.getOrNull(7) != now[7]
         told = now
         toldMs = thereMs; toldAt = android.os.SystemClock.elapsedRealtime(); toldPlaying = elsewhere && there
         val commands = availableCommands
@@ -170,6 +181,7 @@ class SessionPlayer(player: Player, private val ownPackage: String) : Forwarding
             it.onPlayWhenReadyChanged(pwr, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
             it.onIsPlayingChanged(playing)
             it.onPositionDiscontinuity(spot, spot, Player.DISCONTINUITY_REASON_SEEK)
+            if (songChanged) it.onMediaMetadataChanged(mediaMetadata)
         }
         // Drip shows the speaker's or phone's name with the volume in its island, as with PixelPlayer.
         if (nameChanged) session?.setSessionExtras(Bundle().apply { name?.let { putString(DRIP_REMOTE_NAME, it) } })
