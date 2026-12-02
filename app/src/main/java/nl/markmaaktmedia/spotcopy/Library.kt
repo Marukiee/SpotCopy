@@ -127,22 +127,33 @@ object Lib {
     fun serverMixLine(p: NdPlaylist): String =
         p.songs.asSequence().mapNotNull(::item).map { it.track.artist.substringBefore(";").trim() }.distinct().take(3).joinToString(", ")
 
-    /** A Daily Mix's songs as worked out here. */
-    fun mixSongs(m: MixPick): List<Item> = turns(m.artists)
+    /** A Daily Mix's songs as worked out here: 50 songs of its artists, spread, new each day (Recommend.mix). */
+    fun mixSongs(m: MixPick): List<Item> = turns(m.artists, m.n)
 
-    /** Songs from a few artists, taking turns, as a mix mixes them. */
-    private fun turns(artists: List<String>): List<Item> {
-        val lists = artists.map { a -> albumsBy(a).flatMap(::items) }
-        return (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
+    /** Songs from a group of artists as a mix mixes them: the ones you like and play a little more, never one artist twice in a row. */
+    private fun turns(artists: List<String>, n: Int = 0): List<Item> {
+        val day = java.time.LocalDate.now().toEpochDay()
+        return Recommend.mix(taste, artists, 50, seed = day * 31 + n).mapNotNull(::item).map(::here)
     }
 
-    /** Up to four mixes, one per genre with more than one artist; without genres, artists in threes. */
+    /**
+     * The library as the recommendation rules see it: every song with its album's artist, genres and year, how often it
+     * was played (on the server and here) and whether you like it; your playlists; the server's similar artists.
+     */
+    val taste: Recommend.Library by derivedStateOf {
+        val songs = albums.flatMap { a ->
+            val genres = Recommend.tags(a.genre)
+            val year = Recommend.year(a.year)
+            items(a).map { i -> Recommend.Song(i.key, a.artist, a.id, genres, year, i.track.plays + (Store.songPlays[i.key] ?: 0), isLiked(i)) }
+        }
+        val lists = Store.playlists.map { it.songs } + Navidrome.playlists.filterNot(MixSync::isMix).map { it.songs }
+        Recommend.Library(songs, lists, Similar.known)
+    }
+
+    /** Up to four Daily Mixes: groups of artists alike each other (Recommend.groups), the ones you play most leading. */
     val mixes: List<MixPick> by derivedStateOf {
-        val byGenre = albums.filter { it.genre.isNotBlank() }.groupBy { it.genre }.values
-            .map { list -> list.map { it.artist }.distinct().sortedByDescending { Store.plays[it] ?: 0 } }
-            .filter { it.size >= 2 }.sortedByDescending { it.size }
-        val groups = byGenre.ifEmpty { artists.chunked(3).filter { it.size >= 2 } }
-        groups.take(4).mapIndexed { i, a -> MixPick(i + 1, a) }
+        val groups = Recommend.groups(taste, artists, count = 4).filter { it.size >= 2 }
+        groups.mapIndexed { i, a -> MixPick(i + 1, a) }
     }
 
     fun mixArt(m: MixPick) = Art.Mix(cover(m.artists.first()), m.n, albumsBy(m.artists.first()).firstOrNull()?.tint ?: 0xFF535353)
@@ -318,13 +329,11 @@ object Lib {
     private fun radio(ref: Ref.Radio): Collection {
         val seedItem = if (ref.song) item(ref.seed) else null
         val artist = seedItem?.album?.artist ?: ref.seed
-        val genre = (seedItem?.album ?: albumsBy(artist).firstOrNull())?.genre.orEmpty()
-        // Artists in the same genre first; when there are few, those you play most fill it up.
-        val sameGenre = albums.filter { genre.isNotBlank() && it.genre == genre && it.artist != artist }.map { it.artist }.distinct().sortedByDescending { Store.plays[it] ?: 0 }
-        val near = (sameGenre + artists.filter { it != artist && it !in sameGenre }).take(if (sameGenre.size >= 4) 6 else 8)
-        val pool = (albumsBy(artist).flatMap(::items) + near.flatMap { a -> albumsBy(a).flatMap(::items) }).filter { it.key != seedItem?.key }
-        val mixed = pool.shuffled(java.util.Random(ref.code().hashCode().toLong())).take(50)
-        val items = listOfNotNull(seedItem) + mixed
+        // Only artists alike the seed's (genres, time, your playlists, the server's similar artists), spread so the same
+        // artist never comes within three songs (Mark, 2026-12-02: no Bruce Springsteen in a Kakkmaddafakka radio).
+        Similar.want(artist)
+        val keys = Recommend.radio(taste, artist, seedItem?.key, 50, seed = ref.code().hashCode().toLong())
+        val items = keys.mapNotNull(::item).map(::here)
         val title = (seedItem?.track?.title ?: artist) + " Radio"
         val covers = items.map { it.album }.distinctBy { it.id }
         val art = if (covers.size >= 4) Art.Four(covers.take(4).map { it.cover }) else Art.One(covers.firstOrNull()?.cover)

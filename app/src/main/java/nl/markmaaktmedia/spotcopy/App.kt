@@ -15,6 +15,7 @@ class App : Application(), ImageLoaderFactory {
         Navidrome.init(this)
         Prefs.init(this)
         MixSync.init()
+        Similar.init()
         Tints.init(this, images)
         OwnFont.init(this)
         Loudness.init(this)

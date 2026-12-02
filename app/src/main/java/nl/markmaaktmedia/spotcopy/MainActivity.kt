@@ -488,6 +488,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         }
         // Today's mixes to Navidrome when that's on: once the library has been read, and again each time it's read.
         LaunchedEffect(Prefs.mixSync, Navidrome.lastRead, Lib.mixes) { if (Prefs.mixSync) MixSync.soon() }
+        // The server's similar artists for the artists you play most, once the library has been read (kept a month).
+        LaunchedEffect(Navidrome.lastRead) { if (Navidrome.connected) Similar.wantMost(Lib.artists) }
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
         Connect.settings = { s -> closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(s)) }
         ConnectSheet(open = devices, onClose = { devices = false })

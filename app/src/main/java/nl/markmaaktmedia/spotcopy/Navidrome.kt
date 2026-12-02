@@ -332,6 +332,25 @@ object Navidrome {
         }.getOrNull()
     }
 
+    /**
+     * The artists the server finds alike an artist (Navidrome asks Last.fm), only ones in the library, most alike first;
+     * null when it can't be asked. Reads only.
+     */
+    suspend fun similarArtists(name: String): List<String>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            val found = get(base, user, token, salt, "search3", "query" to name, "artistCount" to "5", "albumCount" to "0", "songCount" to "0")
+            if (found?.optString("status") != "ok") return@runCatching null
+            val artists = found.optJSONObject("searchResult3")?.optJSONArray("artist") ?: return@runCatching emptyList<String>()
+            val id = (0 until artists.length()).map { artists.getJSONObject(it) }.firstOrNull { it.optString("name").equals(name, ignoreCase = true) }?.optString("id")
+                ?: return@runCatching emptyList<String>()
+            val info = get(base, user, token, salt, "getArtistInfo2", "id" to id, "count" to "30", "includeNotPresent" to "false")
+            if (info?.optString("status") != "ok") return@runCatching null
+            val similar = info.optJSONObject("artistInfo2")?.optJSONArray("similarArtist") ?: return@runCatching emptyList<String>()
+            (0 until similar.length()).map { similar.getJSONObject(it).optString("name") }.filter { it.isNotBlank() }
+        }.getOrNull()
+    }
+
     /** Forget the copy of the library saved on this phone (Developer options); the next read starts from nothing. */
     fun forgetCache() { saved?.delete() }
 
