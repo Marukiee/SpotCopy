@@ -194,14 +194,16 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("spotifybase")?.let { Spotify.testBase = it }
             intent.getStringExtra("spotifyfake")?.let { SpotifyPhone.fake = it.takeIf { v -> v != "off" } }
             intent.getStringExtra("spotifyfakecmd")?.let { FakeEngine.last?.outside(it) }
-            intent.getStringExtra("spotifymix")?.let { term ->
+            // "spotifymix" with "only:" in front plays the Spotify songs alone, one after another.
+            intent.getStringExtra("spotifymix")?.let { asked ->
+                val term = asked.removePrefix("only:")
                 Spotify.search(term)
                 lifecycleScope.launch {
                     repeat(40) {
                         val found = Spotify.results(term)
                         val own = Lib.local.flatMap { Lib.items(it) }
                         if (found.isNotEmpty() && own.isNotEmpty()) {
-                            val mix = own.take(found.size + 1).flatMapIndexed { i, o -> listOfNotNull(o, found.getOrNull(i)) }
+                            val mix = if (asked.startsWith("only:")) found else own.take(found.size + 1).flatMapIndexed { i, o -> listOfNotNull(o, found.getOrNull(i)) }
                             Now.play(Collection(Ref.Search(term), Kind.Playlist, "Mix", "", "", Art.Blank, 0, mix), 0)
                             return@launch
                         }

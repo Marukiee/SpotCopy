@@ -328,7 +328,7 @@ object Sonos {
                 val stream = streamFor(item) ?: run {
                     awaiting = null
                     // A Spotify song that isn't on the server too plays on the phone only, for now.
-                    fail(if (Spotify.isSpotify(item.key)) "Spotify songs play on this phone only, not on ${s.name} yet" else "This song isn't on your server, so ${s.name} can't play it")
+                    fail(if (Spotify.isSpotify(item.key)) "Spotify songs don't play on ${s.name} yet" else "This song isn't on your server, so ${s.name} can't play it")
                     return@runCatching
                 }
                 if (sentKey == item.key) awaiting = stream.url

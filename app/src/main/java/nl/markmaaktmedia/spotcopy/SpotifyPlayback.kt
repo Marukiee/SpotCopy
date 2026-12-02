@@ -94,7 +94,7 @@ object SpotifyPhone {
         val text = "Redirect URI: ${Spotify.REDIRECT}\nAndroid package: ${context.packageName}\nSHA-1: ${sha1(context)}"
         val clip = context.getSystemService(android.content.ClipboardManager::class.java)
         clip?.setPrimaryClip(android.content.ClipData.newPlainText("Spotify setup", text))
-        Toast.show("Copied: paste it under your app › Edit settings")
+        Toast.show("Copied for your app › Edit settings")
         runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(Spotify.DASHBOARD)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
@@ -105,15 +105,16 @@ object SpotifyPhone {
         java.security.MessageDigest.getInstance("SHA-1").digest(cert).joinToString(":") { "%02X".format(it) }
     }.getOrDefault("")
 
+    /** One short line, so it fits the toast. */
     fun text(p: SpotifyEngine.Problem): String = when (p) {
-        SpotifyEngine.Problem.NoSdk -> "This build of SpotCopy can't play Spotify songs on the phone"
-        SpotifyEngine.Problem.NotInstalled -> "Install the Spotify app to play Spotify songs on this phone"
-        SpotifyEngine.Problem.NotLoggedIn -> "Log in to the Spotify app to play Spotify songs here"
-        SpotifyEngine.Problem.NotAllowed -> "Allow SpotCopy in the Spotify app: Settings › Account › Spotify app"
-        SpotifyEngine.Problem.Dashboard -> "Spotify doesn't know this app yet: add its package and SHA-1 on developer.spotify.com"
+        SpotifyEngine.Problem.NoSdk -> "This copy can't play Spotify songs here"
+        SpotifyEngine.Problem.NotInstalled -> "Install Spotify to play its songs here"
+        SpotifyEngine.Problem.NotLoggedIn -> "Log in to Spotify to play its songs here"
+        SpotifyEngine.Problem.NotAllowed -> "Allow SpotCopy: Settings › Spotify app"
+        SpotifyEngine.Problem.Dashboard -> "Add SpotCopy to your Spotify app first"
         SpotifyEngine.Problem.Offline -> "The Spotify app is offline"
-        SpotifyEngine.Problem.TooOld -> "Update the Spotify app to play Spotify songs here"
-        SpotifyEngine.Problem.DidNotStart -> "The Spotify app didn't start the song"
+        SpotifyEngine.Problem.TooOld -> "Update Spotify to play its songs here"
+        SpotifyEngine.Problem.DidNotStart -> "Spotify didn't start the song"
         SpotifyEngine.Problem.Other -> "Couldn't reach the Spotify app"
     }
 
@@ -280,7 +281,8 @@ class SpotifyBridge(private val context: Context, private val player: ExoPlayer,
 
     private fun start(key: String) {
         if (!Spotify.isId(key.removePrefix(Spotify.TRACK))) return fail(SpotifyEngine.Problem.Other)
-        if (ours != null) letGo()
+        // One Spotify song after another: the new one simply takes the old one's place in the Spotify app.
+        if (ours != null) letGo(pause = false)
         ours = key
         told = true
         engine ?: SpotifyPhone.engine()?.also { hook(it); engine = it } ?: return fail(SpotifyEngine.Problem.NoSdk)
@@ -420,7 +422,8 @@ class SpotifyBridge(private val context: Context, private val player: ExoPlayer,
 
     /** The Spotify app stops playing for us: paused (unless asked not to) and no longer followed. */
     private fun letGo(pause: Boolean = true) {
-        if (pause && sent && told == true) engine?.pause()
+        val playing = sent && told == true
+        // Let go first: the Spotify app's report of this pause is no longer ours to follow.
         ours = null
         told = null
         sent = false
@@ -428,6 +431,7 @@ class SpotifyBridge(private val context: Context, private val player: ExoPlayer,
         finishing = false
         pendingSeek = -1L
         state = null
+        if (pause && playing) { commandAt = now(); engine?.pause() }
     }
 
     /**
@@ -438,14 +442,11 @@ class SpotifyBridge(private val context: Context, private val player: ExoPlayer,
         letGo(pause = false)
         SpotifyPhone.problem = problem
         Toast.show(SpotifyPhone.text(problem))
-        var i = player.currentMediaItemIndex
         val t = player.currentTimeline
-        if (!t.isEmpty) {
-            repeat(t.windowCount) {
-                i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
-                if (i == C.INDEX_UNSET) return@repeat
-                if (!Spotify.isSpotify(player.getMediaItemAt(i).mediaId)) { player.seekTo(i, 0); return }
-            }
+        var i = player.currentMediaItemIndex
+        while (!t.isEmpty && i != C.INDEX_UNSET) {
+            i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            if (i != C.INDEX_UNSET && !Spotify.isSpotify(player.getMediaItemAt(i).mediaId)) { player.seekTo(i, 0); return }
         }
         player.pause()
     }
