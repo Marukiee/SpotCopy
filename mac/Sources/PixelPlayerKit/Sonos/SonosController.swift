@@ -250,6 +250,19 @@ public actor SonosController {
         return SonosNowPlaying.parse(transport: transport, position: position, media: media, host: host)
     }
 
+    /// Keep playing this: a group outside the session worked as it plays. An answer that fails is left: a source that
+    /// can't skip (the radio, the TV) simply stays where it is.
+    public func remote(_ group: SonosGroup, _ command: SonosRemoteCommand) async {
+        let call = command.call
+        _ = try? await soap.callQuick(group.coordinator.host, call.service, call.action, call.args)
+    }
+
+    /// A group's volume, 0 to 100, as the Sonos app shows it.
+    public func groupVolume(_ group: SonosGroup) async -> Int? {
+        let reply = try? await soap.callQuick(group.coordinator.host, .groupRenderingControl, "GetGroupVolume", [("InstanceID", "0")])
+        return reply?["CurrentVolume"].flatMap { Int($0) }
+    }
+
     /// Puts exactly `memberUUIDs` (plus the coordinator) in the group, like the Sonos app's Group screen.
     public func setGroupMembers(groupID: String, memberUUIDs: Set<String>) async {
         guard let group = groups.first(where: { $0.id == groupID }) else { return }

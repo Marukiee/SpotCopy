@@ -146,3 +146,24 @@ private final class DIDL: NSObject, XMLParserDelegate {
         current = nil
     }
 }
+
+/// Keep playing this (Mark, 2026-12-02): what SpotCopy's buttons do on a group it took over as it was, its queue left
+/// alone. Each is one call on the group's coordinator.
+public enum SonosRemoteCommand: Sendable, Equatable {
+    case play, pause, next, previous
+    case seek(ms: Int)
+    case volume(Int)
+
+    /// The service, the action and its arguments.
+    public var call: (service: SonosService, action: String, args: [(String, String)]) {
+        let instance = [("InstanceID", "0")]
+        switch self {
+        case .play: return (.avTransport, "Play", instance + [("Speed", "1")])
+        case .pause: return (.avTransport, "Pause", instance)
+        case .next: return (.avTransport, "Next", instance)
+        case .previous: return (.avTransport, "Previous", instance)
+        case .seek(let ms): return (.avTransport, "Seek", instance + [("Unit", "REL_TIME"), ("Target", SonosSoapClient.msToHms(max(0, ms)))])
+        case .volume(let value): return (.groupRenderingControl, "SetGroupVolume", instance + [("DesiredVolume", "\(min(max(value, 0), 100))")])
+        }
+    }
+}

@@ -300,6 +300,19 @@ func sonosNowPlayingChecks() {
     check(idle?.hasContent == false, "now playing: a stopped speaker with nothing on it is idle")
     check(SonosNowPlaying.parse(transport: [:], position: [:], media: [:], host: "h:1400") == nil, "now playing: no answer, nothing shown")
     check(SonosNowPlaying.art("javascript:alert(1)", host: "h:1400") == nil, "now playing: only http and https covers")
+
+    // Keep playing this: SpotCopy's buttons on a group it took over.
+    let play = SonosRemoteCommand.play.call
+    check(play.service == .avTransport && play.action == "Play" && play.args.contains { $0 == ("Speed", "1") }, "keep playing: play at normal speed")
+    let seek = SonosRemoteCommand.seek(ms: 62_500).call
+    check(seek.action == "Seek" && seek.args.contains { $0 == ("Unit", "REL_TIME") } && seek.args.contains { $0 == ("Target", "0:01:02") },
+          "keep playing: seek to a place in the song")
+    check(SonosRemoteCommand.seek(ms: -5).call.args.contains { $0 == ("Target", "0:00:00") }, "keep playing: never before the start")
+    let loud = SonosRemoteCommand.volume(140).call
+    check(loud.service == .groupRenderingControl && loud.action == "SetGroupVolume" && loud.args.contains { $0 == ("DesiredVolume", "100") },
+          "keep playing: the group's volume, at most 100")
+    check(SonosRemoteCommand.next.call.action == "Next" && SonosRemoteCommand.previous.call.action == "Previous"
+          && SonosRemoteCommand.pause.call.action == "Pause", "keep playing: next, previous and pause")
 }
 
 private let fakeBase = Int(ProcessInfo.processInfo.environment["PP_FAKE_SONOS_BASE"] ?? "") ?? 1400

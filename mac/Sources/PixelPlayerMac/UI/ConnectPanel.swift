@@ -12,7 +12,7 @@ struct ConnectPanel: View {
     /// The card opened with its arrow: the volume, the volume of each room, the rooms in the group, Disconnect.
     @LocalState private var details = false
 
-    private var onSonos: Bool { sonos.controlsPlayback || !model.group.isEmpty }
+    private var onSonos: Bool { sonos.controlsPlayback || !model.group.isEmpty || SonosFollower.shared.active }
     private var groupedRooms: [SonosOutput.Room] { sonos.rooms.filter { sonos.isOn($0) } }
 
     /// Phones once each, also when the Mac found one twice (Bluetooth and the network).

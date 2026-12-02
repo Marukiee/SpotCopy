@@ -97,6 +97,7 @@ final class SonosOutput {
 
     func isOn(_ room: Room) -> Bool {
         if sample { return model.group.contains(room.id) }
+        if let followed = followedGroup { return followed.members.contains { $0.uuid == room.id } }
         return session?.group.members.contains { $0.uuid == room.id } ?? false
     }
 
@@ -106,7 +107,7 @@ final class SonosOutput {
 
     var groupName: String? {
         if sample { return nil }
-        return session?.group.displayName
+        return session?.group.displayName ?? followedGroup?.displayName
     }
 
     /// Connect opened or closed: rooms are looked up while it is open.
@@ -163,9 +164,45 @@ final class SonosOutput {
         "sample-kitchen": SonosNowPlaying(state: .paused, source: .spotify, title: "Copper Moon", artist: "Ruby Ash"),
     ]
 
-    /// Keep playing what a group plays, and take it over: the player follows and controls that speaker without changing
-    /// its queue, until you pick your own music. Comes in the next step, after Mark has seen the design.
-    func keepPlaying(_ block: Block) {}
+    /// Keep playing what a group plays, and take it over (Mark, 2026-12-02): the player follows and works that speaker
+    /// without changing its queue, until you pick your own music. As Spotify's Connect, what played here or on our other
+    /// speakers stops.
+    func keepPlaying(_ block: Block) {
+        if sample {
+            model.group = Set(block.rooms.map(\.id))
+            SonosFollower.shared.start(block, now: Self.sampleNowPlaying[block.id], live: false)
+            return
+        }
+        if RemoteController.shared.isActive { RemoteController.shared.disconnect() }
+        stopForOtherOutput()
+        Playback.shared.handOff()
+        SonosFollower.shared.start(block, now: polled[block.id], live: true)
+    }
+
+    /// The group taken over, found again by its id or else by the room that leads it.
+    private var followedGroup: SonosGroup? {
+        let follower = SonosFollower.shared
+        guard follower.active else { return nil }
+        return groups.first { $0.id == follower.groupID } ?? groups.first { $0.coordinatorUUID == follower.leadID }
+    }
+
+    func followedNowPlaying() async -> SonosNowPlaying? {
+        guard let controller = ensureController(), let group = followedGroup else { return nil }
+        return await controller.nowPlaying(group)
+    }
+
+    func followedVolume() async -> Int? {
+        guard let controller = ensureController(), let group = followedGroup else { return nil }
+        return await controller.groupVolume(group)
+    }
+
+    func followCommand(_ command: SonosRemoteCommand) {
+        guard let controller = ensureController(), let group = followedGroup else { return }
+        Task { await controller.remote(group, command) }
+    }
+
+    /// You picked a song while a group was taken over: it plays there, as Play my music here would.
+    func playMine(on block: Block) { tap(block) }
 
     /// The group of a room that is on its own, for its now-playing line.
     func soloBlock(of room: Room) -> Block? {
@@ -221,7 +258,7 @@ final class SonosOutput {
     /// Whether the music plays on this group now.
     func plays(_ block: Block) -> Bool {
         if sample { return block.id == "sample-playing" }
-        return session?.group.coordinatorUUID == block.lead.id
+        return session?.group.coordinatorUUID == block.lead.id || SonosFollower.shared.follows(block)
     }
 
     func isPending(_ block: Block) -> Bool { pending["group:" + block.id] != nil }
@@ -372,6 +409,8 @@ final class SonosOutput {
     }
 
     private func start(_ target: Target, controller: SonosController) {
+        // Another speaker while one was taken over: your own music goes there.
+        SonosFollower.shared.stop(restore: true)
         guard !model.current.id.isEmpty else { note = "Play a song first."; pending = [:]; return }
         model.refreshFromLibrary()
         // The speaker fetches the music from Navidrome. Without the server's copy of the song that plays it would skip
@@ -452,6 +491,7 @@ final class SonosOutput {
 
     /// Back to this Mac: the speakers pause and the Mac plays on from the same spot.
     func backToMac() {
+        SonosFollower.shared.stop(restore: true)
         guard let controller, controlsPlayback else { return }
         let playing = model.isPlaying
         Task {
@@ -466,6 +506,7 @@ final class SonosOutput {
 
     /// Another output takes over (a phone): the speakers pause, the Mac stays quiet.
     func stopForOtherOutput() {
+        SonosFollower.shared.stop(restore: true)
         guard let controller, controlsPlayback else { return }
         Task { await controller.switchToLocal() }
         session = nil

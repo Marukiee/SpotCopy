@@ -68,14 +68,19 @@ final class Playback {
         endListen()
         model.playOnSpeaker = false
         if remember { model.songStep = 1 }
-        if remember, model.current.id != "" && model.current.id != song.id { history.append(model.current) }
+        // What a speaker played while it was taken over is not your history.
+        let following = SonosFollower.shared.active
+        if remember, !following, model.current.id != "" && model.current.id != song.id { history.append(model.current) }
         model.current = song
         model.position = seconds
+        // A song of your own while a speaker was taken over: it plays there (Mark, 2026-12-02).
+        let followed = following ? SonosFollower.shared.handBack() : nil
         guard !Library.shared.isSample else { return }
         // To the top of Recently played (Mark, 2026-12-02).
         ListenHistory.shared.record(song, from: model.historySource(for: song))
         model.saveNowPlaying()
         // On a phone the phone plays; the Mac only tells it what.
+        if let followed { SpotifyAppPlayer.shared.stop(); SonosOutput.shared.playMine(on: followed); return }
         if RemoteController.shared.controlsPlayback { SpotifyAppPlayer.shared.stop(); RemoteController.shared.userChangedTrack(); return }
         if SonosOutput.shared.controlsPlayback { SpotifyAppPlayer.shared.stop(); SonosOutput.shared.userChangedTrack(); return }
         if song.isSpotify {
@@ -137,6 +142,7 @@ final class Playback {
 
     func setPlaying(_ playing: Bool) {
         guard !Library.shared.isSample else { return }
+        if SonosFollower.shared.active { SonosFollower.shared.setPlaying(playing); updateNowPlaying(); return }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.setPlaying(playing); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.setPlaying(playing); return }
         if SpotifyAppPlayer.shared.active {
@@ -161,6 +167,7 @@ final class Playback {
         model.position = seconds
         // Control Center shows the new place too when the speakers or a phone play.
         defer { updateNowPlaying() }
+        if SonosFollower.shared.active { SonosFollower.shared.seek(toMs: Int(seconds * 1000)); return }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.seek(to: seconds); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.seek(toMs: Int(seconds * 1000)); return }
         if SpotifyAppPlayer.shared.active { SpotifyAppPlayer.shared.seek(to: seconds); return }
@@ -174,6 +181,7 @@ final class Playback {
     }
 
     func setVolume(_ value: Double) {
+        if SonosFollower.shared.active { SonosFollower.shared.setVolume(value); return }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.setVolume(value); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.setMacVolume(value); return }
         SpotifyAppPlayer.shared.setVolume(value)
@@ -183,6 +191,8 @@ final class Playback {
 
     /// The next song: one the listener queued first, then the rest of the list.
     func next(automatic: Bool = false) {
+        // A speaker taken over goes on with its own queue.
+        if SonosFollower.shared.active { if !automatic { SonosFollower.shared.next() }; return }
         // Repeat one: the song that ended starts again; a press on next still goes on.
         if automatic, model.repeatMode == .one, !model.current.id.isEmpty, !model.current.isSpotify {
             start(model.current)
@@ -245,6 +255,7 @@ final class Playback {
 
     /// Back to the start of the song, or to the one before when it has only just begun.
     func previous() {
+        if SonosFollower.shared.active { SonosFollower.shared.previous(); return }
         if model.position > 3 || history.isEmpty {
             seek(to: 0)
         } else {

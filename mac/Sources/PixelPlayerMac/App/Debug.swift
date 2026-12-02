@@ -101,6 +101,9 @@ enum Debug {
             model.searchText = value
         case "queue":
             withAnimation(Motion.panel) { model.showQueue = value == "1" }
+        case "keepplaying":
+            // `keepplaying:<group's title>` takes that sample group over, as Keep playing this in its choice does.
+            if let block = SonosOutput.shared.blocks.first(where: { $0.title == value }) { SonosOutput.shared.keepPlaying(block) }
         case "devices":
             model.showDevices = value == "1"
         case "full":
