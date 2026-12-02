@@ -182,7 +182,10 @@ object Navidrome {
                         year = (a?.optInt("year") ?: first.optInt("year")).takeIf { it > 0 }?.toString() ?: "",
                         cover = (a?.optString("coverArt") ?: first.optString("coverArt")).ifBlank { null }?.let { cover(it) },
                         tracks = list.map { s ->
-                            Track("nd:" + s.getString("id"), s.optString("title"), s.optInt("duration"), s.optString("artist"), s.optInt("track"), stream(s.getString("id")), s.optInt("playCount"))
+                            Track(
+                                "nd:" + s.getString("id"), s.optString("title"), s.optInt("duration"), s.optString("artist"), s.optInt("track"), stream(s.getString("id")), s.optInt("playCount"),
+                                played = s.optString("played").takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() } ?: 0,
+                            )
                         }.sortedWith(compareBy({ it.number }, { it.title })),
                         local = false,
                         genre = a?.optString("genre")?.ifBlank { null } ?: first.optString("genre"),
@@ -220,7 +223,7 @@ object Navidrome {
                         JSONObject().put("id", a.id).put("title", a.title).put("artist", a.artist).put("year", a.year)
                             .put("cover", (a.cover as? String)?.toHttpUrlOrNull()?.queryParameter("id").orEmpty()).put("genre", a.genre).put("added", a.added)
                             .put("tracks", org.json.JSONArray(a.tracks.map { t ->
-                                JSONObject().put("key", t.key).put("title", t.title).put("seconds", t.seconds).put("artist", t.artist).put("number", t.number).put("plays", t.plays)
+                                JSONObject().put("key", t.key).put("title", t.title).put("seconds", t.seconds).put("artist", t.artist).put("number", t.number).put("plays", t.plays).put("played", t.played)
                             }))
                     }))
                     .put("starred", JSONObject(starred as Map<*, *>))
@@ -250,7 +253,7 @@ object Navidrome {
                     cover = a.optString("cover").ifBlank { null }?.let { cover(it) },
                     tracks = List(tracks.length()) { j ->
                         val t = tracks.getJSONObject(j)
-                        Track(t.getString("key"), t.optString("title"), t.optInt("seconds"), t.optString("artist"), t.optInt("number"), stream(t.getString("key").removePrefix("nd:")), t.optInt("plays"))
+                        Track(t.getString("key"), t.optString("title"), t.optInt("seconds"), t.optString("artist"), t.optInt("number"), stream(t.getString("key").removePrefix("nd:")), t.optInt("plays"), played = t.optLong("played"))
                     },
                     local = false, genre = a.optString("genre"), added = a.optLong("added"),
                 )

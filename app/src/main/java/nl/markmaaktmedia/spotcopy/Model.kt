@@ -15,6 +15,8 @@ data class Track(
     val plays: Int = 0,
     /** Where the file sits on this phone, as "Music/Artist/Album/01 Song.mp3"; empty for a server song. */
     val path: String = "",
+    /** When the server last counted it played (seconds since 1970, Navidrome's "played"), 0 when never or unknown. */
+    val played: Long = 0,
 )
 
 data class Album(

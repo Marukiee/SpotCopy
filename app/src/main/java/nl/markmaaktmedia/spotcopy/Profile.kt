@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,26 +80,73 @@ private fun PageTop(title: String, onBack: () -> Unit) {
 @Composable
 fun RecentsScreen(onBack: () -> Unit, open: (Ref) -> Unit) {
     // Once each: the Liked Songs tile from Search and Liked Songs itself are the same page.
-    val list = Store.recents.mapNotNull(Lib::find).distinctBy { it.ref }
-    val days = list.groupBy { dayOf(Store.openedAt[it.ref.code()]) }
+    val pages = Store.recents.mapNotNull(Lib::find).distinctBy { it.ref }
+    // Songs too, as Spotify's Recents (Mark, 2026-12-02): each once, when it was played last, here or (by Navidrome's
+    // count) in another app; the phone's copy where there is one.
+    val songs = remember(Store.songPlays.size, Lib.all.size) { playedSongs() }
+    val entries = (pages.map { Recent.Page(it, Store.openedAt[it.ref.code()]) } + songs.map { (item, at) -> Recent.Song(item, at) })
+        .sortedByDescending { it.at ?: 0L }
+    val days = entries.groupBy { dayOf(it.at) }
     Column(Modifier.fillMaxSize().background(C.bg)) {
         PageTop("Recents", onBack)
-        if (list.isEmpty()) Txt("What you play shows up here.", 15f, Modifier.padding(24.dp), color = C.sub)
+        if (entries.isEmpty()) Txt("What you play shows up here.", 15f, Modifier.padding(24.dp), color = C.sub)
         LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
             days.forEach { (day, group) ->
                 item(key = "day/$day") { Txt(day, 16f, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), weight = Bold) }
-                items(group, key = { it.ref.code() }) { c ->
-                    Row(Modifier.fillMaxWidth().press(0.98f) { open(c.ref) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ArtView(c.art, 64.dp, if (c.kind == Kind.Artist) 32.dp else 4.dp)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Txt(c.title, 16f)
-                            Txt(c.subtitle, 13.5f, color = C.sub)
+                items(group, key = { it.key }) { e ->
+                    when (e) {
+                        is Recent.Page -> Row(Modifier.fillMaxWidth().press(0.98f) { open(e.c.ref) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ArtView(e.c.art, 64.dp, if (e.c.kind == Kind.Artist) 32.dp else 4.dp)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Txt(e.c.title, 16f)
+                                Txt(e.c.subtitle, 13.5f, color = C.sub)
+                            }
+                        }
+                        is Recent.Song -> Row(
+                            Modifier.fillMaxWidth().press(0.98f) {
+                                // Plays from its album, so what comes after is the rest of the album.
+                                val album = Lib.open(Ref.AlbumOf(e.item.album.id))
+                                Now.play(album, album.items.indexOfFirst { it.key == e.item.key }.coerceAtLeast(0))
+                            }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Cover(e.item.album.cover, 64.dp, 4.dp)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Txt(e.item.track.title, 16f, color = if (Now.item?.key == e.item.key) C.green else C.text)
+                                Txt("Song \u2022 " + e.item.track.artistLine(), 13.5f, color = C.sub)
+                            }
+                            Box(Modifier.size(48.dp).label("More").press(0.9f) { Menus.open = Menu(item = e.item) }, contentAlignment = Alignment.Center) { Icon(G.MoreVert, 16.dp, C.sub) }
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** A line of Recents: a page you opened (a playlist, album or artist) or a song you played, with when (seconds). */
+private sealed interface Recent {
+    val at: Long?
+    val key: String
+    data class Page(val c: Collection, override val at: Long?) : Recent { override val key get() = "page/" + c.ref.code() }
+    data class Song(val item: Item, override val at: Long) : Recent { override val key get() = "song/" + item.key }
+}
+
+/**
+ * Every song played, once, with when it was played last: here (Store.lastPlayed) or by Navidrome's count of the server's
+ * songs (its "played", read only), the latest of the two; the phone's copy where there is one. At most the last 300.
+ */
+private fun playedSongs(): List<Pair<Item, Long>> {
+    val latest = HashMap<String, Pair<Item, Long>>()
+    fun add(item: Item, at: Long) {
+        if (at <= 0) return
+        val here = Lib.here(item)
+        val known = latest[here.key]
+        if (known == null || known.second < at) latest[here.key] = here to at
+    }
+    Store.lastPlayed.forEach { (key, at) -> Lib.item(key)?.let { add(it, at) } }
+    Lib.all.forEach { if (it.track.played > 0) add(it, it.track.played) }
+    return latest.values.sortedByDescending { it.second }.take(300)
 }
 
 /** The heading for a day: "Today", "Yesterday", else the date; what was opened before the app kept times is "Earlier". */
