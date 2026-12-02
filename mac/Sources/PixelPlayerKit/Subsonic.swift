@@ -349,6 +349,19 @@ public struct SubsonicClient: Sendable {
                       key: "searchResult3", as: SubsonicSearch.self)
     }
 
+    private struct ArtistInfo: Decodable { var similarArtist: [SubsonicArtist]? }
+
+    /// The server's similar artists of an artist in the library, by name, most alike first (Navidrome asks Last.fm; only
+    /// artists in the library). Only reads. Empty when the server knows none or has no such artist.
+    public func similarArtists(name: String) async throws -> [String] {
+        let found = try await search(name, songCount: 0, albumCount: 0, artistCount: 5).artist ?? []
+        guard let id = found.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })?.id else { return [] }
+        let info = try await get("getArtistInfo2", [.init(name: "id", value: id), .init(name: "count", value: "30"),
+                                                   .init(name: "includeNotPresent", value: "false")],
+                                 key: "artistInfo2", as: ArtistInfo.self)
+        return (info.similarArtist ?? []).map(\.name).filter { !$0.isEmpty }
+    }
+
     public func playlists() async throws -> [SubsonicPlaylist] {
         try await get("getPlaylists", key: "playlists", as: PlaylistList.self).playlist ?? []
     }

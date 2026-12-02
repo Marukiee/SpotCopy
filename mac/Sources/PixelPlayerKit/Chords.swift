@@ -43,6 +43,22 @@ public struct ChordSheet: Equatable, Sendable {
         /// The words without the chords; for a part's name or a tab line, its text.
         public var text: String { parts.map(\.text).joined() }
         public var chords: [String] { parts.compactMap(\.chord) }
+
+        /// How many times a line of only chords is played, from the repeat at its end ("x2", "(x2)", "2x"), as "×2"; nil
+        /// when it has none. Shown small after the chords, not as words (Mark, 2026-12-02: "x2" stood big under them).
+        public var repeatMark: String? {
+            guard kind == .chords, let last = parts.last?.text.split(separator: " ").last else { return nil }
+            return Line.repeatMark(String(last))
+        }
+
+        /// "x2", "X3", "(x2)", "2x", "×4" as "×2" and so on; nil for anything else (a bare number is not a repeat).
+        public static func repeatMark(_ token: String) -> String? {
+            let lower = token.lowercased()
+            guard lower.contains("x") || lower.contains("\u{00D7}"),
+                  lower.range(of: "^\\(?(x|\u{00D7})?[0-9]+(x|\u{00D7})?\\)?$", options: .regularExpression) != nil else { return nil }
+            let digits = lower.filter(\.isNumber)
+            return digits.isEmpty ? nil : "\u{00D7}\(digits)"
+        }
     }
 
     public var title: String?
@@ -95,6 +111,17 @@ public struct ChordSheet: Equatable, Sendable {
     public func shapes(capo: Int, transpose: Int) -> ChordSheet {
         transposed(by: self.capo + transpose - capo)
     }
+
+    /// Every chord as its plain chord (Ultimate Guitar's Simplify): Cmaj7 C, Am7 Am, Dsus4 D, G/B G. See `Chord.simplify`.
+    public func simplified() -> ChordSheet {
+        var sheet = self
+        sheet.lines = lines.map { line in
+            var line = line
+            line.parts = line.parts.map { Part(chord: $0.chord.map(Chord.simplify), text: $0.text) }
+            return line
+        }
+        return sheet
+    }
 }
 
 /// Chord names: which they are, and moving them by half tones.
@@ -122,6 +149,26 @@ public enum Chord {
         case "b", "\u{266D}": return ((base + 11) % 12, 2)
         default: return (base, 1)
         }
+    }
+
+    /// The plain chord a chord comes down to, as Ultimate Guitar's Simplify (Mark, 2026-12-01: "net zoals de Ultimate
+    /// Guitar webpagina"): its root, minor when the chord is minor (also half-diminished and diminished, the nearest of the
+    /// easy chords), else major. Sevenths, sixths, added notes, sus, power chords and the bass note go: Cmaj7 C, Am7 Am,
+    /// Dsus4 D, Gadd9 G, E5 E, G/B G, F#m7b5 F#m, Bdim Bm, Caug C, Am/G Am. Anything that isn't a chord (N.C., x2) stays.
+    /// The same rule as Android (Chord.simplify).
+    public static func simplify(_ chord: String) -> String {
+        guard let root = note(Substring(chord)), isChord(chord) else { return chord }
+        let name = String(chord.prefix(root.length))
+        let quality = chord.dropFirst(root.length).split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        let minor: Bool
+        if quality.hasPrefix("maj") || quality.hasPrefix("M") {
+            minor = false
+        } else if quality.hasPrefix("m") || quality.hasPrefix("-") || quality.hasPrefix("dim") || quality.hasPrefix("\u{00B0}") || quality.hasPrefix("\u{00F8}") {
+            minor = true
+        } else {
+            minor = false
+        }
+        return name + (minor ? "m" : "")
     }
 
     /// The chord moved by half tones. `flats` picks the spelling of the black keys: true flats, false sharps, nil the
@@ -230,7 +277,10 @@ public enum ChordPro {
         }
         words += rest
         if chord != nil || !words.isEmpty { parts.append(ChordSheet.Part(chord: chord, text: words)) }
-        let hasWords = parts.contains { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        // A repeat ("x2"), a bar or N.C. between or after the chords leaves a line of only chords one: "[G] [D] [Em] x2".
+        let hasWords = parts.contains { part in
+            part.text.split(separator: " ").contains { !UltimateGuitar.isNoise(String($0)) }
+        }
         return ChordSheet.Line(kind: hasWords ? .words : .chords, parts: parts)
     }
 
@@ -433,8 +483,14 @@ public enum UltimateGuitar {
 /// page, or with its own markup).
 public enum ChordText {
     public static func sheet(from text: String) -> ChordSheet {
-        if text.contains("[ch]") || text.contains("[tab]") { return UltimateGuitar.sheet(from: text) }
-        let isChordPro = text.components(separatedBy: .newlines).contains { row in
+        isChordPro(text) ? ChordPro.parse(text) : UltimateGuitar.sheet(from: text)
+    }
+
+    /// Whether a pasted or edited text is ChordPro (directives, or chords in brackets against words) rather than a page from
+    /// Ultimate Guitar.
+    static func isChordPro(_ text: String) -> Bool {
+        if text.contains("[ch]") || text.contains("[tab]") { return false }
+        return text.components(separatedBy: .newlines).contains { row in
             let line = row.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("{"), line.hasSuffix("}") { return true }
             // A chord in brackets right against words: "[G]Here in the".
@@ -442,6 +498,36 @@ public enum ChordText {
             let name = line[match].dropFirst().prefix { $0 != "]" }
             return Chord.isChord(String(name))
         }
-        return isChordPro ? ChordPro.parse(text) : UltimateGuitar.sheet(from: text)
+    }
+
+    /// The text with the capo the chords are written for set to `capo` (0: none), for the capo field beside the text in
+    /// Edit chords (Mark, 2026-12-02: "een plek waar je dat makkelijk kan aanpassen"). ChordPro gets or loses its
+    /// `{capo: N}` line (after the head's other directives), a page from Ultimate Guitar its "Capo: N" line, so the text
+    /// stays the kind it is.
+    public static func settingCapo(_ capo: Int, in text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        let chordPro = isChordPro(text)
+        func isCapoLine(_ line: String) -> Bool {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.range(of: "^\\{\\s*capo\\s*:", options: [.regularExpression, .caseInsensitive]) != nil { return true }
+            return !chordPro && UltimateGuitar.capo(in: trimmed) != nil
+        }
+        if let i = lines.firstIndex(where: isCapoLine) {
+            if capo > 0 { lines[i] = chordPro ? "{capo: \(capo)}" : "Capo: \(capo)" } else { lines.remove(at: i) }
+            return lines.joined(separator: "\n")
+        }
+        guard capo > 0 else { return text }
+        if chordPro {
+            var at = 0
+            while at < lines.count {
+                let line = lines[at].trimmingCharacters(in: .whitespaces).lowercased()
+                guard line.hasPrefix("{"), !line.hasPrefix("{comment"), !line.hasPrefix("{c:"), !line.hasPrefix("{start_of"), !line.hasPrefix("{so") else { break }
+                at += 1
+            }
+            lines.insert("{capo: \(capo)}", at: at)
+        } else {
+            lines.insert("Capo: \(capo)", at: 0)
+        }
+        return lines.joined(separator: "\n")
     }
 }

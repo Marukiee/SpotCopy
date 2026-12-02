@@ -106,10 +106,12 @@ enum Debug {
         case "full":
             model.setFullPlayer(value == "1")
         case "chords":
-            // `chords:1` shows the chords over the lyrics, `chords:capo=0`, `chords:transpose=2` set them for the song.
+            // `chords:1` shows the chords over the lyrics, `chords:capo=0`, `chords:transpose=2` set them for the song,
+            // `chords:simple=1` simplifies them.
             if value.hasPrefix("capo=") { ChordsModel.shared.setCapo(Int(value.dropFirst(5)) ?? 0, for: model.current) }
             else if value.hasPrefix("transpose=") { ChordsModel.shared.setTranspose(Int(value.dropFirst(10)) ?? 0, for: model.current) }
             else if value == "anim1" || value == "anim0" { ChordsModel.shared.setOn(value == "anim1") }
+            else if value.hasPrefix("simple=") { ChordsModel.shared.setSimplify(value.hasSuffix("1")) }
             else { ChordsModel.shared.setOn(value == "1", animated: false) }
         case "playsong":
             // `playsong:<title>` starts that song with the whole library after it.
@@ -133,7 +135,7 @@ enum Debug {
             }
         case "playmix":
             // `playmix:<id>` presses the green button of that mix, as on its cover.
-            if let mix = Library.shared.mixes.first(where: { $0.id == value }) {
+            if let mix = Library.shared.mix(id: value) {
                 model.togglePlay(from: mix.title) { Library.shared.songs(for: mix) }
             }
         case "back":
@@ -226,7 +228,8 @@ enum Debug {
                 try? line.write(to: url, atomically: true, encoding: .utf8)
             }
         case "menu":
-            // `menu:song:<title>:<x>:<y>`, `menu:library:<title>:<x>:<y>`, `menu:queue:<x>:<y>` or `menu:viewas:<x>:<y>` opens
+            // `menu:song:<title>:<x>:<y>`, `menu:lyrics:<title>:<x>:<y>` (the lyrics' three dots), `menu:library:<title>:<x>:<y>`,
+            // `menu:queue:<x>:<y>` or `menu:viewas:<x>:<y>` opens
             // that menu as a right click or the button would, at that point of the window (in points at 100%).
             let numbers = parts.compactMap { Double($0) }
             let point = numbers.count >= 2 ? CGPoint(x: numbers[numbers.count - 2], y: numbers[numbers.count - 1]) : CGPoint(x: 600, y: 300)
@@ -234,6 +237,7 @@ enum Debug {
             switch value {
             case "song": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song) }
             case "queuesong": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song, remove: {}) }
+            case "lyrics": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song, lyrics: true) }
             case "library": if let item = LibraryItem.all.first(where: { $0.title == parts[2] }) { entries = LibraryItemMenu.entries(for: item) }
             default: break
             }
@@ -322,7 +326,24 @@ enum Debug {
             lines += library.playlists.map { "playlist\t\($0.id)\t\($0.title)\t\($0.songs.count)" }
             lines += library.mixes.map { "mix\t\($0.id)\t\($0.title)\t\($0.subtitle)\t\(library.songs(for: $0).count)" }
             lines.append("yourmix\t\(library.yourMix.count)\t" + library.yourMix.map { $0.source.serverID ?? "local:\($0.id)" }.joined(separator: ","))
+            // The artists in playing order, for checking the spread: Your Mix, every mix and every radio.
+            lines.append("order\tYour Mix\t" + library.yourMix.map(\.artist).joined(separator: " | "))
+            for mix in library.mixes + library.radios.values.sorted(by: { $0.title < $1.title }) {
+                lines.append("order\t\(mix.title)\t" + library.songs(for: mix).map(\.artist).joined(separator: " | "))
+            }
             try? lines.joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "historystate":
+            // `historystate:<name>` writes Recently played as the queue column shows it: day, title, artist.
+            let entries = ListenHistory.shared.entries
+            let lines = entries.map { "\(PlayHistory.day($0.at))\t\($0.song.title)\t\($0.song.artist)\t\(Int($0.at))\tfrom=\(ListenHistory.shared.source(of: $0.song.id) ?? "-")" }
+            try? lines.joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "radio", "artistradio":
+            // `radio:<song title>` opens that song's radio, `artistradio:<artist>` the artist's, as the menus do.
+            if parts[0] == "radio", let song = Library.shared.songs.first(where: { $0.title == value }) {
+                await Library.shared.openRadio(song: song)
+            } else if parts[0] == "artistradio" {
+                await Library.shared.openRadio(artist: value)
+            }
         case "remakemixes":
             await Library.shared.remakeMixes()
         case "mixanswer":

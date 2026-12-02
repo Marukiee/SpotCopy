@@ -106,4 +106,37 @@ func chordChecks() {
     check(raw.lines.contains { $0.parts == [.init(chord: "Am", text: "Two coffee"), .init(chord: "F", text: "s going cold")] }, "UG markup: columns count without the tags")
     check(raw.lines.filter { $0.kind == .tab }.count == 2, "UG markup: tab lines")
     check(ChordPro.format(raw).contains("[Am]Two coffee[F]s going cold"), "UG markup: written as ChordPro")
+
+    // Simplify as on Ultimate Guitar's page (Android's simplifyAsUltimateGuitar).
+    let simple: [(String, String)] = [
+        ("C", "C"), ("Am", "Am"), ("Cmaj7", "C"), ("CM7", "C"), ("Am7", "Am"), ("Dsus4", "D"), ("Asus2", "A"), ("Gadd9", "G"),
+        ("E5", "E"), ("G/B", "G"), ("Am/G", "Am"), ("F#m7b5", "F#m"), ("Bdim", "Bm"), ("C\u{00B0}7", "Cm"), ("Caug", "C"), ("C+", "C"),
+        ("Bb7", "Bb"), ("Ebmaj9", "Eb"), ("Cm(maj7)", "Cm"), ("Dmin7", "Dm"), ("D7sus4", "D"), ("C6", "C"), ("Am6", "Am"),
+        ("N.C.", "N.C."), ("x2", "x2"),
+    ]
+    for (from, to) in simple { check(Chord.simplify(from) == to, "simplify \(from) to \(to)") }
+    let plainSheet = ChordPro.parse("[Cmaj7]Paper boats [G/B]along the [Am7]wall").simplified()
+    check(plainSheet.lines.first?.chords == ["C", "G", "Am"], "a simplified sheet has the plain chords")
+    check(plainSheet.lines.first?.text == "Paper boats along the wall", "and keeps its words")
+
+    // The capo field of Edit chords: the text gets the line, of its own kind.
+    let capoPro = "{title: Blue Hour}\n{artist: Odile Brandt Trio}\n\n{comment: Verse}\n[G]The streetlights hum"
+    let withCapo = ChordText.settingCapo(4, in: capoPro)
+    check(ChordText.sheet(from: withCapo).capo == 4, "a capo set in Edit chords is in the sheet")
+    check(withCapo.contains("{artist: Odile Brandt Trio}\n{capo: 4}"), "as a ChordPro line after the head")
+    check(ChordText.sheet(from: ChordText.settingCapo(2, in: withCapo)).capo == 2 && ChordText.settingCapo(2, in: withCapo).components(separatedBy: "{capo").count == 2,
+          "changing it changes the one line")
+    check(ChordText.settingCapo(0, in: withCapo) == capoPro, "no capo takes the line away again")
+    let page = "Capo: 2nd fret\n\n[Verse]\nG        D\nThe streetlights hum"
+    check(ChordText.sheet(from: ChordText.settingCapo(5, in: page)).capo == 5, "a page from Ultimate Guitar gets its capo line changed")
+    check(!ChordText.settingCapo(5, in: page).contains("{capo"), "and stays a page from Ultimate Guitar")
+    check(ChordText.sheet(from: ChordText.settingCapo(3, in: "[Verse]\nG        D\nThe streetlights hum")).capo == 3, "a page without a capo line gets one")
+
+    // A repeat after the chords keeps the line a line of chords (Mark: "x2" stood big under them, as words).
+    let repeated = ChordPro.parse("{comment: Intro}\n[Em] [Bm] [Am] [Am] x2\n[G] | [D] (x3)\n[G]Oh x2")
+    check(repeated.lines[1].kind == .chords && repeated.lines[1].repeatMark == "\u{00D7}2", "[Em] [Bm] [Am] [Am] x2 is a line of chords, played twice")
+    check(repeated.lines[2].kind == .chords && repeated.lines[2].repeatMark == "\u{00D7}3", "bars and (x3) too")
+    check(repeated.lines[3].kind == .words && repeated.lines[3].repeatMark == nil, "a line with words stays one")
+    check(ChordSheet.Line.repeatMark("2x") == "\u{00D7}2" && ChordSheet.Line.repeatMark("2") == nil, "2x is a repeat, a bare 2 is not")
+    check(ChordPro.format(repeated).contains("[Em] [Bm] [Am] [Am] x2"), "and the file keeps it as written")
 }

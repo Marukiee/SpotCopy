@@ -5,6 +5,8 @@ import SwiftUI
 struct MenuBarPanel: View {
     @Environment(PlayerModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    /// The speakers shown under "Change": a menu closes after every click, so picking several rooms took several trips.
+    @State private var speakersOpen = Debug.hovered("Change")
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -21,7 +23,8 @@ struct MenuBarPanel: View {
             PositionSlider(small: true)
             HStack {
                 Spacer()
-                TransportButtons()
+                // Play in the white round of the big player: the plain glyph came out grey in the panel (Mark, 2026-12-02).
+                TransportButtons(roundPlay: true)
                 Spacer()
             }
             Divider()
@@ -29,19 +32,20 @@ struct MenuBarPanel: View {
                 DeviceIcon(kind: .speaker).frame(width: 14, height: 14).foregroundStyle(.tint)
                 Text(model.groupName).lineLimit(1)
                 Spacer()
-                Menu("Change") {
-                    // The same rooms and switches as Connect in the player.
-                    ForEach(SonosOutput.shared.rooms) { room in
-                        Toggle(room.name, isOn: Binding(get: { SonosOutput.shared.isOn(room) }, set: { SonosOutput.shared.setRoom(room, on: $0) }))
-                            .disabled(SonosOutput.shared.isLocked(room))
+                Button {
+                    speakersOpen.toggle()
+                    if speakersOpen { SonosOutput.shared.connectShown(true) }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("Change")
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                            .rotationEffect(.degrees(speakersOpen ? 180 : 0))
                     }
-                    if SonosOutput.shared.rooms.isEmpty {
-                        Text("No speakers found yet")
-                    }
+                    .foregroundStyle(.tint)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+                .buttonStyle(.plain)
             }
+            if speakersOpen { SpeakerChoices() }
             VolumeSlider(width: nil)
             Divider()
             VStack(alignment: .leading, spacing: 8) {
@@ -69,6 +73,44 @@ struct MenuBarPanel: View {
         }
         .padding(14)
         .frame(width: 300)
+    }
+}
+
+/// The rooms under "Change", each with a round at the end as macOS has for picking several speakers: filled in the
+/// accent colour with a check when the room plays along. A click on a row puts the room in or takes it out, so several
+/// rooms are grouped without the list closing in between (Mark, 2026-12-02).
+private struct SpeakerChoices: View {
+    var body: some View {
+        let sonos = SonosOutput.shared
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(sonos.rooms) { room in
+                let on = sonos.isOn(room)
+                Button { sonos.setRoom(room, on: !on) } label: {
+                    HStack(spacing: 8) {
+                        DeviceIcon(kind: .speaker).frame(width: 13, height: 13).foregroundStyle(.secondary)
+                        Text(room.name).lineLimit(1)
+                        Spacer(minLength: 8)
+                        if sonos.isPending(room) {
+                            ProgressView().controlSize(.mini)
+                        } else if on {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 15))
+                                .foregroundStyle(.white, Color(nsColor: .controlAccentColor))
+                        } else {
+                            Circle().strokeBorder(.secondary, lineWidth: 1.2).frame(width: 15, height: 15)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(sonos.isLocked(room))
+                .help(on ? "Take \(room.name) out" : "Play on \(room.name) too")
+            }
+            if sonos.rooms.isEmpty {
+                Text("No speakers found yet").foregroundStyle(.secondary)
+            }
+        }
+        .font(.mix(13))
     }
 }
 

@@ -64,7 +64,7 @@ struct RouteContent: View {
                                                   art: .collage(Array(Set(songs.map(\.album))).prefix(4).map { $0 }), tint: Color(hex: album.tint)),
                               songs: songs, share: name)
             case .mix(let id):
-                let mix = Library.shared.mixes.first { $0.id == id }
+                let mix = Library.shared.mix(id: id)
                 let songs = mix.map { Library.shared.songs(for: $0) } ?? []
                 TrackListPage(header: TrackHeader(kind: "Mix", title: mix?.title ?? "Mix",
                                                   meta: [mix?.subtitle ?? "", Library.summary(songs)].filter { !$0.isEmpty }.joined(separator: " • "),
@@ -219,6 +219,8 @@ struct RoundMenu: View {
     /// The songs the menu acts on, and the line that is shared.
     var songs: [Song] = []
     var share: String? = nil
+    /// On an artist's page: Go to artist radio.
+    var radioArtist: String? = nil
     /// On a coloured header (Your Mix): white instead of the text colour.
     var onColour = false
     @LocalState private var hovering = false
@@ -236,6 +238,9 @@ struct RoundMenu: View {
         var entries: [MenuEntry] = [
             .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q", disabled: songs.isEmpty) { PlayerModel.shared.userQueue.append(contentsOf: songs) },
         ]
+        if let radioArtist, !Library.shared.isSample {
+            entries.append(.item("Go to artist radio", icon: .svg("m_radio")) { Task { await Library.shared.openRadio(artist: radioArtist) } })
+        }
         if let share { entries.append(.item("Share", icon: .svg("share"), shortcut: "S") { Share.text(share) }) }
         return entries
     }
@@ -2059,7 +2064,7 @@ struct ArtistPage: View {
                 HStack(spacing: 24) {
                     PlayCircle(title: name, songs: { popular })
                     PlainIconButton(symbol: "shuffle", label: "Shuffle") { model.play(songs, shuffled: true) }
-                    RoundMenu(songs: songs, share: name)
+                    RoundMenu(songs: songs, share: name, radioArtist: name)
                 }
                 .padding(.horizontal, margin)
                 .padding(.top, 24)

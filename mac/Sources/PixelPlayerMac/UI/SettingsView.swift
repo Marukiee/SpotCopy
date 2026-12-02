@@ -395,9 +395,6 @@ private struct FontSection: View {
     @LocalState private var store = FontStore.shared
     @LocalState private var targeted = false
 
-    /// Where Mark gets the font (his choice, 2026-11-26).
-    private static let source = URL(string: "https://en.bestfonts.pro/font/spotify-mix")!
-
     var body: some View {
         Section {
             LabeledContent("Font") {
@@ -410,7 +407,7 @@ private struct FontSection: View {
                     if store.available {
                         Button("Use Default") { store.useDefault() }
                     }
-                    Button("Import Font…") { choose() }
+                    Button("Import Font…") { store.choose() }
                         .disabled(store.importing)
                 }
             }
@@ -425,21 +422,11 @@ private struct FontSection: View {
                 if let problem = store.problem {
                     Text(problem + ".").foregroundStyle(.secondary)
                 }
-                Link("Get the Font", destination: Self.source)
+                Link("Get the Font", destination: FontStore.source)
             }
         }
     }
 
-    private func choose() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.zip, .font, .folder] + ["ttf", "otf", "woff", "woff2"].compactMap { UTType(filenameExtension: $0) }
-        panel.prompt = "Import"
-        panel.message = "Choose the font as it downloaded: the zip, its folder or the font files."
-        if panel.runModal() == .OK { store.importFonts(from: panel.urls) }
-    }
 }
 
 /// Dark for the whole app, as Spotify, whatever the Mac is set to and also by day; light only when chosen in Settings.

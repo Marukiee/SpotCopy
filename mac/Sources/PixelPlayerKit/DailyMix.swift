@@ -10,14 +10,17 @@ public struct MixCandidate: Sendable, Hashable {
     public var lastPlayed: Double?
     /// Seconds since 1970 the song came into the library, when known.
     public var added: Double?
+    /// The album, so the spread keeps one album apart too.
+    public var album: String
 
-    public init(id: String, artist: String, liked: Bool, playCount: Int, lastPlayed: Double? = nil, added: Double? = nil) {
+    public init(id: String, artist: String, liked: Bool, playCount: Int, lastPlayed: Double? = nil, added: Double? = nil, album: String = "") {
         self.id = id
         self.artist = artist
         self.liked = liked
         self.playCount = playCount
         self.lastPlayed = lastPlayed
         self.added = added
+        self.album = album
     }
 }
 
@@ -91,15 +94,10 @@ public enum DailyMix {
         return spread(chosen).map(\.id)
     }
 
-    /// Reorders so the same artist never plays twice in a row, where the songs allow it.
+    /// Reorders as every list is spread (Recommend.spread): the same artist not within three songs, the same album not
+    /// within five, as far as the songs allow.
     static func spread(_ songs: [MixCandidate]) -> [MixCandidate] {
-        var rest = songs
-        var result: [MixCandidate] = []
-        while !rest.isEmpty {
-            let index = rest.firstIndex { $0.artist != result.last?.artist } ?? 0
-            result.append(rest.remove(at: index))
-        }
-        return result
+        Recommend.spread(songs, artist: \.artist, album: { $0.album.isEmpty ? $0.id : $0.album })
     }
 }
 

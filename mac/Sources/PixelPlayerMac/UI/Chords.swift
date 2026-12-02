@@ -41,6 +41,15 @@ final class ChordsModel {
             if t >= 1 { self.switching = false }
         }
     }
+    /// Every chord as its plain chord (Ultimate Guitar's Simplify), on this Mac; the sheet itself stays as written. In the
+    /// lyrics' menu, not a button (Mark, 2026-12-01).
+    var simplify: Bool {
+        didSet {
+            if !Debug.active { UserDefaults.standard.set(simplify, forKey: "chords.simplify") }
+            timelines.removeAll()
+            laidOut.removeAll()
+        }
+    }
     /// Every chord in Spotify's green; off (the default), the chords take the colour of the words and the line playing
     /// now has them green.
     var allGreen: Bool { didSet { if !Debug.active { UserDefaults.standard.set(allGreen, forKey: "chords.allGreen") } } }
@@ -73,7 +82,15 @@ final class ChordsModel {
     /// Watches a chosen folder, so sheets Syncthing brings in show up by themselves while the app is open.
     @ObservationIgnored private var watch: FolderWatch?
     @ObservationIgnored private var watched: URL?
-    @ObservationIgnored private var withChordsCache: (key: String, songs: [Song])?
+    /// Songs with chords: the song of the library each sheet goes with, by artist and title. Worked out off the main thread
+    /// when the folder or the library changes: with a big library and folder it took seconds on the main thread, every time
+    /// the folder was read (also on coming back to the app), and the window didn't take clicks meanwhile (Mark, 2026-12-02:
+    /// "dan kan ik niet op de Zoekbalk drukken").
+    private(set) var songsWithChords: [Song] = []
+    @ObservationIgnored private var withChordsKey = ""
+    @ObservationIgnored private var withChordsTurn = 0
+    /// Bumped when what was read of the folder changed, so Songs with chords is worked out again only then.
+    @ObservationIgnored private var entriesVersion = 0
 
     private init() {
         let defaults = UserDefaults.standard
@@ -82,6 +99,7 @@ final class ChordsModel {
         // Opening the lyrics with chords on shows them at once; only switching animates.
         reveal = startOn ? 1 : 0
         allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
+        simplify = Self.env["PP_CHORD_SIMPLIFY"] != nil || (!Debug.active && defaults.bool(forKey: "chords.simplify"))
         if Debug.active {
             plays = [:]
         } else if let data = defaults.data(forKey: "chords.play") {
@@ -97,6 +115,12 @@ final class ChordsModel {
         variants = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.shapes") as? [String: String] ?? [:])
         if let path = Self.env["PP_CHORDS_FOLDER"] { chosenFolder = URL(fileURLWithPath: path) }
         else if !Debug.active, let path = defaults.string(forKey: "chords.folder") { chosenFolder = URL(fileURLWithPath: path) }
+        // A turn later: the library may be what is being set up right now (and may ask for this model), so it isn't
+        // touched while this one is still being made.
+        DispatchQueue.main.async { [weak self] in
+            self?.watchLibrary()
+            self?.refreshSongsWithChords()
+        }
         if !Debug.active {
             // Read again on coming back to the app: sheets that arrived meanwhile show up.
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -142,12 +166,21 @@ final class ChordsModel {
                 // Only the newest reading counts (the folder may have been changed in between).
                 guard turn == self.reading else { return }
                 self.cache = read.cache
-                self.entries = read.entries
-                self.sharedPlays = others
-                self.found.removeAll()
-                self.timelines.removeAll()
-                self.laidOut.removeAll()
-                self.withChordsCache = nil
+                // Only what changed is set again: reading the folder on coming back to the app mostly finds nothing new,
+                // and then nothing on screen is worked out again.
+                let sheetsChanged = read.entries != self.entries
+                let playsChanged = others != self.sharedPlays
+                if sheetsChanged {
+                    self.entries = read.entries
+                    self.entriesVersion += 1
+                    self.found.removeAll()
+                }
+                if playsChanged { self.sharedPlays = others }
+                if sheetsChanged || playsChanged {
+                    self.timelines.removeAll()
+                    self.laidOut.removeAll()
+                }
+                self.refreshSongsWithChords()
                 self.isReading = false
                 self.readAt = Date()
                 // This Mac's own file, also the first time a folder is chosen (it takes along what was set before).
@@ -169,23 +202,51 @@ final class ChordsModel {
         watch = FolderWatch(folder: folder) { [weak self] in self?.reload() }
     }
 
-    /// Songs with chords: the song of the library each sheet goes with (the same title and artist rules as the lyrics
-    /// page), by artist and title. Worked out again when the folder is read again or the library changes.
-    var songsWithChords: [Song] {
-        let songs = Library.shared.songs
-        if Library.shared.isSample, entries.isEmpty { return songs.filter { $0.title == "Blue Hour" } }
-        let key = "\(entries.count)|\(songs.count)|\(songs.first?.id ?? "")"
-        if let cache = withChordsCache, cache.key == key { return cache.songs }
-        let byID = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let index = ChordMatch.SongIndex(songs.map(\.chordKey))
-        var seen = Set<String>()
-        let list = entries.compactMap { entry -> Song? in
-            guard let found = index.song(title: entry.sheet.title ?? "", artist: entry.sheet.artist ?? ""), let song = byID[found.id] else { return nil }
-            return seen.insert(song.id).inserted ? song : nil
+    /// Works out Songs with chords again when the sheets or the library changed since the last time: the matching (the same
+    /// title and artist rules as the lyrics page) runs off the main thread; the list shown until then stays.
+    func refreshSongsWithChords() {
+        let library = Library.shared
+        let songs = library.songs
+        if library.isSample, entries.isEmpty {
+            let sample = songs.filter { $0.title == "Blue Hour" }
+            if sample.map(\.id) != songsWithChords.map(\.id) { songsWithChords = sample }
+            return
         }
-        .sorted { ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased()) }
-        withChordsCache = (key, list)
-        return list
+        let key = "\(entriesVersion)|\(songs.count)|\(songs.first?.id ?? "")|\(songs.last?.id ?? "")"
+        guard key != withChordsKey else { return }
+        withChordsKey = key
+        withChordsTurn += 1
+        let turn = withChordsTurn
+        let keys = songs.map(\.chordKey)
+        let sheets = entries.map { (title: $0.sheet.title ?? "", artist: $0.sheet.artist ?? "") }
+        Task.detached(priority: .utility) {
+            let index = ChordMatch.SongIndex(keys)
+            var seen = Set<String>()
+            var ids: [String] = []
+            for sheet in sheets {
+                if let found = index.song(title: sheet.title, artist: sheet.artist), seen.insert(found.id).inserted { ids.append(found.id) }
+            }
+            let matched = ids
+            await MainActor.run {
+                guard turn == self.withChordsTurn else { return }
+                let byID = Dictionary(Library.shared.songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let list = matched.compactMap { byID[$0] }
+                    .sorted { ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased()) }
+                if list.map(\.id) != self.songsWithChords.map(\.id) { self.songsWithChords = list }
+            }
+        }
+    }
+
+    /// Works Songs with chords out again whenever the library changes (songs added or gone).
+    private func watchLibrary() {
+        withObservationTracking {
+            _ = Library.shared.songs.count
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.refreshSongsWithChords()
+                self?.watchLibrary()
+            }
+        }
     }
 
     /// Whether Songs with chords is in Your Library: as soon as the folder has sheets.
@@ -227,10 +288,20 @@ final class ChordsModel {
 
     private func setPlay(_ song: Song, capo: Int?, transpose: Int) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        plays[Self.songKey(song)] = PlayStates.State(capo: capo, transpose: transpose, changed: max(now, (play(for: song)?.changed ?? 0) + 1))
-        timelines.removeAll()
-        laidOut.removeAll()
+        withAnimation(Self.nameChange) {
+            plays[Self.songKey(song)] = PlayStates.State(capo: capo, transpose: transpose, changed: max(now, (play(for: song)?.changed ?? 0) + 1))
+            timelines.removeAll()
+            laidOut.removeAll()
+        }
         writePlays()
+    }
+
+    /// Chord names fade into each other on any change of Simplify, Transpose or Capo, 240 ms as on the phone (Mark,
+    /// 2026-12-01).
+    static var nameChange: Animation { .easeInOut(duration: 0.24 * Motion.slow) }
+
+    func setSimplify(_ value: Bool) {
+        withAnimation(Self.nameChange) { simplify = value }
     }
 
     private var found: [String: ChordLibrary.Entry?] = [:]
@@ -335,7 +406,8 @@ final class ChordsModel {
     /// The chords to play for a song, with its capo and transposition.
     func shapes(for song: Song) -> ChordSheet? {
         guard let sheet = sheet(for: song) else { return nil }
-        return sheet.shapes(capo: capo(for: song, sheet: sheet), transpose: transpose(for: song))
+        let shaped = sheet.shapes(capo: capo(for: song, sheet: sheet), transpose: transpose(for: song))
+        return simplify ? shaped.simplified() : shaped
     }
 
     private var timelines: [String: ChordTimeline] = [:]
@@ -352,7 +424,7 @@ final class ChordsModel {
     }
 
     private func timelineKey(_ song: Song, sheet: ChordSheet, lyrics: Lyrics?) -> String {
-        "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
+        "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(simplify)|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
     }
 
     /// The song's chords laid on the lyrics' own lines, for synced lyrics; nil when there are none or the sheet doesn't
@@ -417,8 +489,8 @@ E|-----------------|-----------------|-----------------|-3---------------|
 [G] [D] [Em] [C]
 
 {comment: Verse 1}
-[G]The streetlights hum a [D]quiet tune
-The [Em]city folds into the [C]blue
+[Gmaj7]The streetlights hum a [D/F#]quiet tune
+The [Em7]city folds into the [Cadd9]blue
 We [G]wait between the [D]day and night
 [Em]Two coffees going [C]cold
 
@@ -442,7 +514,7 @@ let sampleTimedLyrics = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Lin
 // MARK: The lines
 
 /// The chord sheet on its own, for a song whose lyrics aren't synced (or that has none): chord names in small over the
-/// words, each over the letter it is played on. Synced lyrics get their chords on their own lines instead
+/// words, each over the letter it is played on. Its row played now rests a quarter of the way down, as lyrics with chords. Synced lyrics get their chords on their own lines instead
 /// (ChordLyricText), so this shows only untimed sheets in practice; it follows the song as far as it is along.
 struct ChordLines: View {
     let timeline: ChordTimeline
@@ -460,7 +532,7 @@ struct ChordLines: View {
             VStack(alignment: .leading, spacing: size * 0.55) {
                 if follow {
                     Color.clear
-                        .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.35 - size * 0.55) }
+                        .containerRelativeFrame(.vertical) { height, _ in max(0, height * ChordHeld.chordsRest - size * 0.55) }
                         .id(-1)
                 }
                 ForEach(shown, id: \.index) { block in
@@ -474,21 +546,21 @@ struct ChordLines: View {
             .opacity(follow && !placed ? 0 : 1)
             .onAppear {
                 guard follow else { placed = true; return }
-                if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
+                if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: ChordHeld.chordsRest)) } else { proxy.scrollTo(-1, anchor: .top) }
                 DispatchQueue.main.async { withAnimation(Motion.fade) { placed = true } }
             }
             .onChange(of: current) { _, row in
                 // While a chord card is open the lines hold still, so the card stays by its chord.
                 guard follow, ChordsModel.shared.openCards == 0 else { return }
                 withAnimation(Motion.panel) {
-                    if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
+                    if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: ChordHeld.chordsRest)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
             // And catch up when a card closes.
             .onChange(of: ChordsModel.shared.openCards) { _, open in
                 guard follow, open == 0 else { return }
                 withAnimation(Motion.panel) {
-                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
+                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: ChordHeld.chordsRest)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
             // Without times the sheet moves along with the song: the row as far down the sheet as the song is far along
@@ -497,7 +569,7 @@ struct ChordLines: View {
                 guard row >= 0, ChordsModel.shared.openCards == 0 else { return }
                 // A row inside a block of tab: the block's first row, which is the one shown.
                 let target = shown.last { $0.index <= row }?.index ?? row
-                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0, y: 0.35)) }
+                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0, y: ChordHeld.chordsRest)) }
             }
         }
     }
@@ -601,20 +673,38 @@ struct ChordRow: View {
                 }
             }
         case .chords:
+            // The chords; bars and N.C. between them and the repeat after them ("×2") small and grey, on the same line,
+            // not as words (Mark, 2026-12-02: "x2" stood big under the chords).
+            let mark = line.repeatMark
             FlowLayout(spacing: chordSize * 0.9, lineSpacing: 4) {
-                ForEach(Array(line.parts.enumerated()), id: \.offset) { _, part in
+                ForEach(Array(line.parts.enumerated()), id: \.offset) { n, part in
                     if let chord = part.chord {
                         ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
                     }
-                    let rest = part.text.trimmingCharacters(in: .whitespaces)
-                    if !rest.isEmpty {
-                        Text(rest).font(.mix(chordSize, .bold)).foregroundStyle(textStyle)
-                    }
+                    let rest = Self.between(part.text, dropRepeat: mark != nil && n == line.parts.count - 1)
+                    if !rest.isEmpty { aside(rest) }
                 }
+                if let mark { aside(mark) }
             }
         case .words:
             wordsLine
         }
+    }
+
+    /// What stands between or after the chords of a line of chords, small and grey, about on the chords' baseline.
+    private func aside(_ text: String) -> some View {
+        Text(text)
+            .font(.mix((chordSize * 0.72).rounded(), .bold))
+            .foregroundStyle(.tertiary)
+            .padding(.top, chordSize * 0.2)
+    }
+
+    /// The text of a part of a line of chords without its spaces, and without the repeat at its end when that is shown
+    /// on its own.
+    static func between(_ text: String, dropRepeat: Bool) -> String {
+        var tokens = text.split(separator: " ").map(String.init)
+        if dropRepeat, let last = tokens.last, ChordSheet.Line.repeatMark(last) != nil { tokens.removeLast() }
+        return tokens.joined(separator: " ")
     }
 
     private var wordsLine: some View {
@@ -822,7 +912,7 @@ extension ChordControls {
 }
 
 /// A label between a minus and a plus, as one glass capsule.
-private struct ChordStepper: View {
+struct ChordStepper: View {
     let label: String
     /// The number, set apart from the word with room between them (Mark, 2026-11-30: "Capo 2" sat too close).
     var value: String? = nil

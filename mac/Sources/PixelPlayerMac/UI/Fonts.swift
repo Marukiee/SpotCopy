@@ -2,6 +2,7 @@ import AppKit
 import CoreText
 import PixelPlayerKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The weights Spotify uses (open.spotify.com, 2026-11-26): 400 for nearly all text, 700 for headings and buttons, 800 for
 /// the big titles. Nothing in between.
@@ -82,6 +83,21 @@ final class FontStore {
 
     /// Takes what was chosen or dropped (a zip as it downloads, a folder, loose files), keeps one file per style, copies them
     /// to Application Support and uses them at once. Leaves the current font when regular or bold is missing.
+    /// Where Mark gets the font (his choice, 2026-11-26), for Settings and the welcome.
+    static let source = URL(string: "https://en.bestfonts.pro/font/spotify-mix")!
+
+    /// The panel to pick the font as it downloaded, then imports it.
+    func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.zip, .font, .folder] + ["ttf", "otf", "woff", "woff2"].compactMap { UTType(filenameExtension: $0) }
+        panel.prompt = "Import"
+        panel.message = "Choose the font as it downloaded: the zip, its folder or the font files."
+        if panel.runModal() == .OK { importFonts(from: panel.urls) }
+    }
+
     func importFonts(from urls: [URL]) {
         guard !importing else { return }
         importing = true

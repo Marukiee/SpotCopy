@@ -18,6 +18,8 @@ struct ChordName: View {
         Text(name)
             .font(font)
             .foregroundStyle(style)
+            // Another name (Simplify, Transpose, Capo) fades into this one.
+            .contentTransition(.opacity)
             .fixedSize()
             .contentShape(Rectangle())
             .onHover { inside in

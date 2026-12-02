@@ -4,5 +4,8 @@
 <dict>
     <!-- Not sandboxed: the app reads a music folder anywhere on the Mac, talks to Sonos speakers on the local network
          and to a phone over Bluetooth. The hardened runtime needs no exceptions for any of that. -->
+    <!-- Spotify songs on this Mac play through the Spotify app, which SpotCopy drives with Apple Events. -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
 </dict>
 </plist>

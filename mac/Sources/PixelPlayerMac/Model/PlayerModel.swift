@@ -287,8 +287,12 @@ final class PlayerModel {
     /// Plays a song, with the list it was picked from as what follows it.
     /// The list the music plays from, for "Next from …" in the queue; empty when it is not one of the library's lists.
     var playingFrom = ""
+    /// Where the music plays from, as a page (a playlist, album, artist, mix or radio), for Recently played: the songs of
+    /// a day show under it. Nil for Search and for lists that are no page.
+    var playingRoute: Route?
 
     func play(_ song: Song, in context: [Song] = [], remember: Bool = true) {
+        playingRoute = remember && !context.isEmpty ? Self.historyRoute(of: context) : nil
         if !context.isEmpty {
             playingFrom = Self.source(of: context)
             if remember, let route = Self.sourceRoute(of: context) { notePlayed(route) }
@@ -318,6 +322,8 @@ final class PlayerModel {
         var playingFrom: String
         /// The song itself, so the player shows it the moment the app opens, before the library is read.
         var song: Song?
+        /// Where it plays from, as a route key, for Recently played.
+        var route: String?
     }
 
     /// Which way the last change of song went: 1 on to the next, -1 back. The song in the player comes in from that side.
@@ -333,6 +339,7 @@ final class PlayerModel {
         current = song
         position = min(saved.position, Double(song.seconds))
         playingFrom = saved.playingFrom
+        playingRoute = saved.route.flatMap(Route.init(script:))
         queueToRestore = true
     }
 
@@ -340,7 +347,7 @@ final class PlayerModel {
     func saveNowPlaying() {
         guard !Library.shared.isSample, !current.id.isEmpty else { return }
         let saved = Saved(id: current.id, position: position, userQueue: userQueue.map(\.id), upNext: upNext.prefix(300).map(\.id),
-                          playingFrom: playingFrom, song: current)
+                          playingFrom: playingFrom, song: current, route: playingRoute?.key)
         if let data = try? JSONEncoder().encode(saved) { Store.defaults.set(data, forKey: "player.last") }
     }
 
@@ -422,6 +429,22 @@ final class PlayerModel {
         if Set(ChordsModel.shared.songsWithChords.map(\.id)) == ids { return .chords }
         for list in library.playlists where Set(list.songs.map(\.id)) == ids { return .playlist(list.id) }
         return nil
+    }
+
+    /// The page a set of songs was played from, for Recently played: a list of Your Library, or a mix or radio.
+    static func historyRoute(of context: [Song]) -> Route? {
+        if let route = sourceRoute(of: context) { return route }
+        let ids = Set(context.map(\.id))
+        let library = Library.shared
+        for mix in library.historyMixes where Set(library.songs(for: mix).map(\.id)) == ids { return .mix(mix.id) }
+        return nil
+    }
+
+    /// Where a song that starts was played from, as a route key: only when it is one of that page's songs (a song added
+    /// to the queue is not).
+    func historySource(for song: Song) -> String? {
+        guard let route = playingRoute, Library.shared.songs(for: route).contains(where: { $0.id == song.id }) else { return nil }
+        return route.key
     }
 
     /// Which list of the library a set of songs is, in any order (sorted or shuffled).

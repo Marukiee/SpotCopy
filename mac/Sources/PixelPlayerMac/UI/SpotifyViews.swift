@@ -87,7 +87,7 @@ struct SpotifySettings: View {
                 BetaTag()
             }
         } footer: {
-            Text("Songs that aren't on your server show up in Search, and play between your own on your Sonos speakers, through the Spotify account in the Sonos app. Client ID: \(Text.path("developer.spotify.com", "Dashboard", "your app")), the one PixelPlayer on your phone uses.")
+            Text("Songs that aren't on your server show up in Search and play between your own: on this Mac through the Spotify app in the background, on your Sonos speakers through the Spotify account in the Sonos app. Client ID: \(Text.path("developer.spotify.com", "Dashboard", "your app")), the one PixelPlayer on your phone uses.")
                 .foregroundStyle(.secondary)
         }
     }
