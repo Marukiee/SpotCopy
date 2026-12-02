@@ -150,7 +150,7 @@ object Chords {
                 for (f in files) {
                     val before = known[f.ref]
                     kept[f.ref] = if (before != null && before.first == f.changed && f.changed != 0L) before
-                    else f.changed to ChordFolder.read(ctx, f.ref)?.let { ChordEntry(f.name, f.ref, ChordPro.parse(it)) }?.takeIf { !it.sheet.isEmpty }
+                    else f.changed to ChordFolder.read(ctx, f.ref)?.let { ChordEntry(f.name, f.ref, ChordPro.parse(it), ChordEntry.isAuto(it)) }?.takeIf { !it.sheet.isEmpty }
                 }
                 kept.values.mapNotNull { it.second }.sortedBy { it.name } to kept
             }
@@ -218,7 +218,8 @@ object Chords {
     /** The library's sheet for a song, found by its title and artist. */
     fun entry(item: Item): ChordEntry? {
         val list = entries
-        if (!found.containsKey(item.key)) found[item.key] = ChordMatch.sheet(key(item), list)
+        // A real sheet before one the chord tool made (until the tool clears its own away the next night).
+        if (!found.containsKey(item.key)) found[item.key] = ChordMatch.sheet(key(item), list.filter { !it.auto }) ?: ChordMatch.sheet(key(item), list)
         return found[item.key]
     }
 
@@ -248,6 +249,24 @@ object Chords {
             }
             if (changed) Toast.show("Changed on another device: both kept")
             reload()
+        }
+    }
+
+    /**
+     * Approves a sheet the chord tool made: the same file without its first lines starting with # (the mark and the
+     * certainty), what was there kept as a version. Then it shows in Songs with chords, and the tool leaves it alone.
+     */
+    fun approve(item: Item) {
+        val ctx = context ?: return
+        val e = entry(item)?.takeIf { it.auto } ?: return
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ChordFolder.read(ctx, e.ref)?.let { text ->
+                    ChordFolder.write(ctx, e.ref, e.name, text.lines().dropWhile { it.removePrefix("\uFEFF").startsWith("#") }.joinToString("\n"))
+                }
+            }
+            reload()
+            Toast.show("Added to Songs with chords")
         }
     }
 

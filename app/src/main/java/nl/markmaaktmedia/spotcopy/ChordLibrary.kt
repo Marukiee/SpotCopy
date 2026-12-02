@@ -10,7 +10,16 @@ package nl.markmaaktmedia.spotcopy
 data class SongKey(val title: String, val artist: String, val album: String = "", val durationMs: Long = 0)
 
 /** A sheet in the library: the file it came from ([ref], a path or a document uri) and what it says. */
-data class ChordEntry(val name: String, val ref: String, val sheet: ChordSheet)
+/**
+ * One sheet in the chords folder. auto: made by the chord tool (tools/akkoorden-herkennen), its first line
+ * "# automatisch gemaakt" until approved; such a sheet shows with the song but stays out of Songs with chords.
+ */
+data class ChordEntry(val name: String, val ref: String, val sheet: ChordSheet, val auto: Boolean = false) {
+    companion object {
+        const val AUTO_MARK = "# automatisch gemaakt"
+        fun isAuto(text: String) = text.removePrefix("\uFEFF").startsWith(AUTO_MARK)
+    }
+}
 
 /** The Mac's TextMatch rules, for titles and artists. */
 object Names {
