@@ -82,6 +82,21 @@ final class MenuPresenter {
     struct Level {
         var entries: [MenuEntry]
         var highlighted: Int? = nil
+
+        /// A line only between rows: never two in a row, at the top or at the bottom, when the part between them has
+        /// nothing in it for this song (Mark, 2026-12-02: "een dubbele lijn, terwijl er niks tussen staat").
+        init(entries: [MenuEntry]) {
+            var tidy: [MenuEntry] = []
+            for entry in entries {
+                if case .divider = entry.kind {
+                    if tidy.isEmpty { continue }
+                    if case .divider = tidy[tidy.count - 1].kind { continue }
+                }
+                tidy.append(entry)
+            }
+            if let last = tidy.last, case .divider = last.kind { tidy.removeLast() }
+            self.entries = tidy
+        }
     }
 
     private(set) var main: Level?

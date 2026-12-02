@@ -41,7 +41,7 @@ struct NoticeToast: View {
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white))
                     .frame(maxWidth: 520)
                     // Over the chords being made, when that shows.
-                    .padding(.bottom, ChordMaker.shared.current == nil ? 124 : 124 + ChordMakingCard.height + 10)
+                    .padding(.bottom, ChordMaker.shared.current == nil && ChordMaker.shared.ready == nil ? 124 : 124 + ChordMakingCard.height + 10)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: notice) {
                         try? await Task.sleep(for: .seconds(4))
@@ -56,52 +56,84 @@ struct NoticeToast: View {
 }
 
 /// Generate chords at work (Mark, 2026-12-02: "een kleine progress bar, niet fullscreen"): a small dark card over the
-/// player, one line of text with how far it is and a cross that stops it, and a bar under it as the player's. Other pages
-/// can be used meanwhile.
+/// player with the song's cover, one line of text with how far it is and a cross that stops it, and a bar under it as the
+/// player's. Once the chords are made it says so, with Review chords. Other pages can be used meanwhile.
 struct ChordMakingCard: View {
-    static let height: CGFloat = 58
-    @LocalState private var hoveringStop = false
+    static let height: CGFloat = 60
+    @LocalState private var hoveringClose = false
+    @LocalState private var hoveringReview = false
 
     var body: some View {
         let maker = ChordMaker.shared
+        let song = maker.current ?? maker.ready
         VStack {
             Spacer(minLength: 0)
-            if let song = maker.current {
-                VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        (Text("Generating chords").font(.mix(13, .bold)).foregroundStyle(.primary)
-                         + Text("  \(song.title)\(maker.waiting.isEmpty ? "" : " and \(maker.waiting.count) more")").font(.mix(13)).foregroundStyle(PP.subdued))
-                            .lineLimit(1)
+            if let song {
+                HStack(spacing: 12) {
+                    CoverArt(album: song.album, radius: 4).frame(width: 40, height: 40)
+                    if maker.current != nil {
+                        VStack(spacing: 9) {
+                            HStack(spacing: 8) {
+                                (Text("Generating chords").font(.mix(13, .bold)).foregroundStyle(.primary)
+                                 + Text("  \(song.title)\(maker.waiting.isEmpty ? "" : " and \(maker.waiting.count) more")").font(.mix(13)).foregroundStyle(PP.subdued))
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text("\(Int((maker.progress * 100).rounded()))%").font(.mix(13, tabular: true)).foregroundStyle(PP.subdued)
+                                close("Stop generating chords") { maker.stop(song) }
+                            }
+                            // As the player's bar: a grey track and the part done in green.
+                            GeometryReader { box in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.white.opacity(0.18))
+                                    Capsule().fill(PP.primary).frame(width: max(4, box.size.width * maker.progress))
+                                        .animation(.linear(duration: 0.25), value: maker.progress)
+                                }
+                            }
+                            .frame(height: 4)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Chords ready").font(.mix(13, .bold)).foregroundStyle(.primary)
+                            Text(song.title).font(.mix(13)).foregroundStyle(PP.subdued)
+                        }
+                        .lineLimit(1)
                         Spacer(minLength: 8)
-                        Text("\(Int((maker.progress * 100).rounded()))%").font(.mix(13, tabular: true)).foregroundStyle(PP.subdued)
-                        Button { maker.stop(song) } label: {
-                            Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(hoveringStop ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
-                                .frame(width: 18, height: 18).contentShape(Rectangle())
+                        Button { maker.review() } label: {
+                            Text("Review chords").font(.mix(13, .bold)).foregroundStyle(Color.black)
+                                .padding(.horizontal, 14)
+                                .frame(height: 30)
+                                .background(Capsule().fill(Color.white))
+                                .scaleEffect(hoveringReview ? 1.04 : 1)
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(PressStyle())
-                        .onHover { hoveringStop = $0 }
-                        .help("Stop generating chords")
+                        .onHover { hoveringReview = $0 }
+                        .animation(Motion.fade, value: hoveringReview)
+                        close("Close") { maker.closeReady() }
                     }
-                    // As the player's bar: a grey track and the part done in green.
-                    GeometryReader { box in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.18))
-                            Capsule().fill(PP.primary).frame(width: max(4, box.size.width * maker.progress))
-                                .animation(.linear(duration: 0.25), value: maker.progress)
-                        }
-                    }
-                    .frame(height: 4)
                 }
-                .padding(.horizontal, 16)
-                .frame(width: 360, height: Self.height)
+                .padding(.leading, 10)
+                .padding(.trailing, 12)
+                .frame(width: 400, height: Self.height)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x282828)))
                 .padding(.bottom, 124)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity)
-        .animation(Motion.panel, value: maker.current?.id)
+        .animation(Motion.panel, value: song?.id)
+        .animation(Motion.fade, value: maker.ready?.id)
+    }
+
+    private func close(_ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                .foregroundStyle(hoveringClose ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
+                .frame(width: 18, height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hoveringClose = $0 }
+        .help(help)
     }
 }
 

@@ -135,6 +135,30 @@ func chordLibraryChecks() {
     let roundTrip = PlayStates.decode(PlayStates.encode(["a|b": .init(capo: nil, transpose: 4, changed: 5)], device: "X"))
     check(roundTrip["a|b"] == .init(capo: nil, transpose: 4, changed: 5), "a song without its own capo keeps none")
     toolMadeChecks()
+    previewEditChecks()
+}
+
+/// Chords edited in the preview: renamed, taken away, added on a word or inside one, moved, and the words untouched.
+private func previewEditChecks() {
+    let sheet = ChordPro.parse("{title: Dive}\nWhite skirt and [D]a collared shirt\nIf [A]she takes a swing at me it's [E]gonna hurt\n[E] [D] [A] [E]")
+    let first = sheet.lines[0]
+    check(first.chordPlaces.map(\.at) == [16] && first.chordPlaces.map(\.chord) == ["D"], "a chord's place is counted in the words")
+    check(first.renamingChord(0, to: "Dsus4").chords == ["Dsus4"] && first.renamingChord(0, to: "Dsus4").text == first.text, "renamed, the words stay")
+    let removed = first.removingChord(0)
+    check(removed.chords.isEmpty && removed.text == first.text && removed.parts.count == 1, "taken away, its words join the words before")
+    let added = first.addingChord("G", at: 0)
+    check(added.chordPlaces.map(\.at) == [0, 16] && added.text == first.text, "added at the start of the line")
+    let inside = first.addingChord("C", at: 8)
+    check(inside.chordPlaces.map(\.at) == [8, 16] && inside.chordPlaces.map(\.chord) == ["C", "D"] && inside.text == first.text, "added inside the words, in order")
+    check(first.addingChord("Em", at: 16).chords == ["Em"], "added where a chord is, it replaces that one")
+    check(first.addingChord("G", at: 99).chordPlaces.last?.at == first.text.count, "past the end, it goes at the end")
+    let moved = sheet.movingChord(line: 1, 0, toLine: 1, at: 13)
+    check(moved.lines[1].chordPlaces.map(\.at) == [13, 32] && moved.lines[1].text == sheet.lines[1].text, "moved within its line")
+    let across = sheet.movingChord(line: 2, 1, toLine: 0, at: 0)
+    check(sheet.lines[2].kind == .chords && across.lines[0].chords == ["D", "D"] && across.lines[2].chords == ["E", "A", "E"],
+          "moved from a line of chords to a line of words")
+    let back = ChordPro.parse(ChordPro.format(inside.chords.isEmpty ? sheet : sheet.changingLine(0) { _ in inside }))
+    check(back.lines[0] == inside, "an edited line comes back the same from the text it is saved as")
 }
 
 /// Sheets the chord tool made (Generate chords, or its own runs): marked, a real sheet goes first, and approving takes

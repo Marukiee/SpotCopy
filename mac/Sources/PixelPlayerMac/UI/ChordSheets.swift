@@ -8,29 +8,55 @@ struct AddChordsSheet: View {
     @State var text: String
     @State var lyrics: Lyrics?
     let onClose: () -> Void
+    /// The text beside the preview: at first only for chords still to be pasted; a sheet opens as its preview, where the
+    /// chords are edited (Mark, 2026-12-02: "dat ik gewoon de preview zie").
+    @State private var showText: Bool?
+
+    private func modeChip(_ title: String, chosen: Bool, action: @escaping () -> Void) -> some View {
+        Text(title)
+            .font(.mix(13))
+            .foregroundStyle(chosen ? Color.black : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Capsule().fill(chosen ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.primary.opacity(0.1))))
+            .contentShape(Capsule())
+            .onTapGesture { withAnimation(Motion.fade) { action() } }
+    }
 
     var body: some View {
         let sheet = ChordText.sheet(from: text)
+        let textShown = showText ?? sheet.isEmpty
         let timeline = ChordTimeline.make(sheet: sheet, lyrics: lyrics, duration: Double(song.seconds))
         VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(ChordsModel.shared.sheet(for: song) == nil ? "Add chords" : "Edit chords").font(.mix(22, .bold))
-                Text("\(song.title) \u{2022} \(song.artist)").font(.mix(13)).foregroundStyle(PP.subdued)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(ChordsModel.shared.sheet(for: song) == nil ? "Add chords" : "Edit chords").font(.mix(22, .bold))
+                    Text("\(song.title) \u{2022} \(song.artist)").font(.mix(13)).foregroundStyle(PP.subdued)
+                }
+                Spacer()
+                // The text beside it, for pasting or editing it all at once.
+                HStack(spacing: 8) {
+                    modeChip("Preview", chosen: !textShown) { showText = false }
+                    modeChip("Text", chosen: textShown) { showText = true }
+                }
             }
             HStack(alignment: .top, spacing: 16) {
-                column("Paste the chords from Ultimate Guitar") {
-                    TextEditor(text: $text)
-                        .font(.system(size: 12, design: .monospaced))
-                        .scrollContentBackground(.hidden)
-                        .padding(10)
+                if textShown {
+                    column("Paste the chords from Ultimate Guitar") {
+                        TextEditor(text: $text)
+                            .font(.system(size: 12, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .padding(10)
+                    }
                 }
-                column("Preview") {
+                column(sheet.isEmpty ? "Preview" : "Click a word to add a chord, click a chord to change it, drag it to move it") {
                     ScrollView {
                         if sheet.isEmpty {
                             Text("Paste a chord sheet on the left.").font(.mix(14)).foregroundStyle(PP.subdued)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                         } else {
-                            ChordLines(timeline: .untimed(sheet), current: nil, size: 15)
+                            ChordSheetEditor(sheet: sheet, size: textShown ? 15 : 17) { edited in text = ChordPro.format(edited) }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(16)
                         }
                     }

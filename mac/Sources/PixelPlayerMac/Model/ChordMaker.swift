@@ -13,6 +13,9 @@ final class ChordMaker {
     private(set) var progress: Double = 0
     /// Songs asked for after it, in turn.
     private(set) var waiting: [Song] = []
+    /// The song whose chords were just made: the card stays with Review chords until it is pressed or closed (Mark,
+    /// 2026-12-02: "als hij klaar is, dat er dan review chords staat om door te drukken").
+    private(set) var ready: Song?
 
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var stage = Stage.all[0]
@@ -76,6 +79,7 @@ final class ChordMaker {
     }
 
     private func start(_ song: Song) {
+        ready = nil
         current = song
         progress = 0
         outcome = nil
@@ -169,7 +173,9 @@ final class ChordMaker {
         current = nil
         progress = 0
         fake = false
-        if let song, let outcome { PlayerModel.shared.notice = Self.message(outcome, for: song) }
+        if let song, let outcome {
+            if outcome["uitkomst"] as? String == "geschreven" { ready = song } else { PlayerModel.shared.notice = Self.message(outcome, for: song) }
+        }
         ChordsModel.shared.reload()
         if !waiting.isEmpty { start(waiting.removeFirst()) }
     }
@@ -186,6 +192,19 @@ final class ChordMaker {
         default: return "Couldn't make chords for \(song.title)"
         }
     }
+
+    /// Review chords: the song plays (the queue stays as it is) with its lyrics and the chords over them, where Approve
+    /// chords is in the menu.
+    func review() {
+        guard let song = ready else { return }
+        ready = nil
+        let model = PlayerModel.shared
+        if model.current.id != song.id { model.play(song) }
+        ChordsModel.shared.setOn(true, animated: false)
+        if !model.fullPlayer { model.setFullPlayer(true) }
+    }
+
+    func closeReady() { ready = nil }
 
     // MARK: How far
 
@@ -233,6 +252,15 @@ final class ChordMaker {
     // MARK: Scripted runs
 
     /// Shows a song being made at this point, with others waiting, without running the tool.
+    func showFakeReady(_ song: Song) {
+        stopProcess()
+        timer?.invalidate()
+        timer = nil
+        current = nil
+        waiting = []
+        ready = song
+    }
+
     func showFake(_ song: Song, progress: Double, waiting: [Song] = []) {
         stopProcess()
         timer?.invalidate()

@@ -531,3 +531,89 @@ public enum ChordText {
         return lines.joined(separator: "\n")
     }
 }
+
+// MARK: Editing chords in the preview
+
+/// Editing a line's chords where they stand (Mark, 2026-12-02: chords edited in the preview, not in the text). The words
+/// never change; a chord is found by its place among the line's chords (`n`, from 0) and put at a place in the line's
+/// text (characters).
+extension ChordSheet.Line {
+    /// Each chord of the line and the place in the text it is played at.
+    public var chordPlaces: [(at: Int, chord: String)] {
+        var at = 0
+        var out: [(at: Int, chord: String)] = []
+        for part in parts {
+            if let chord = part.chord { out.append((at, chord)) }
+            at += part.text.count
+        }
+        return out
+    }
+
+    /// The line with its `n`th chord named `name` instead.
+    public func renamingChord(_ n: Int, to name: String) -> ChordSheet.Line {
+        var line = self
+        var seen = 0
+        for i in line.parts.indices where line.parts[i].chord != nil {
+            if seen == n { line.parts[i].chord = name; break }
+            seen += 1
+        }
+        return line
+    }
+
+    /// The line without its `n`th chord: the words it was over join the words before them.
+    public func removingChord(_ n: Int) -> ChordSheet.Line {
+        var line = self
+        var seen = 0
+        for i in line.parts.indices where line.parts[i].chord != nil {
+            guard seen == n else { seen += 1; continue }
+            if i == 0 {
+                line.parts[0].chord = nil
+                if line.parts[0].text.isEmpty, line.parts.count > 1 { line.parts.remove(at: 0) }
+            } else {
+                line.parts[i - 1].text += line.parts[i].text
+                line.parts.remove(at: i)
+            }
+            break
+        }
+        return line
+    }
+
+    /// The line with `name` played at place `at` of its text; a chord already at that very place is replaced.
+    public func addingChord(_ name: String, at: Int) -> ChordSheet.Line {
+        var line = self
+        let at = max(0, min(at, text.count))
+        var start = 0
+        for i in line.parts.indices {
+            let length = line.parts[i].text.count
+            if at == start, line.parts[i].chord == nil || length > 0 || i == line.parts.count - 1 {
+                line.parts[i].chord = name
+                return line
+            }
+            if at > start, at < start + length {
+                let characters = Array(line.parts[i].text)
+                line.parts[i].text = String(characters[..<(at - start)])
+                line.parts.insert(ChordSheet.Part(chord: name, text: String(characters[(at - start)...])), at: i + 1)
+                return line
+            }
+            start += length
+        }
+        line.parts.append(ChordSheet.Part(chord: name, text: ""))
+        return line
+    }
+}
+
+extension ChordSheet {
+    public func changingLine(_ index: Int, _ change: (Line) -> Line) -> ChordSheet {
+        guard lines.indices.contains(index) else { return self }
+        var sheet = self
+        sheet.lines[index] = change(lines[index])
+        return sheet
+    }
+
+    /// The `n`th chord of line `from` moved to place `at` of line `to` (the same line or another).
+    public func movingChord(line from: Int, _ n: Int, toLine to: Int, at: Int) -> ChordSheet {
+        guard lines.indices.contains(from), lines.indices.contains(to), n < lines[from].chordPlaces.count else { return self }
+        let name = lines[from].chordPlaces[n].chord
+        return changingLine(from) { $0.removingChord(n) }.changingLine(to) { $0.addingChord(name, at: at) }
+    }
+}

@@ -745,13 +745,19 @@ struct ChordRow: View {
                     ForEach(Array(word.enumerated()), id: \.offset) { _, piece in
                         VStack(alignment: .leading, spacing: 0) {
                             if hasChords {
-                                if let chord = piece.chord {
-                                    ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
-                                        .padding(.trailing, chordSize * 0.4)
-                                        .padding(.bottom, 3 * size / 20.7)
-                                } else {
-                                    Text(" ").font(.mix(chordSize, .bold)).fixedSize()
+                                // The same height over every word, with or without a chord, so all words of the line stand
+                                // on one line: the air under a chord was only under words that had one, and those sank a
+                                // little (Mark, 2026-12-02: "she's in it to win it", "in" lager).
+                                Group {
+                                    if let chord = piece.chord {
+                                        ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
+                                            .padding(.trailing, chordSize * 0.4)
+                                    } else {
+                                        Text(" ").font(.mix(chordSize, .bold)).fixedSize()
+                                    }
                                 }
+                                .frame(height: chordRowHeight, alignment: .bottomLeading)
+                                .padding(.bottom, 3 * size / 20.7)
                             }
                             Text(piece.text)
                                 .font(.mix(size, .bold))
@@ -763,6 +769,9 @@ struct ChordRow: View {
             }
         }
     }
+
+    /// One line of chords in their letter: the room over each word of the line.
+    private var chordRowHeight: CGFloat { ChordEditorMetrics.chordRow(chordSize) }
 
     private var textStyle: AnyShapeStyle {
         switch state {

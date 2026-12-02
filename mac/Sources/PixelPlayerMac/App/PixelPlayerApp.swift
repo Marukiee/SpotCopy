@@ -79,6 +79,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return nil
         }
+        // Escape closes the lyrics, as the lyrics button does (Mark, 2026-12-02), unless something on top of them takes it
+        // first: a menu, the search panel, a chord card, a sheet, typing, or the full screen player (that has its own).
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let typing = NSApp.keyWindow?.firstResponder is NSText
+            guard event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, !typing,
+                  NSApp.keyWindow?.attachedSheet == nil else { return event }
+            let closed = MainActor.assumeIsolated { () -> Bool in
+                let model = PlayerModel.shared
+                let chords = ChordsModel.shared
+                guard model.fullPlayer, !model.fullScreen, !model.showOnboarding, model.infoSong == nil,
+                      MenuPresenter.shared.main == nil, !SearchPanel.shared.isOpen,
+                      chords.adding == nil, chords.history == nil, chords.openCards == 0 else { return false }
+                model.setFullPlayer(false)
+                return true
+            }
+            return closed ? nil : event
+        }
         // The back and forward buttons on the side of a mouse.
         NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { event in
             guard event.buttonNumber == 3 || event.buttonNumber == 4 else { return event }

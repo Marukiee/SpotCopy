@@ -122,6 +122,11 @@ enum Debug {
                 let waiting = parts.dropFirst(3).compactMap { title in Library.shared.songs.first { $0.title == title } }
                 ChordMaker.shared.showFake(song, progress: Double(parts.count > 2 ? parts[2] : "") ?? 0.4, waiting: waiting)
             }
+        case "chordready":
+            // `chordready:<title>` shows the card of chords just made, with Review chords.
+            if let song = Library.shared.songs.first(where: { $0.title == value }) { ChordMaker.shared.showFakeReady(song) }
+        case "chordreview":
+            ChordMaker.shared.review()
         case "chordmake":
             // `chordmake:<artist>|<title>` runs the chord tool for that song, into this run's chords folder.
             let names = value.split(separator: "|").map(String.init)
