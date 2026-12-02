@@ -293,7 +293,7 @@ final class Playback {
     private func updateNowPlaying() {
         let song = model.current
         guard !song.id.isEmpty else { return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: song.title,
             MPMediaItemPropertyArtist: song.artist,
             MPMediaItemPropertyAlbumTitle: song.album.title,
@@ -301,6 +301,30 @@ final class Playback {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: model.position,
             MPNowPlayingInfoPropertyPlaybackRate: model.isPlaying ? 1.0 : 0.0,
         ]
+        // The cover in Control Center, the menu bar and the notch, as the song has it; without it macOS shows the app's
+        // icon (Mark, 2026-12-02). Looked up once per album: from memory at once, otherwise loaded and then filled in.
+        let key = CoverCache.key(for: song.album)
+        if artwork?.key != key {
+            artwork = (key, CoverCache.shared.cached(for: song.album).map(Self.artwork))
+            if artwork?.item == nil {
+                let album = song.album
+                Task {
+                    guard let image = await CoverCache.shared.image(for: album), Playback.shared.artwork?.key == key else { return }
+                    Playback.shared.artwork = (key, Self.artwork(image))
+                    Playback.shared.updateNowPlaying()
+                }
+            }
+        }
+        if let item = artwork?.item { info[MPMediaItemPropertyArtwork] = item }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = model.isPlaying ? .playing : .paused
+    }
+
+    /// The cover given to macOS for the song that plays, by its album's cover key.
+    private var artwork: (key: String, item: MPMediaItemArtwork?)?
+
+    private static func artwork(_ image: NSImage) -> MPMediaItemArtwork {
+        nonisolated(unsafe) let image = image
+        return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 }
