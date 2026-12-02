@@ -83,6 +83,18 @@ def main():
     h.opruimen(m, staat, h.lees_bladen(m), r)
     assert "band|derde" in staat["met_de_hand_weg"] and r["met_de_hand_weg"] == [naam3]
 
+    # goedgekeurd in de app (markering weg, zelfde bestand): geen probleem bij nakijken, daarna van de gebruiker
+    naam4 = h.bestandsnaam("Band", "Vierde Nummer")
+    t4 = h.MARKER + "\n# zekerheid 90% (twee herkenners eens)\n" + BLAD % ("Vierde Nummer", "Band")
+    h.schrijf_nieuw(m, naam4, t4)
+    staat["geschreven"][naam4] = {"sha": h.sha(t4), "sleutel": "band|vierde nummer", "artist": "Band", "title": "Vierde Nummer"}
+    (m / naam4).write_text(BLAD % ("Vierde Nummer", "Band"))
+    assert not [p for n, p in h.nakijken_alles(m, staat) if p]
+    r = leeg_rapport()
+    h.opruimen(m, staat, h.lees_bladen(m), r)
+    assert r["overgedragen"] == [naam4] and naam4 in staat["met_de_hand"] and (m / naam4).exists()
+    assert h.heeft_blad(h.lees_bladen(m), "Band", "Vierde Nummer")
+
     # Syncthing-conflicten en punt-bestanden tellen niet mee
     (m / "Band, Vierde.sync-conflict-20261202.cho").write_text(BLAD % ("Vierde", "Band"))
     (m / ".Band, Vijfde.cho").write_text(BLAD % ("Vijfde", "Band"))

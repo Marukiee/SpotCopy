@@ -338,12 +338,11 @@ def nakijken_alles(map_, staat):
     uit = []
     for naam, w in staat["geschreven"].items():
         b = bladen.get(naam)
-        if not b:
-            uit.append((naam, ["bestand ontbreekt"]))
+        # Weggehaald, goedgekeurd (markering weg) of met de hand veranderd: dat is van de gebruiker, geen fout. De
+        # volgende ronde draagt het over in opruimen.
+        if not b or not b["auto"] or sha(b["text"]) != w["sha"]:
             continue
         p = nakijken(b["text"], {"title": w["title"], "artist": w["artist"]})
-        if sha(b["text"]) != w["sha"]:
-            p.append("inhoud anders dan geschreven")
         dubbel = [x["naam"] for x in heeft_blad(list(bladen.values()), w["artist"], w["title"], behalve=naam) if not x["auto"]]
         if dubbel:
             p.append("er is ook een echt blad: " + ", ".join(dubbel))
