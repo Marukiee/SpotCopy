@@ -134,4 +134,31 @@ func chordLibraryChecks() {
     check(ChordLibrary(folder: shared).load().isEmpty, "the reader of the chords folder passes them by")
     let roundTrip = PlayStates.decode(PlayStates.encode(["a|b": .init(capo: nil, transpose: 4, changed: 5)], device: "X"))
     check(roundTrip["a|b"] == .init(capo: nil, transpose: 4, changed: 5), "a song without its own capo keeps none")
+    toolMadeChecks()
+}
+
+/// Sheets the chord tool made (Generate chords, or its own runs): marked, a real sheet goes first, and approving takes
+/// the tool's lines away and keeps the old text.
+private func toolMadeChecks() {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chord-auto-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let library = ChordLibrary(folder: folder)
+    let made = "# automatisch gemaakt\n# zekerheid 84% (twee herkenners eens)\n{title: Dive}\n{artist: Almost Monday}\n\n[C]Take a [G]dive\n"
+    let file = folder.appendingPathComponent("Almost Monday, Dive (automatisch).cho")
+    try? Data(made.utf8).write(to: file)
+    check(ChordLibrary.isAuto(made) && ChordLibrary.isAuto("\u{FEFF}" + made), "the tool's mark is seen, also after a BOM")
+    check(!ChordLibrary.isAuto("{title: Dive}\n# automatisch gemaakt"), "only as the first line")
+    let entries = library.load()
+    check(entries.count == 1 && entries.first?.auto == true && entries.first?.sheet.chords == ["C", "G"], "a made sheet reads as made, with its chords")
+    let dive = TrackKey(id: "d", title: "Dive", artist: "Almost Monday", album: "", durationMs: 72_000)
+    let own = ChordLibrary.Entry(file: folder.appendingPathComponent("own.cho"), sheet: ChordPro.parse("{title: Dive}\n{artist: Almost Monday}\n[Am]Own"))
+    check(ChordMatch.best(for: dive, in: entries + [own])?.file == own.file, "a real sheet goes before one the tool made")
+    check(ChordMatch.best(for: dive, in: entries)?.file == file, "on its own the made sheet is the song's")
+    try? library.approve(file)
+    let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+    check(text.hasPrefix("{title: Dive}") && !text.contains("#") && text.contains("[C]Take a [G]dive"), "approving takes the tool's lines away, the rest stays")
+    check(library.load().first?.auto == false, "an approved sheet is a real one")
+    check(library.versions.list(for: file).count == 1, "what the tool wrote is kept as a version")
+    check(ChordLibrary.approved(text) == nil, "a real sheet has nothing to approve")
 }

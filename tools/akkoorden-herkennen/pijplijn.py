@@ -118,16 +118,23 @@ class Pijplijn:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, check=True)
         return read_lab(lab)
 
-    def nummer(self, audio, dur):
-        """Alles voor een nummer. Geeft dict met akkoorden, tellen, toonsoort, woorden, eens (0..1) en tijden."""
+    def nummer(self, audio, dur, stap=None):
+        """Alles voor een nummer. Geeft dict met akkoorden, tellen, toonsoort, woorden, eens (0..1) en tijden.
+        stap(naam) hoort het begin van elke stap (voor de voortgang in de app)."""
         t = {}
+        stap = stap or (lambda naam: None)
         with tempfile.TemporaryDirectory(prefix="akkoorden-") as tmp:
+            stap("demucs")
             t0 = time.time(); self.scheiden(audio, tmp); t["demucs"] = time.time() - t0
+            stap("madmom")
             t0 = time.time(); beats, key = self.tellen(os.path.join(tmp, "mix.wav")); t["madmom"] = time.time() - t0
             if len(beats) < 8:
                 raise RuntimeError("te weinig tellen gevonden")
+            stap("btc")
             t0 = time.time(); probs, fps = self.btc(os.path.join(tmp, "harm.wav")); t["btc"] = time.time() - t0
+            stap("whisper")
             t0 = time.time(); words, lang = self.woorden(os.path.join(tmp, "vocals.wav")); t["whisper"] = time.time() - t0
+            stap("controle")
             t0 = time.time(); tweede = self.controle(os.path.join(tmp, "harm.wav"), os.path.join(tmp, "c.lab"))
             t["controle"] = time.time() - t0
         segs = predict(probs, fps, beats, dur, **CFG)

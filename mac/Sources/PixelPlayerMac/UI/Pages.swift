@@ -81,9 +81,13 @@ struct RouteContent: View {
                 // button that reads it again (SpotCopy's Songs with chords).
                 let chords = ChordsModel.shared
                 let songs = chords.songsWithChords
+                // Without chords: what Generate chords can still do (Mark, 2026-12-02: "makkelijk kunnen zien als nummers geen
+                // akkoorden hebben"); To approve: what the chord tool made, while there is any.
+                let toApprove = chords.toApprove
                 TrackListPage(header: TrackHeader(kind: "Playlist", title: "Songs with chords", meta: chords.withChordsLine(songs.count),
                                                   art: .chords, tint: Color(hex: 0x1B5E3C)),
-                              songs: songs, firstOrder: .artist, refresh: { chords.reload() }, refreshing: chords.isReading)
+                              songs: songs, firstOrder: .artist, refresh: { chords.reload() }, refreshing: chords.isReading,
+                              alternatives: [("Without chords", chords.withoutChords)] + (toApprove.isEmpty ? [] : [("To approve", toApprove)]))
             }
         }
     }
@@ -579,6 +583,9 @@ struct TrackListPage: View {
     /// Songs with chords: a button beside the others that reads the chords folder again, turning while it reads.
     var refresh: (() -> Void)? = nil
     var refreshing = false
+    /// Other lists of the page as chips in place of the genres: a chip shows that list instead (Songs with chords ›
+    /// Without chords and To approve).
+    var alternatives: [(title: String, songs: [Song])] = []
     @Environment(PlayerModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @LocalState private var width: CGFloat = 900
@@ -586,6 +593,7 @@ struct TrackListPage: View {
     @AppStorage("tracks.view") private var viewMode = "list"
     /// A genre chip that filters the list, and the search in it, as on Spotify's Liked Songs.
     @LocalState private var genre: String?
+    @LocalState private var alternative: String?
     @LocalState private var filterText = ""
     @LocalState private var searching = false
     /// Whether the list is scrolled past the play button and past the column titles: then Spotify's bar with play and title
@@ -602,7 +610,8 @@ struct TrackListPage: View {
         let compact = viewMode == "compact"
         let order = model.trackOrders[model.route] ?? firstOrder
         let reversed = model.trackReversed[model.route] ?? false
-        let sorted = showSort ? order.sorted(self.songs, reversed: reversed, fields: \.orderFields) : self.songs
+        let base = alternatives.first { $0.title == alternative }?.songs ?? self.songs
+        let sorted = showSort ? order.sorted(base, reversed: reversed, fields: \.orderFields) : base
         // What a genre chip and the search leave of it; play and shuffle take that part, as on Spotify.
         let songs = sorted.filter { song in
             (genre.map { song.genres.contains($0) } ?? true) && (filterText.isEmpty || song.matches(filterText))
@@ -676,8 +685,18 @@ struct TrackListPage: View {
                 }
                 .padding(.horizontal, margin)
                 .padding(.top, 24)
-                .padding(.bottom, genres.count > 1 ? 16 : 24)
-                if genres.count > 1 {
+                .padding(.bottom, genres.count > 1 || !alternatives.isEmpty ? 16 : 24)
+                if !alternatives.isEmpty {
+                    GenreChips(genres: alternatives.map(\.title), chosen: $alternative)
+                        .padding(.horizontal, margin)
+                        .padding(.bottom, 14)
+                        .onAppear {
+                            // A scripted run opens on a chip: `PP_LIST_CHIP=Without chords`.
+                            if Debug.active, let chip = ProcessInfo.processInfo.environment["PP_LIST_CHIP"], alternatives.contains(where: { $0.title == chip }) {
+                                alternative = chip
+                            }
+                        }
+                } else if genres.count > 1 {
                     GenreChips(genres: genres, chosen: $genre)
                         .padding(.horizontal, margin)
                         .padding(.bottom, 14)
@@ -877,6 +896,30 @@ struct ViewAsMenu: View {
     }
 }
 
+/// Before the artist while the song's chords are being made: a small green ring that fills, or a dotted one while it waits
+/// its turn. Nothing otherwise (a chord icon per row was ugly: Mark, 2026-12-02); songs without chords are in Songs with
+/// chords › Without chords.
+struct ChordBadge: View {
+    let song: Song
+
+    var body: some View {
+        let maker = ChordMaker.shared
+        if maker.current?.id == song.id {
+            ZStack {
+                Circle().stroke(PP.subdued.opacity(0.35), lineWidth: 2)
+                Circle().trim(from: 0, to: max(0.04, maker.progress)).stroke(PP.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 13, height: 13)
+            .padding(1)
+            .help("Generating chords")
+        } else if maker.isMaking(song) {
+            Circle().stroke(PP.subdued.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [2, 2.6])).frame(width: 13, height: 13).padding(1)
+                .help("Waiting to generate chords")
+        }
+    }
+}
+
 struct TrackRow: View {
     let index: Int
     let song: Song
@@ -923,7 +966,10 @@ struct TrackRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(song.title).font(.mix(16)).foregroundStyle(playing ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     if !compact {
-                        LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
+                        HStack(spacing: 6) {
+                            ChordBadge(song: song)
+                            LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
+                        }
                     }
                 }
                 .lineLimit(1)
@@ -931,8 +977,11 @@ struct TrackRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Artist and album go white under the pointer, as Spotify's; the date and the time stay grey.
             if compact {
-                LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    ChordBadge(song: song)
+                    LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if showAlbum {
                 LinkText(song.album.title) { model.go(.album(song.album.id)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)

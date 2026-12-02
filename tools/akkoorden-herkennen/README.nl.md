@@ -48,6 +48,11 @@ moeten al in de Hugging Face-cache staan. Na een wijziging aan de scripts: `./in
 ```
 
 `--proef MAP` schrijft naar MAP, `--limiet N` stopt na N nummers, `--nakijken` kijkt alleen de eigen bladen na. Elke
-ronde schrijft een JSON-rapport in `rapporten/`. Ongeveer 60 tot 90 seconden per nummer op een M2 Max.
+ronde schrijft een JSON-rapport in `rapporten/`. Ongeveer 25 tot 60 seconden per nummer op een M2 Max.
+
+`--artiest A --titel T` maakt op verzoek een blad voor dat ene nummer (Generate chords in SpotCopy voor de Mac). De
+lijsten van overgeslagen nummers tellen dan niet, en regels `@@ {json}` melden elke stap en de uitkomst: `geschreven`
+(met het bestand), `onzeker`, `heeft_blad`, `geen_bestand`, `lengte`, `geheugen`, `pauze` of `fout`. Vanuit een app
+vindt hij ffmpeg in Homebrew vanzelf.
 
 Licenties: BTC en Chord-CNN-LSTM zijn MIT; de madmom-modellen alleen voor niet-commercieel gebruik.

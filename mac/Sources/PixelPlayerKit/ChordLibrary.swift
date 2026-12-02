@@ -7,6 +7,36 @@ public struct ChordLibrary: Sendable {
     public struct Entry: Equatable, Sendable {
         public var file: URL
         public var sheet: ChordSheet
+        /// Made by the chord tool (tools/akkoorden-herkennen) and not approved yet: its first line is the tool's mark. It
+        /// shows with its song, but stays out of Songs with chords until approved (as on the phone, Mark 2026-12-02).
+        public var auto = false
+
+        public init(file: URL, sheet: ChordSheet, auto: Bool = false) {
+            self.file = file
+            self.sheet = sheet
+            self.auto = auto
+        }
+    }
+
+    /// The first line of a sheet the chord tool made, until it is approved.
+    public static let autoMark = "# automatisch gemaakt"
+
+    public static func isAuto(_ text: String) -> Bool {
+        (text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text).hasPrefix(autoMark)
+    }
+
+    /// A tool-made sheet approved: the same text without its first lines that start with # (the mark and what the tool
+    /// noted), so it counts as a real sheet. Nil for a text without the mark.
+    public static func approved(_ text: String) -> String? {
+        guard isAuto(text) else { return nil }
+        let lines = (text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text).components(separatedBy: "\n")
+        return lines.drop { $0.hasPrefix("#") }.joined(separator: "\n")
+    }
+
+    /// Approves a tool-made sheet in its own file; what was there is kept as a version.
+    public func approve(_ file: URL, now: Date = Date()) throws {
+        guard let text = try? String(contentsOf: file, encoding: .utf8), let approved = Self.approved(text) else { return }
+        try write(approved, to: file, now: now)
     }
 
     public let folder: URL
@@ -33,7 +63,7 @@ public struct ChordLibrary: Sendable {
             guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) else { continue }
             let sheet = ChordPro.parse(text)
             guard !sheet.isEmpty else { continue }
-            let entry = Entry(file: file, sheet: sheet)
+            let entry = Entry(file: file, sheet: sheet, auto: Self.isAuto(text))
             entries.append(entry)
             kept[name] = (changed, entry)
         }
@@ -109,6 +139,12 @@ extension ChordMatch {
 /// Which sheet belongs to which song: by title and artist, compared loosely (case, accents, signs, "(Live)" and
 /// "feat." left out, one letter difference allowed), then the same album and the nearest length among several.
 public enum ChordMatch {
+    /// A real sheet before one the chord tool made, for the same song (the tool takes its own away once a real one is
+    /// there, on its next run).
+    public static func best(for song: TrackKey, in entries: [ChordLibrary.Entry]) -> ChordLibrary.Entry? {
+        sheet(for: song, in: entries.filter { !$0.auto }) ?? sheet(for: song, in: entries.filter(\.auto))
+    }
+
     public static func sheet(for song: TrackKey, in entries: [ChordLibrary.Entry]) -> ChordLibrary.Entry? {
         let candidates = entries.compactMap { entry -> (entry: ChordLibrary.Entry, rank: Int)? in
             guard let rank = rank(title: entry.sheet.title ?? "", artist: entry.sheet.artist ?? "", song: song) else { return nil }

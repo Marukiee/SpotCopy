@@ -100,6 +100,15 @@ def main():
     (m / ".Band, Vijfde.cho").write_text(BLAD % ("Vijfde", "Band"))
     b = h.lees_bladen(m)
     assert not h.heeft_blad(b, "Band", "Vierde") and not h.heeft_blad(b, "Band", "Vijfde")
+    # Generate chords in de app vraagt een nummer op artiest en titel: precies gelijk gaat voor, anders zoals de apps
+    nummers = [{"artist": "Band", "title": "Echt Nummer Extra"}, {"artist": "Band", "title": "Echt Nummer"},
+               {"artist": "Andere Band", "title": "Echt Nummer"}, {"artist": "Duo", "title": "Héél Mooi"}]
+    assert h.kies_nummer(nummers, "Band", "Echt Nummer") is nummers[1]
+    assert h.kies_nummer(nummers, "andere band", "echt nummer") is nummers[2]
+    assert h.kies_nummer(nummers, "Duo", "Heel mooi (Live)") is nummers[3]
+    assert h.kies_nummer(nummers, "Duo feat. Iemand", "Heel Mooi") is nummers[3]
+    assert h.kies_nummer(nummers, "Band", "Iets Anders") is None
+    assert h.kies_nummer(nummers, "Niemand", "Echt Nummer") is None
     print("alle regels kloppen")
 
 

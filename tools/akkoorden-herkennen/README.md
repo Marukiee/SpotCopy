@@ -45,6 +45,11 @@ already be in the Hugging Face cache. After changing the scripts: `./installeer.
 ```
 
 `--proef DIR` writes to DIR instead, `--limiet N` stops after N songs, `--nakijken` only checks the generated sheets.
-Each run writes a JSON report to `rapporten/`. It needs roughly 60 to 90 seconds per song on an M2 Max.
+Each run writes a JSON report to `rapporten/`. It needs roughly 25 to 60 seconds per song on an M2 Max.
+
+`--artiest A --titel T` makes a sheet for that one song on request (Generate chords in SpotCopy for Mac). The skip
+lists don't count then, and lines `@@ {json}` report each step and how it ended: `geschreven` (with the file),
+`onzeker`, `heeft_blad`, `geen_bestand`, `lengte`, `geheugen`, `pauze` or `fout`. Run from an app, it finds ffmpeg in
+Homebrew by itself.
 
 Licences: BTC and Chord-CNN-LSTM are MIT; the madmom models are for non-commercial use only.

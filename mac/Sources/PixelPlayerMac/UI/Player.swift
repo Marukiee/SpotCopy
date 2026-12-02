@@ -1018,9 +1018,29 @@ enum SongMenu {
             SleepTimerMenu.entry,
             .divider,
         ]
-        // Chords only in the menu of the lyrics (Mark, 2026-11-30), and one of two: a song without chords has Add chords;
-        // a song with chords has Edit chords, its history and Remove chords.
+        // Generate chords in the three dots of every song without chords, not only in the lyrics' menu (Mark, 2026-12-02:
+        // "per nummer in de drie puntjes"): the chord tool on this Mac makes them in the background.
+        let maker = ChordMaker.shared
+        if maker.canMake(song), ChordsModel.shared.entry(for: song) == nil {
+            if maker.isMaking(song) {
+                entries.append(.item("Stop generating chords", icon: .custom(AnyView(Image(systemName: "stop.circle").font(.system(size: 13, weight: .medium))))) {
+                    maker.stop(song)
+                })
+            } else {
+                entries.append(.item("Generate chords", icon: .custom(AnyView(Image(systemName: "wand.and.stars").font(.system(size: 13, weight: .medium))))) {
+                    maker.make(song)
+                })
+            }
+        }
+        // The other chords items only in the menu of the lyrics (Mark, 2026-11-30), and one of two: a song without chords
+        // has Add chords; a song with chords has Edit chords, its history and Remove chords.
         if lyrics {
+            // Chords the chord tool made wait for your yes before they are in Songs with chords (as on the phone).
+            if ChordsModel.shared.entry(for: song)?.auto == true {
+                entries.append(.item("Approve chords", icon: .custom(AnyView(Image(systemName: "checkmark.square").font(.system(size: 13, weight: .medium))))) {
+                    ChordsModel.shared.approve(song)
+                })
+            }
             if ChordsModel.shared.sheet(for: song) != nil {
                 // Ultimate Guitar's Simplify: the plain chords instead of sevenths, sus and slash chords, on or off, kept on
                 // this Mac, whenever the song has chords (in this menu rather than as a button: Mark, 2026-12-01). Its own

@@ -87,6 +87,11 @@ final class ChordsModel {
     /// the folder was read (also on coming back to the app), and the window didn't take clicks meanwhile (Mark, 2026-12-02:
     /// "dan kan ik niet op de Zoekbalk drukken").
     private(set) var songsWithChords: [Song] = []
+    /// Per song in the library, worked out with Songs with chords: which have a real sheet and which only one the chord
+    /// tool made (not approved yet). The rows read these, never the matching itself (with 900 songs that took the main
+    /// thread too long).
+    private(set) var chordIDs: Set<String> = []
+    private(set) var autoIDs: Set<String> = []
     @ObservationIgnored private var withChordsKey = ""
     @ObservationIgnored private var withChordsTurn = 0
     /// Bumped when what was read of the folder changed, so Songs with chords is worked out again only then.
@@ -210,6 +215,11 @@ final class ChordsModel {
         if library.isSample, entries.isEmpty {
             let sample = songs.filter { $0.title == "Blue Hour" }
             if sample.map(\.id) != songsWithChords.map(\.id) { songsWithChords = sample }
+            // A scripted run marks more sample songs, to show the marks in the rows.
+            let env = ProcessInfo.processInfo.environment
+            let titles = { (key: String) in Set((env[key] ?? "").split(separator: ",").map(String.init)) }
+            chordIDs = Set(songs.filter { $0.title == "Blue Hour" || titles("PP_CHORD_MARKS").contains($0.title) }.map(\.id))
+            autoIDs = Set(songs.filter { titles("PP_CHORD_AUTO").contains($0.title) }.map(\.id))
             return
         }
         let key = "\(entriesVersion)|\(songs.count)|\(songs.first?.id ?? "")|\(songs.last?.id ?? "")"
@@ -218,17 +228,24 @@ final class ChordsModel {
         withChordsTurn += 1
         let turn = withChordsTurn
         let keys = songs.map(\.chordKey)
-        let sheets = entries.map { (title: $0.sheet.title ?? "", artist: $0.sheet.artist ?? "") }
+        let sheets = entries.map { (title: $0.sheet.title ?? "", artist: $0.sheet.artist ?? "", auto: $0.auto) }
         Task.detached(priority: .utility) {
             let index = ChordMatch.SongIndex(keys)
             var seen = Set<String>()
             var ids: [String] = []
+            var made = Set<String>()
+            // Sheets the chord tool made wait for approval: not in Songs with chords, but marked in the rows.
             for sheet in sheets {
-                if let found = index.song(title: sheet.title, artist: sheet.artist), seen.insert(found.id).inserted { ids.append(found.id) }
+                guard let found = index.song(title: sheet.title, artist: sheet.artist) else { continue }
+                if sheet.auto { made.insert(found.id) } else if seen.insert(found.id).inserted { ids.append(found.id) }
             }
             let matched = ids
+            let real = seen
+            let auto = made.subtracting(seen)
             await MainActor.run {
                 guard turn == self.withChordsTurn else { return }
+                if real != self.chordIDs { self.chordIDs = real }
+                if auto != self.autoIDs { self.autoIDs = auto }
                 let byID = Dictionary(Library.shared.songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 let list = matched.compactMap { byID[$0] }
                     .sorted { ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased()) }
@@ -248,6 +265,10 @@ final class ChordsModel {
             }
         }
     }
+
+    /// The songs of the library without any sheet, and those with only one the chord tool made.
+    var withoutChords: [Song] { Library.shared.songs.filter { !chordIDs.contains($0.id) && !autoIDs.contains($0.id) } }
+    var toApprove: [Song] { Library.shared.songs.filter { autoIDs.contains($0.id) } }
 
     /// Whether Songs with chords is in Your Library: as soon as the folder has sheets.
     var hasSongsWithChords: Bool { !entries.isEmpty || Library.shared.isSample }
@@ -309,7 +330,7 @@ final class ChordsModel {
     /// The library's sheet for a song, found by its title and artist. Remembered until the folder is read again.
     func entry(for song: Song) -> ChordLibrary.Entry? {
         if let known = found[song.id] { return known }
-        let entry = ChordMatch.sheet(for: song.chordKey, in: entries)
+        let entry = ChordMatch.best(for: song.chordKey, in: entries)
         found[song.id] = .some(entry)
         return entry
     }
@@ -336,6 +357,15 @@ final class ChordsModel {
         _ = try? library.save(sheet, for: song.chordKey, replacing: earlier)
         openedText = nil
         reload()
+    }
+
+    /// Approves chords the chord tool made: the tool's lines go, the old text stays in History, and the song is in Songs
+    /// with chords from now on. Saving an edit approves them too (a saved sheet has no such lines).
+    func approve(_ song: Song) {
+        guard let entry = entry(for: song), entry.auto else { return }
+        try? library.approve(entry.file)
+        reload()
+        PlayerModel.shared.notice = "Added to Songs with chords"
     }
 
     /// Takes the song's chords away; their last text stays in History.

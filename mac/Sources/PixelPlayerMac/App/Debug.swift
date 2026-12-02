@@ -116,6 +116,19 @@ enum Debug {
             else if value == "anim1" || value == "anim0" { ChordsModel.shared.setOn(value == "anim1") }
             else if value.hasPrefix("simple=") { ChordsModel.shared.setSimplify(value.hasSuffix("1")) }
             else { ChordsModel.shared.setOn(value == "1", animated: false) }
+        case "chordfake":
+            // `chordfake:<title>:<0 to 1>[:<waiting title>]` shows that song's chords being made, without the chord tool.
+            if let song = Library.shared.songs.first(where: { $0.title == value }) {
+                let waiting = parts.dropFirst(3).compactMap { title in Library.shared.songs.first { $0.title == title } }
+                ChordMaker.shared.showFake(song, progress: Double(parts.count > 2 ? parts[2] : "") ?? 0.4, waiting: waiting)
+            }
+        case "chordmake":
+            // `chordmake:<artist>|<title>` runs the chord tool for that song, into this run's chords folder.
+            let names = value.split(separator: "|").map(String.init)
+            if names.count == 2 {
+                let album = Album(id: "debug-album", title: "", artist: names[0], year: 0, genre: "", coverURL: nil, tint: 0x1F1F1F)
+                ChordMaker.shared.make(Song(id: "debug:" + value, title: names[1], album: album, seconds: 200, artistName: names[0]))
+            }
         case "playsong":
             // `playsong:<title>` starts that song with the whole library after it.
             if let song = Library.shared.songs.first(where: { $0.title == value }) { model.play(song, in: Library.shared.songs) }

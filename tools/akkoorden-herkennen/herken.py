@@ -8,6 +8,8 @@ Gebruik (met de Python van de eigen omgeving, zie README):
   herken.py --proef MAP         schrijf naar MAP in plaats van de akkoordenmap (niets opruimen, geen administratie)
   herken.py --alleen TEKST      alleen nummers waarvan artiest of titel TEKST bevat
   herken.py --nakijken          alleen alle eigen bladen in de akkoordenmap nakijken, niets schrijven
+  herken.py --artiest A --titel T   een nummer op verzoek (Generate chords in de app): de lijsten van overgeslagen en
+                                met de hand weggehaalde nummers tellen niet; regels "@@ {json}" melden elke stap en de uitkomst
 
 Regels (zie README.nl.md): alleen nummers zonder blad; nooit een bestaand bestand overschrijven; eerste
 regel "# automatisch gemaakt"; een eigen blad gaat weg zodra er een echt blad voor hetzelfde nummer is, maar alleen
@@ -29,6 +31,10 @@ from pathlib import Path
 
 HIER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HIER))
+# Gestart vanuit een app (Generate chords) is PATH kaal, en ffmpeg en ffprobe staan meestal in Homebrew.
+for _map in ("/opt/homebrew/bin", "/usr/local/bin"):
+    if os.path.isdir(_map) and _map not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = _map + os.pathsep + os.environ.get("PATH", "")
 
 DATA = Path(os.environ.get("AKKOORDEN_DATA", Path.home() / "Library/Application Support/akkoorden-herkennen"))
 EXT = (".cho", ".chopro", ".chordpro", ".crd", ".pro")
@@ -183,6 +189,16 @@ def lijkt_op(blad, artiest, titel):
         if t == b or (len(kort) >= 2 and set(kort) <= set(lang)):
             return True
     return False
+
+
+def kies_nummer(nummers, artiest, titel):
+    """Het nummer dat de app vraagt: gelijke titel en artiest eerst, anders zoals de apps een blad koppelen."""
+    titel = zonder_live(titel)
+    gelijk = [n for n in nummers if vouw(n["title"]) == vouw(titel) and vouw(n["artist"]) == vouw(artiest)]
+    if gelijk:
+        return gelijk[0]
+    past = [n for n in nummers if titel_past(titel, n["title"]) and artiest_past(artiest, n["artist"])]
+    return past[0] if past else None
 
 
 def bestandsnaam(artiest, titel):
@@ -357,7 +373,16 @@ def main():
     ap.add_argument("--proef", type=Path)
     ap.add_argument("--alleen")
     ap.add_argument("--nakijken", action="store_true")
+    ap.add_argument("--artiest")
+    ap.add_argument("--titel")
     opt = ap.parse_args()
+    verzoek = opt.titel is not None
+
+    def meld(**kw):
+        """Voor de app, alleen bij een verzoek: een stap of de uitkomst, een regel per keer."""
+        if verzoek:
+            print("@@ " + json.dumps(kw, ensure_ascii=False), flush=True)
+
     cfg = instellingen()
     map_ = cfg["akkoorden"]
     if not map_ or not map_.is_dir():
@@ -378,7 +403,8 @@ def main():
     rdir = DATA / "rapporten"
     rdir.mkdir(parents=True, exist_ok=True)
 
-    def klaar(reden=""):
+    def klaar(reden="", uitkomst=None):
+        meld(**(uitkomst or {"uitkomst": "klaar", "reden": reden}))
         rapport["gestopt"] = reden
         rapport["eind"] = dt.datetime.now().isoformat(timespec="seconds")
         naam = dt.datetime.now().strftime("%Y-%m-%d-%H%M") + ("-proef" if opt.proef else "")
@@ -386,12 +412,13 @@ def main():
         print(json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in rapport.items()}, ensure_ascii=False))
         print(f"rapport: {rdir / (naam + '.json')}")
 
+    meld(stap="lezen")
     if (DATA / "PAUZE").exists():
-        return klaar("PAUZE staat aan")
+        return klaar("PAUZE staat aan", {"uitkomst": "pauze"})
     vrij = vrij_geheugen()
     rapport["vrij_geheugen"] = vrij
     if vrij < cfg["min_vrij_geheugen"]:
-        return klaar(f"te weinig vrij geheugen ({vrij}%)")
+        return klaar(f"te weinig vrij geheugen ({vrij}%)", {"uitkomst": "geheugen", "vrij": vrij})
 
     doel = opt.proef or map_
     doel.mkdir(parents=True, exist_ok=True)
@@ -407,7 +434,16 @@ def main():
     nummers = bibliotheek(cfg["muziek"], map_, tcache)
     tcache_p.write_text(json.dumps(tcache, ensure_ascii=False))
     kand = []
-    for n in nummers:
+    if verzoek:
+        n = kies_nummer(nummers, opt.artiest or "", opt.titel)
+        if not n:
+            return klaar("niet in de muziekmap", {"uitkomst": "geen_bestand"})
+        if heeft_blad(bladen, n["artist"], n["title"]) or (doel / bestandsnaam(n["artist"], n["title"])).exists():
+            return klaar("heeft al een blad", {"uitkomst": "heeft_blad"})
+        if not (60 <= n["duration"] <= 720):
+            return klaar("te kort of te lang", {"uitkomst": "lengte"})
+        kand.append((f"{vouw(n['artist'])}|{vouw(n['title'])}", n))
+    for n in ([] if verzoek else nummers):
         k = f"{vouw(n['artist'])}|{vouw(n['title'])}"
         if opt.alleen and opt.alleen.lower() not in (n["artist"] + " " + n["title"]).lower():
             continue
@@ -424,10 +460,12 @@ def main():
     kand.sort(key=lambda x: -x[1]["mtime"])  # nieuwste muziek eerst
     rapport["kandidaten"] = len(kand)
 
+    meld(stap="laden")
     from blad import lrclib, maak, nakijken
     from pijplijn import Pijplijn
     pp = Pijplijn(str(DATA))
     duur = []
+    uitkomst = None
     for i, (k, n) in enumerate(kand):
         if opt.limiet and i >= opt.limiet:
             return klaar("limiet")
@@ -435,11 +473,12 @@ def main():
         if (time.time() - start) + gemiddeld > opt.max_minuten * 60:
             return klaar("tijd op")
         if vrij_geheugen() < cfg["min_vrij_geheugen"]:
-            return klaar("te weinig vrij geheugen")
+            return klaar("te weinig vrij geheugen", {"uitkomst": "geheugen"})
         t0 = time.time()
         wie = {"artiest": n["artist"], "titel": n["title"]}
         try:
-            res = pp.nummer(n["pad"], n["duration"])
+            res = pp.nummer(n["pad"], n["duration"], stap=lambda naam: meld(stap=naam))
+            meld(stap="schrijven")
             lrc = lrclib(n["artist"], n["title"], n["album"], n["duration"])
             text, info = maak(n, res, (lrc or {}).get("syncedLyrics"), res["eens"])
         except Exception as e:
@@ -447,6 +486,7 @@ def main():
             o["pogingen"] += 1
             o["reden"] = "fout"
             rapport["mislukt"].append({**wie, "fout": str(e)[:200]})
+            uitkomst = {"uitkomst": "fout", "fout": str(e)[:200]}
             if not opt.proef:
                 bewaar_staat(staat)
             continue
@@ -456,6 +496,7 @@ def main():
         if res["eens"] < cfg["min_eens"]:
             staat["overgeslagen"][k] = {"reden": "onzeker", "pogingen": 1, "eens": round(res["eens"], 3)}
             rapport["onzeker"].append(regel)
+            uitkomst = {"uitkomst": "onzeker", "eens": round(res["eens"], 3)}
             if not opt.proef:
                 bewaar_staat(staat)
             continue
@@ -464,6 +505,7 @@ def main():
             o = staat["overgeslagen"].setdefault(k, {"reden": "fout", "pogingen": 0})
             o["pogingen"] += 1
             rapport["mislukt"].append({**wie, "fout": "nakijken: " + "; ".join(problemen)})
+            uitkomst = {"uitkomst": "fout", "fout": "nakijken: " + "; ".join(problemen)}
             continue
         naam = bestandsnaam(n["artist"], n["title"])
         if opt.proef:
@@ -473,19 +515,24 @@ def main():
                 # vlak voor het schrijven nog eens kijken: misschien kwam er net een blad bij
                 if heeft_blad(lees_bladen(map_), n["artist"], n["title"]):
                     rapport["niet_geschreven_bezet"].append(naam)
+                    uitkomst = {"uitkomst": "heeft_blad"}
                     continue
                 ok = schrijf_nieuw(map_, naam, text)
         if not ok:
             rapport["niet_geschreven_bezet"].append(naam)
+            uitkomst = {"uitkomst": "heeft_blad"}
             continue
         regel["bestand"] = naam
         rapport["geschreven"].append(regel)
+        uitkomst = {"uitkomst": "geschreven", "bestand": str(doel / naam)}
         if not opt.proef:
             staat["geschreven"][naam] = {"sha": sha(text), "sleutel": k, "artist": n["artist"], "title": n["title"],
                                          "datum": dt.date.today().isoformat(), "eens": round(res["eens"], 3)}
             staat["overgeslagen"].pop(k, None)
+            # Op verzoek opnieuw gemaakt: niet meer als met de hand weggehaald tellen.
+            staat["met_de_hand_weg"].pop(k, None)
             bewaar_staat(staat)
-    return klaar("alles gedaan")
+    return klaar("alles gedaan", uitkomst if verzoek else None)
 
 
 if __name__ == "__main__":
