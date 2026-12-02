@@ -463,7 +463,7 @@ let sampleTimedLyrics = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Lin
 // MARK: The lines
 
 /// The chord sheet on its own, for a song whose lyrics aren't synced (or that has none): chord names in small over the
-/// words, each over the letter it is played on. Synced lyrics get their chords on their own lines instead
+/// words, each over the letter it is played on. Its row played now rests a quarter of the way down, as lyrics with chords. Synced lyrics get their chords on their own lines instead
 /// (ChordLyricText), so this shows only untimed sheets in practice; it follows the song as far as it is along.
 struct ChordLines: View {
     let timeline: ChordTimeline
@@ -481,7 +481,7 @@ struct ChordLines: View {
             VStack(alignment: .leading, spacing: size * 0.55) {
                 if follow {
                     Color.clear
-                        .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.35 - size * 0.55) }
+                        .containerRelativeFrame(.vertical) { height, _ in max(0, height * ChordHeld.chordsRest - size * 0.55) }
                         .id(-1)
                 }
                 ForEach(shown, id: \.index) { block in
@@ -495,21 +495,21 @@ struct ChordLines: View {
             .opacity(follow && !placed ? 0 : 1)
             .onAppear {
                 guard follow else { placed = true; return }
-                if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
+                if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: ChordHeld.chordsRest)) } else { proxy.scrollTo(-1, anchor: .top) }
                 DispatchQueue.main.async { withAnimation(Motion.fade) { placed = true } }
             }
             .onChange(of: current) { _, row in
                 // While a chord card is open the lines hold still, so the card stays by its chord.
                 guard follow, ChordsModel.shared.openCards == 0 else { return }
                 withAnimation(Motion.panel) {
-                    if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
+                    if let row { proxy.scrollTo(row, anchor: UnitPoint(x: 0, y: ChordHeld.chordsRest)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
             // And catch up when a card closes.
             .onChange(of: ChordsModel.shared.openCards) { _, open in
                 guard follow, open == 0 else { return }
                 withAnimation(Motion.panel) {
-                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: 0.35)) } else { proxy.scrollTo(-1, anchor: .top) }
+                    if let current { proxy.scrollTo(current, anchor: UnitPoint(x: 0, y: ChordHeld.chordsRest)) } else { proxy.scrollTo(-1, anchor: .top) }
                 }
             }
             // Without times the sheet moves along with the song: the row as far down the sheet as the song is far along
@@ -518,7 +518,7 @@ struct ChordLines: View {
                 guard row >= 0, ChordsModel.shared.openCards == 0 else { return }
                 // A row inside a block of tab: the block's first row, which is the one shown.
                 let target = shown.last { $0.index <= row }?.index ?? row
-                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0, y: 0.35)) }
+                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0, y: ChordHeld.chordsRest)) }
             }
         }
     }

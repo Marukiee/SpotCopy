@@ -311,12 +311,38 @@ struct LyricLineID: Hashable {
 struct ChordHeld: Equatable {
     var current: Int?
     var lit: ChordLyrics.RowSpot?
+    /// Whether the song has its chords laid on these lines: then the line rests higher as the chords come in.
+    var withChords = false
 
-    /// Scrolls it to where the line sung now rests: a little above the middle; before the singing, the top.
-    func scroll(_ proxy: ScrollViewProxy) {
-        if let lit { proxy.scrollTo(lit, anchor: UnitPoint(x: 0, y: 0.35)) }
-        else if let current { proxy.scrollTo(LyricLineID(index: current), anchor: UnitPoint(x: 0, y: 0.35)) }
+    /// Where the line sung now rests, as a share of the lyrics' height from the top: more of what comes than of what has
+    /// been (Mark, 2026-12-02: "wat geweest is hoef je niet per se terug te zien, wat komt is handig"). Without chords a
+    /// third of the way down, as before (already higher than the phone's new place); with chords, whose rows are taller,
+    /// a quarter. In between while they open or close, so the line glides along.
+    static let plainRest = 0.35
+    static let chordsRest = 0.25
+    @MainActor static func rest(withChords: Bool) -> Double {
+        withChords ? plainRest + (chordsRest - plainRest) * ChordsModel.shared.reveal : plainRest
+    }
+
+    /// Scrolls it to where the line sung now rests; before the singing, the top.
+    @MainActor func scroll(_ proxy: ScrollViewProxy) {
+        let anchor = UnitPoint(x: 0, y: Self.rest(withChords: withChords))
+        if let lit { proxy.scrollTo(lit, anchor: anchor) }
+        else if let current { proxy.scrollTo(LyricLineID(index: current), anchor: anchor) }
         else { proxy.scrollTo(-1, anchor: .top) }
+    }
+}
+
+/// The room above the first lyric line, so before the singing starts it waits where the line sung now will rest, not
+/// at the very top. With chords it follows the line's resting place as they open or close.
+struct LyricsTopRoom: View {
+    let size: CGFloat
+    let withChords: Bool
+
+    var body: some View {
+        let rest = ChordHeld.rest(withChords: withChords)
+        Color.clear
+            .containerRelativeFrame(.vertical) { height, _ in max(0, height * rest - size * 0.55) }
     }
 }
 

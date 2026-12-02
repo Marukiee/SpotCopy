@@ -135,7 +135,7 @@ struct LyricsLines: View {
         // With chords on, an intro or a line of only chords lights up in its turn: then it is the row played now and held
         // in view, not the lyric line before it.
         let lit = follow && ChordsModel.shared.on ? chords?.extraNow(at: fixed ?? model.position + 0.1, lyrics: lyrics, current: current) : nil
-        let held = ChordHeld(current: current, lit: lit)
+        let held = ChordHeld(current: current, lit: lit, withChords: chords != nil)
         let litTime = lit.flatMap { chords?.extra(at: $0)?.time }
         let sungNow = lit == nil ? current : nil
         return ScrollViewReader { proxy in
@@ -143,8 +143,7 @@ struct LyricsLines: View {
                 if follow {
                     // Room above the first line, so before the singing starts it waits where the sung line will be,
                     // not at the very top.
-                    Color.clear
-                        .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.35 - size * 0.55) }
+                    LyricsTopRoom(size: size, withChords: chords != nil)
                         .id(-1)
                 }
                 ForEach(lyrics.lines.indices, id: \.self) { i in
@@ -180,7 +179,7 @@ struct LyricsLines: View {
                     let at = fixed ?? model.position + 0.1
                     let line = lyrics.index(at: at)
                     let lit = ChordsModel.shared.on ? chords?.extraNow(at: at, lyrics: lyrics, current: line) : nil
-                    ChordHeld(current: line, lit: lit).scroll(proxy)
+                    ChordHeld(current: line, lit: lit, withChords: chords != nil).scroll(proxy)
                 }
                 land()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
