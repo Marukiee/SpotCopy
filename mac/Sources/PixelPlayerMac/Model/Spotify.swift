@@ -6,7 +6,8 @@ import PixelPlayerKit
 /// Spotify in SpotCopy, still a beta (Mark, 2026-11-29): log in once, find songs that are not on the server in Search,
 /// and play or queue them between your own. A Sonos speaker plays a Spotify song itself, through the Spotify account
 /// linked in the Sonos app, exactly as the PixelPlayer mod on the phone does it: no Spotify Connect, so the speakers never
-/// show up twice and nothing goes slower than the own Sonos link. This Mac can't play a Spotify song itself.
+/// show up twice and nothing goes slower than the own Sonos link. On this Mac the Spotify app plays it in the background
+/// (`SpotifyAppPlayer`), the only way Spotify allows another app to play its music.
 @MainActor @Observable
 final class SpotifyAccount {
     static let shared = SpotifyAccount()
@@ -341,7 +342,7 @@ final class SpotifyAccount {
 }
 
 extension Song {
-    /// A song from Spotify: it plays on a Sonos speaker only, and never goes to Navidrome (no like, no playlist, no listen).
+    /// A song from Spotify: it plays on Sonos or through the Spotify app, and never goes to Navidrome (no like, no playlist, no listen).
     var isSpotify: Bool { source.spotifyURI != nil }
 }
 

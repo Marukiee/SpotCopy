@@ -75,4 +75,19 @@ func spotifyChecks() {
           "spotify: liked song with the moment it was liked")
     check(SpotifyWeb.savedTracks(from: Data(#"{"items":[],"next":null}"#.utf8)).more == false, "spotify: the last page of liked songs")
     check(SpotifyWeb.reason(from: Data(#"{"error":{"status":403,"message":"Forbidden"}}"#.utf8), status: 403) == "Forbidden", "spotify: Spotify's own reason")
+
+    // The Spotify app as the engine on this Mac: the lines it is driven with, and what it says back.
+    let play = SpotifyAppScript.play("spotify:track:4uLU6hMCjMI75M1A2tKUQC", at: 61.5)
+    check(play?.contains(#"play track "spotify:track:4uLU6hMCjMI75M1A2tKUQC""#) == true && play?.contains("set player position to 61.50") == true,
+          "spotify app: play a track from a moment")
+    check(SpotifyAppScript.play("spotify:track:4uLU6hMCjMI75M1A2tKUQC", at: 0)?.contains("player position") == false, "spotify app: from the start, no seek")
+    check(SpotifyAppScript.play(#"spotify:track:abc" & do shell script "x"#, at: 0) == nil && SpotifyAppScript.play("spotify:album:4uLU6hMCjMI75M1A2tKUQC", at: 0) == nil,
+          "spotify app: only a plain track address goes into a script")
+    check(SpotifyAppScript.seek(12.25) == #"tell application id "com.spotify.client" to set player position to 12.25"#, "spotify app: seek with a decimal point")
+    check(SpotifyAppScript.volume(140).hasSuffix("to 100") && SpotifyAppScript.volume(-3).hasSuffix("to 0"), "spotify app: volume kept within 0 to 100")
+    check(SpotifyAppScript.parse("playing|61,25|214000|spotify:track:4uLU6hMCjMI75M1A2tKUQC")
+          == SpotifyAppScript.State(playing: true, positionSeconds: 61.25, durationSeconds: 214, trackURI: "spotify:track:4uLU6hMCjMI75M1A2tKUQC"),
+          "spotify app: state read, with a decimal comma")
+    check(SpotifyAppScript.parse("paused|3.5|180000|spotify:track:x")?.remaining == 176.5, "spotify app: time left of the song")
+    check(SpotifyAppScript.parse("garbage") == nil, "spotify app: an answer that is not a state")
 }

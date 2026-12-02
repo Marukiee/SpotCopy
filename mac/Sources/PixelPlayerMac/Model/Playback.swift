@@ -74,9 +74,15 @@ final class Playback {
         guard !Library.shared.isSample else { return }
         model.saveNowPlaying()
         // On a phone the phone plays; the Mac only tells it what.
-        if RemoteController.shared.controlsPlayback { RemoteController.shared.userChangedTrack(); return }
-        if SonosOutput.shared.controlsPlayback { SonosOutput.shared.userChangedTrack(); return }
-        if song.isSpotify { spotifyHere(song, automatic: automatic); return }
+        if RemoteController.shared.controlsPlayback { SpotifyAppPlayer.shared.stop(); RemoteController.shared.userChangedTrack(); return }
+        if SonosOutput.shared.controlsPlayback { SpotifyAppPlayer.shared.stop(); SonosOutput.shared.userChangedTrack(); return }
+        if song.isSpotify {
+            // On this Mac a Spotify song plays through the Spotify app in the background (Mark, 2026-12-02); without the
+            // app it can only play on Sonos.
+            if SpotifyAppPlayer.shared.isInstalled { playThroughSpotify(song, at: seconds) } else { spotifyHere(song, automatic: automatic) }
+            return
+        }
+        SpotifyAppPlayer.shared.stop()
         guard let url = url(for: song) else { return }
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.volume = Debug.active ? 0 : Float(model.volume / 100)
@@ -96,7 +102,15 @@ final class Playback {
         report("playing")
     }
 
-    /// A Spotify song on this Mac, which can't play it: reached by itself it is passed (as on the phone); picked, it waits
+    /// A Spotify song on this Mac: the Spotify app plays it hidden, SpotCopy's own player stays silent meanwhile.
+    private func playThroughSpotify(_ song: Song, at seconds: Double) {
+        player.replaceCurrentItem(with: nil)
+        SpotifyAppPlayer.shared.play(song, at: seconds)
+        model.isPlaying = true
+        updateNowPlaying()
+    }
+
+    /// A Spotify song on this Mac without the Spotify app: reached by itself it is passed (as on the phone); picked, it waits
     /// while Connect opens, and plays as soon as a speaker is chosen.
     private func spotifyHere(_ song: Song, automatic: Bool) {
         player.replaceCurrentItem(with: nil)
@@ -123,6 +137,13 @@ final class Playback {
         guard !Library.shared.isSample else { return }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.setPlaying(playing); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.setPlaying(playing); return }
+        if SpotifyAppPlayer.shared.active {
+            SpotifyAppPlayer.shared.setPlaying(playing)
+            model.isPlaying = playing
+            if !playing { model.saveNowPlaying() }
+            updateNowPlaying()
+            return
+        }
         if player.currentItem == nil, playing, model.current.id != "" { start(model.current, at: model.position); return }
         playing ? player.play() : player.pause()
         if !playing { model.saveNowPlaying() }
@@ -140,6 +161,7 @@ final class Playback {
         defer { updateNowPlaying() }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.seek(to: seconds); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.seek(toMs: Int(seconds * 1000)); return }
+        if SpotifyAppPlayer.shared.active { SpotifyAppPlayer.shared.seek(to: seconds); return }
         // While the seek is on its way the clock still reports the old place; those reports are ignored, so the lyrics and
         // the bar go straight to the new place instead of back and forth.
         seeking += 1
@@ -152,6 +174,7 @@ final class Playback {
     func setVolume(_ value: Double) {
         if RemoteController.shared.controlsPlayback { RemoteController.shared.setVolume(value); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.setMacVolume(value); return }
+        SpotifyAppPlayer.shared.setVolume(value)
         // Scripted runs stay silent: they play real audio, and nobody at the Mac asked for it.
         player.volume = Debug.active ? 0 : Float(value / 100)
     }
@@ -181,6 +204,7 @@ final class Playback {
 
     /// A phone takes over: the Mac stops its own sound, and what it played so far counts as a listen.
     func handOff() {
+        SpotifyAppPlayer.shared.stop()
         if player.rate > 0 { report("paused") }
         endListen()
         player.pause()
