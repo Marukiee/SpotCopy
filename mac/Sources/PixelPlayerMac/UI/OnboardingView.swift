@@ -10,16 +10,18 @@ struct OnboardingView: View {
     @LocalState private var password = ""
     @LocalState private var folder = MusicFolder.path
     @LocalState private var findSpeakers = UserDefaults.standard.object(forKey: "sonos.search") as? Bool ?? true
+    /// Asked once, when the welcome opens: the step stays while the font is imported on it.
+    @LocalState private var askFont = !FontStore.shared.available
 
     private var library: Library { .shared }
 
-    enum Page { case welcome, music, navidrome, mixes, sonos, more }
+    enum Page { case welcome, music, navidrome, mixes, font, sonos, more }
 
     /// The steps there are now: the mixes question only with an account, and only that one for someone who saw the
     /// welcome before it existed.
     private var pages: [Page] {
         if model.onboardingOnlyMixes { return [.mixes] }
-        return [.welcome, .music, .navidrome] + (hasAccount ? [.mixes] : []) + [.sonos, .more]
+        return [.welcome, .music, .navidrome] + (hasAccount ? [.mixes] : []) + (askFont ? [.font] : []) + [.sonos, .more]
     }
 
     private var page: Page { pages[min(max(model.onboardingStep, 0), pages.count - 1)] }
@@ -35,6 +37,7 @@ struct OnboardingView: View {
                 case .music: musicHere
                 case .navidrome: navidrome
                 case .mixes: mixes
+                case .font: fontStep
                 case .sonos: sonos
                 case .more: more
                 }
@@ -201,6 +204,39 @@ struct OnboardingView: View {
     }
 
     /// One step: a symbol in a tinted square, a title, a line of text, and what is to be set.
+    /// Spotify's own letter, as on the phone (Mark, 2026-12-02): the app can't bring it along, so it asks once, after the
+    /// server, with the letter that is used now in the tile. After importing the tile shows the new letter at once.
+    private var fontStep: some View {
+        let store = FontStore.shared
+        return VStack(spacing: 12) {
+            Text("Aa")
+                .font(.mix(30, .bold))
+                .foregroundStyle(PP.onPrimary)
+                .frame(width: 64, height: 64)
+                .background(PP.primary.gradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.top, 36)
+            Text("The real Spotify look").titleFont(24)
+            Text(store.available ? "\(store.name ?? "Your font") is in. Everything uses it now."
+                 : "Download Spotify Mix in your browser, then import the zip here. SpotCopy uses a free look-alike until then.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
+            HStack(spacing: 12) {
+                if store.importing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button(store.available ? "Import Another…" : "Import Font…") { store.choose() }
+                        .buttonStyle(PillButtonStyle(kind: .outline, height: 32))
+                        .focusable(false)
+                }
+                if !store.available {
+                    Link("Get Spotify Mix", destination: FontStore.source).foregroundStyle(PP.primary)
+                }
+            }
+            .padding(.top, 6)
+            if let problem = store.problem { Text(problem + ".").font(.mix(12)).foregroundStyle(.secondary) }
+        }
+        .padding(.horizontal, 24)
+    }
+
     private func step<Content: View>(symbol: String, title: String, text: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 12) {
             Image(systemName: symbol)
@@ -243,16 +279,24 @@ struct OnboardingView: View {
                     .keyboardShortcut(.defaultAction)
                     .focusable(false)
             } else {
+                if page == .font && !FontStore.shared.available {
+                    Button("Not now") { model.onboardingStep += 1 }
+                        .buttonStyle(PillButtonStyle())
+                        .focusable(false)
+                }
                 if page == .navidrome && library.client == nil || page == .sonos && !findSpeakers {
                     Button("Skip") { model.onboardingStep += 1 }
                         .buttonStyle(PillButtonStyle())
                         .focusable(false)
                 }
-                Button(primaryTitle) { next() }
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                    .keyboardShortcut(.defaultAction)
-                    // No blue ring: Return presses it, the pointer clicks it.
-                    .focusable(false)
+                // On the font step, Continue comes once the font is in; until then Not now goes on.
+                if !(page == .font && !FontStore.shared.available) {
+                    Button(primaryTitle) { next() }
+                        .buttonStyle(PillButtonStyle(prominent: true))
+                        .keyboardShortcut(.defaultAction)
+                        // No blue ring: Return presses it, the pointer clicks it.
+                        .focusable(false)
+                }
             }
         }
         .padding(.horizontal, 24)
