@@ -89,6 +89,8 @@ final class MenuPresenter {
     /// Where the menu opened, in `space`: the pointer, or the button it hangs under.
     private(set) var point: CGPoint = .zero
     private(set) var anchor: CGRect?
+    /// The menu as wide as `anchor`, as a speaker's choice in Connect under its row.
+    private(set) var wide = false
     /// The row of the main menu the submenu hangs beside, in `space`.
     private(set) var subRow: CGRect = .zero
     private(set) var subParent: Int?
@@ -106,11 +108,13 @@ final class MenuPresenter {
     var isOpen: Bool { main != nil }
 
     /// Opens the menu at the pointer (or `point`, in `space`), or under the button `anchor` (in `space`).
-    func show(_ entries: [MenuEntry], owner: String? = nil, at point: CGPoint? = nil, under anchor: CGRect? = nil, in window: NSWindow? = nil) {
+    func show(_ entries: [MenuEntry], owner: String? = nil, at point: CGPoint? = nil, under anchor: CGRect? = nil, wide: Bool = false,
+              in window: NSWindow? = nil) {
         close()
         guard !entries.isEmpty, let point = point ?? anchor.map({ CGPoint(x: $0.minX, y: $0.maxY) }) ?? Self.pointer(in: window) else { return }
         self.point = point
         self.anchor = anchor
+        self.wide = wide && anchor != nil
         self.owner = owner
         main = Level(entries: entries)
         install()
@@ -122,6 +126,7 @@ final class MenuPresenter {
         sub = nil
         subParent = nil
         anchor = nil
+        wide = false
         owner = nil
         inSub = false
         frames = [:]
@@ -295,7 +300,7 @@ struct MenuLayer: View {
             if let main = menus.main {
                 ZStack(alignment: .topLeading) {
                     MenuPlacement(point: CGPoint(x: menus.point.x - origin.x, y: menus.point.y - origin.y),
-                                  under: menus.anchor?.offsetBy(dx: -origin.x, dy: -origin.y)) {
+                                  under: menus.anchor?.offsetBy(dx: -origin.x, dy: -origin.y), wide: menus.wide) {
                         MenuPanel(depth: 0, menu: main)
                     }
                     if let sub = menus.sub {
@@ -317,6 +322,8 @@ struct MenuPlacement: Layout {
     var point: CGPoint = .zero
     /// A button's menu hangs under it, from its left edge (its right where there is no room), else above it.
     var under: CGRect? = nil
+    /// As wide as `under`.
+    var wide = false
     var beside: CGRect? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -327,7 +334,8 @@ struct MenuPlacement: Layout {
         guard let menu = subviews.first else { return }
         let margin: CGFloat = 8
         let ideal = menu.sizeThatFits(.unspecified)
-        let size = CGSize(width: min(ideal.width, bounds.width - 2 * margin), height: min(ideal.height, bounds.height - 2 * margin))
+        var size = CGSize(width: min(ideal.width, bounds.width - 2 * margin), height: min(ideal.height, bounds.height - 2 * margin))
+        if wide, let button = under { size.width = min(button.width, bounds.width - 2 * margin) }
         var x: CGFloat, y: CGFloat
         if let row = beside {
             // The submenu's edge against the menu's (the row has the menu's 8 around it), its first row level with the row.
@@ -400,7 +408,7 @@ struct MenuPanel: View {
                 rows
             }
         }
-        .frame(minWidth: 160, maxWidth: 350, alignment: .leading)
+        .frame(minWidth: 160, maxWidth: level == 0 && menus.wide ? .infinity : 350, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PP.menu))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .shadow(color: .black.opacity(0.3), radius: 3, y: 4)

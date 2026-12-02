@@ -2,7 +2,7 @@ import Foundation
 
 /// What a Sonos group plays now, whoever started it: SpotCopy on another device, the Sonos app, Spotify, the radio or
 /// the TV. Read from the coordinator's GetTransportInfo, GetPositionInfo and GetMediaInfo, only reading: Connect shows
-/// it under the room, and a tap asks whether to listen along or to play your own music there.
+/// it under the room, and a tap asks whether to keep that playing or to play your own music there.
 public struct SonosNowPlaying: Sendable, Equatable {
     public enum State: Sendable, Equatable { case playing, paused, stopped }
     /// Where the music comes from, by the address Sonos plays.

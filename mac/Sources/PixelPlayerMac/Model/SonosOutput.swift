@@ -150,7 +150,7 @@ final class SonosOutput {
     }
 
     /// What plays on a group that is not ours, when there is something on it: Connect shows it under the room, and a tap
-    /// asks whether to listen along or to play your own music there.
+    /// asks whether to keep that playing or to play your own music there.
     func foreign(_ block: Block) -> SonosNowPlaying? {
         guard !plays(block) else { return nil }
         let now = sample ? Self.sampleNowPlaying[block.id] : polled[block.id]
@@ -163,9 +163,9 @@ final class SonosOutput {
         "sample-kitchen": SonosNowPlaying(state: .paused, source: .spotify, title: "Copper Moon", artist: "Ruby Ash"),
     ]
 
-    /// Listen along with what a group plays: the player follows and controls that speaker without changing its queue.
-    /// Comes in the next step, after Mark has seen the design.
-    func listenAlong(_ block: Block) {}
+    /// Keep playing what a group plays, and take it over: the player follows and controls that speaker without changing
+    /// its queue, until you pick your own music. Comes in the next step, after Mark has seen the design.
+    func keepPlaying(_ block: Block) {}
 
     /// The group of a room that is on its own, for its now-playing line.
     func soloBlock(of room: Room) -> Block? {

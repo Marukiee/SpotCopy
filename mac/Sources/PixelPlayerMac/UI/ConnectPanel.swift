@@ -50,7 +50,7 @@ struct ConnectPanel: View {
                             switch row {
                             case .group(let block):
                                 DeviceRow(kind: .speakers, name: block.title, chosen: sonos.plays(block), selectable: !sonos.plays(block),
-                                          pending: sonos.isPending(block), tree: .group, nowPlaying: sonos.foreign(block),
+                                          pending: sonos.isPending(block), tree: choiceOpen(block) ? .none : .group, nowPlaying: sonos.foreign(block),
                                           choice: choice(for: block, title: block.title) { sonos.tap(block) },
                                           menu: { groupMenu(block) }) { sonos.tap(block) }
                                     .help(sonos.plays(block) ? "Playing on \(block.title)" : onSonos ? "Add these rooms to the group" : "Play on \(block.title)")
@@ -185,13 +185,13 @@ struct ConnectPanel: View {
          .item("Ungroup", icon: .svg("close")) { sonos.ungroup(block) }]
     }
 
-    /// A tap on a speaker that plays something else asks first: listen along with it, or play your own music there
-    /// (Mark, 2026-12-02). Nil for a speaker with nothing on it: a tap plays there at once, as before.
+    /// A tap on a speaker that plays something else asks first: keep that playing and take it over, or play your own
+    /// music there (Mark, 2026-12-02). Nil for a speaker with nothing on it: a tap plays there at once, as before.
     private func choice(for block: SonosOutput.Block, title: String, playMine: @escaping () -> Void) -> (() -> [MenuEntry])? {
         guard let now = sonos.foreign(block) else { return nil }
         return {
             [.header(title + " · " + now.line),
-             .item("Listen along", icon: .svg("connect")) { sonos.listenAlong(block) },
+             .item("Keep playing this", icon: .svg("connect")) { sonos.keepPlaying(block) },
              .item("Play my music here", icon: .svg("play")) { playMine() }]
         }
     }
@@ -200,11 +200,15 @@ struct ConnectPanel: View {
     private var speakerRows: [SpeakerRow] {
         sonos.blocks.flatMap { block -> [SpeakerRow] in
             guard block.rooms.count > 1 else { return [.room(block.lead, indent: 0, tree: .none)] }
+            let open = choiceOpen(block)
             return [.group(block)] + block.rooms.enumerated().map { index, room in
-                .room(room, indent: 28, tree: index == block.rooms.count - 1 ? .last : .middle)
+                .room(room, indent: 28, tree: open ? .none : index == block.rooms.count - 1 ? .last : .middle)
             }
         }
     }
+
+    /// The group's choice hangs over its rooms: its line waits until the choice is closed (Mark, 2026-12-02).
+    private func choiceOpen(_ block: SonosOutput.Block) -> Bool { MenuPresenter.shared.owner == "devicechoice:" + block.title }
 
     private func backToMac() {
         remote.disconnect()
@@ -240,6 +244,11 @@ private struct DeviceRow: View {
     @State private var frame: CGRect = .zero
 
     var body: some View {
+        // The round (or the check, the spinner) and the three dots take room only while they show; until then the name
+        // and what plays run on to the end, and are cut off only under the pointer (Mark, 2026-12-02).
+        let lit = hovering || Debug.hovered(name)
+        let dots = menu != nil && lit
+        let end = pending || chosen || (selectable && lit)
         HStack(spacing: 16) {
             DeviceIcon(kind: kind).frame(width: 24, height: 24)
                 .foregroundStyle(chosen ? AnyShapeStyle(PP.primary) : AnyShapeStyle(.primary))
@@ -253,32 +262,10 @@ private struct DeviceRow: View {
                     }
                 }
             }
-            Spacer(minLength: 8)
-            if let menu, hovering || Debug.hovered(name) {
-                MenuButton(owner: "device:" + name, entries: menu) {
-                    PlayerIconImage(symbol: "ellipsis", size: 14)
-                        .foregroundStyle(PP.icon)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .fixedSize()
-                .help("More options for \(name)")
-            }
-            ZStack {
-                if pending {
-                    ConnectSpinner().frame(width: 16, height: 16)
-                        .transition(.opacity)
-                } else if chosen {
-                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                } else if selectable && hovering {
-                    Circle().strokeBorder(PP.subdued, lineWidth: 1.5).frame(width: 16, height: 16)
-                }
-            }
-            .frame(width: 28, height: 28)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: pending)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: chosen)
+            .padding(.trailing, (end || dots ? 8 + 28 : 0) + (dots ? 28 + 16 : 0))
+            Spacer(minLength: 0)
         }
+        .overlay(alignment: .trailing) { endControls(dots: dots) }
         .padding(.leading, 12 + indent)
         .padding(.trailing, 12)
         .frame(minHeight: 56)
@@ -297,8 +284,39 @@ private struct DeviceRow: View {
         .animation(nil, value: hovering)
     }
 
+    /// The three dots under the pointer, then the round, the check or the spinner.
+    private func endControls(dots: Bool) -> some View {
+        HStack(spacing: 16) {
+            if let menu, dots {
+                MenuButton(owner: "device:" + name, entries: menu) {
+                    PlayerIconImage(symbol: "ellipsis", size: 14)
+                        .foregroundStyle(PP.icon)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .fixedSize()
+                .help("More options for \(name)")
+            }
+            ZStack {
+                if pending {
+                    ConnectSpinner().frame(width: 16, height: 16)
+                        .transition(.opacity)
+                } else if chosen {
+                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                } else if selectable && (hovering || Debug.hovered(name)) {
+                    Circle().strokeBorder(PP.subdued, lineWidth: 1.5).frame(width: 16, height: 16)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: pending)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: chosen)
+        }
+    }
+
+    /// The choice hangs under the row, as wide as the row (Mark, 2026-12-02).
     private func showChoice(_ entries: () -> [MenuEntry]) {
-        MenuPresenter.shared.show(entries(), owner: "devicechoice:" + name, under: frame)
+        MenuPresenter.shared.show(entries(), owner: "devicechoice:" + name, under: frame, wide: true)
     }
 }
 
