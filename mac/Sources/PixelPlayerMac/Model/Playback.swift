@@ -74,7 +74,7 @@ final class Playback {
         model.current = song
         model.position = seconds
         // A song of your own while a speaker was taken over: it plays there (Mark, 2026-12-02).
-        let followed = following ? SonosFollower.shared.handBack() : nil
+        let followed = following ? SonosFollower.shared.handBack(song) : nil
         guard !Library.shared.isSample else { return }
         // To the top of Recently played (Mark, 2026-12-02).
         ListenHistory.shared.record(song, from: model.historySource(for: song))

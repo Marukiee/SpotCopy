@@ -16,7 +16,7 @@ final class SonosFollower {
     var active: Bool { groupID != nil }
 
     /// What SpotCopy had before, for when it is given back.
-    @ObservationIgnored private var saved: (current: Song, position: Double, userQueue: [Song], upNext: [Song])?
+    @ObservationIgnored private var saved: (current: Song, position: Double, userQueue: [Song], upNext: [Song], volume: Double)?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var clock: Timer?
     /// The place in the song at a moment, and whether it ran from there: the bar moves on between two readings.
@@ -26,6 +26,8 @@ final class SonosFollower {
     /// A button pressed here: for a moment the speaker's older answer does not flip the button back.
     @ObservationIgnored private var commandAt = Date.distantPast
     @ObservationIgnored private var settingVolume = false
+    /// The Mac's own volume from before, for a song that plays here after all.
+    @ObservationIgnored private var lastVolume: Double?
 
     private var model: PlayerModel { .shared }
 
@@ -33,7 +35,7 @@ final class SonosFollower {
 
     /// Takes the group over with what it plays now. `live`: read the speaker every second (not for the sample).
     func start(_ block: SonosOutput.Block, now: SonosNowPlaying?, live: Bool) {
-        if saved == nil { saved = (model.current, model.position, model.userQueue, model.upNext) }
+        if saved == nil { saved = (model.current, model.position, model.userQueue, model.upNext, model.volume) }
         stopReading()
         groupID = block.id
         leadID = block.lead.id
@@ -64,22 +66,28 @@ final class SonosFollower {
         stopReading()
         guard let saved else { return }
         self.saved = nil
+        lastVolume = saved.volume
         if restore {
             model.current = saved.current
             model.position = saved.position
             model.userQueue = saved.userQueue
             model.upNext = saved.upNext
             model.isPlaying = false
+            // The speaker's volume was shown meanwhile: the Mac goes on at its own.
+            model.volume = saved.volume
         } else if model.userQueue.isEmpty {
             model.userQueue = saved.userQueue
         }
     }
 
-    /// You picked a song of your own: the group it goes to, after letting go.
-    func handBack() -> SonosOutput.Block? {
+    /// You picked a song of your own: the group it goes to, after letting go. Nil for a song the speaker can't play
+    /// (only on this Mac): that one plays here, and the speaker keeps its own music.
+    func handBack(_ song: Song) -> SonosOutput.Block? {
         let block = SonosOutput.shared.blocks.first { follows($0) }
+        let speakerCan = song.isSpotify || (Library.shared.fresh(song).source.serverID != nil && Library.shared.client != nil)
         stop(restore: false)
-        return block
+        if !speakerCan, let saved = lastVolume { model.volume = saved }
+        return speakerCan ? block : nil
     }
 
     // MARK: The buttons
@@ -171,4 +179,10 @@ final class SonosFollower {
         return Song(id: "sonos:" + shown, title: now.title, album: album, seconds: now.durationMs / 1000,
                     artistName: now.artist.isEmpty ? nil : now.artist)
     }
+}
+
+extension Song {
+    /// A song a taken-over speaker plays that is not in the library: nothing to like, save or go to, and never sent to
+    /// Navidrome.
+    var isFromSpeaker: Bool { id.hasPrefix("sonos:") }
 }

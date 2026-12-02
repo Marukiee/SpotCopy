@@ -551,9 +551,10 @@ struct LikeButton: View {
                 .scaleEffect(pop ? 1.3 : 1)
         }
         .buttonStyle(PressStyle())
-        .disabled(song.id.isEmpty || song.isSpotify)
-        // A Spotify song can't be saved here (it would have to go to Navidrome): the place stays, empty.
-        .opacity(song.isSpotify ? 0 : 1)
+        .disabled(song.id.isEmpty || song.isSpotify || song.isFromSpeaker)
+        // A Spotify song can't be saved here (it would have to go to Navidrome), nor what a taken-over speaker plays:
+        // the place stays, empty.
+        .opacity(song.isSpotify || song.isFromSpeaker ? 0 : 1)
         .help(saved ? "Saved. Change where" : "Save to Liked Songs")
         .popover(isPresented: $showPlaylists, arrowEdge: .top) { AddToPlaylistView(song: song) }
         .animation(.easeOut(duration: 0.15), value: saved)

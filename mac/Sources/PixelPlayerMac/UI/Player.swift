@@ -986,6 +986,10 @@ enum SongMenu {
         let model = PlayerModel.shared
         let liked = model.likedIDs.contains(song.id)
         let onServer = song.source.serverID != nil && Library.shared.client != nil
+        // A song a taken-over speaker plays, not in the library: only Share and the sleep timer.
+        if song.isFromSpeaker {
+            return [.item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) }, SleepTimerMenu.entry]
+        }
         // A Spotify song has no album, artist or likes here, and never goes to Navidrome: only the queue and Share.
         if song.isSpotify {
             var entries: [MenuEntry] = [

@@ -140,8 +140,8 @@ final class PlayerModel {
 
     /// A like here: stored, and sent to the server through the two-way sync.
     func setLiked(_ song: Song, _ on: Bool) {
-        // A Spotify song never goes to Navidrome.
-        guard !song.isSpotify else { return }
+        // A Spotify song never goes to Navidrome, nor a song a taken-over speaker plays.
+        guard !song.isSpotify, !song.isFromSpeaker else { return }
         if on { likedIDs.insert(song.id) } else { likedIDs.remove(song.id) }
         if !Library.shared.isSample { FavoritesSync.shared.localChange(songID: song.id, liked: on) }
     }
@@ -345,7 +345,8 @@ final class PlayerModel {
 
     /// Remembers the song, the place in it and the queue, so the player is never empty when the app opens again.
     func saveNowPlaying() {
-        guard !Library.shared.isSample, !current.id.isEmpty else { return }
+        // While a speaker is taken over its song is not yours to come back to: what was saved before stays.
+        guard !Library.shared.isSample, !current.id.isEmpty, !SonosFollower.shared.active else { return }
         let saved = Saved(id: current.id, position: position, userQueue: userQueue.map(\.id), upNext: upNext.prefix(300).map(\.id),
                           playingFrom: playingFrom, song: current, route: playingRoute?.key)
         if let data = try? JSONEncoder().encode(saved) { Store.defaults.set(data, forKey: "player.last") }
