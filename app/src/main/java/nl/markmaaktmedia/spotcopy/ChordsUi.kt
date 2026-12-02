@@ -572,11 +572,15 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
             if (staff != null) TabStaffView(staff, text, modifier.padding(top = 4.dp, bottom = 12.dp))
             else TabBlock(line.text, text, modifier.padding(bottom = if (line.text.contains('\n')) 10.dp else 2.dp))
         }
-        ChordKind.Chords -> FlowRow(modifier.opening(unfold).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        ChordKind.Chords -> FlowRow(modifier.opening(unfold).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), itemVerticalAlignment = Alignment.Bottom) {
             line.parts.forEach { p ->
                 // Other names (Simplify, Transpose, Capo) fade into each other.
                 p.chord?.let { name -> androidx.compose.animation.Crossfade(name, Modifier.card(name), tween(240), label = "chordname") { n -> androidx.compose.material3.Text(n, color = chord, fontSize = 16.sp, style = style) } }
-                p.text.trim().takeIf { it.isNotEmpty() }?.let { androidx.compose.material3.Text(it, color = text, fontSize = 16.sp, style = style) }
+                // Repeats and bar lines don't show as words: the repeat comes small after the last chord.
+                p.text.trim().takeIf { it.isNotEmpty() && !ChordLine.onlyMarks(it) }?.let { androidx.compose.material3.Text(it, color = text, fontSize = 16.sp, style = style) }
+            }
+            line.repeat?.let { r ->
+                androidx.compose.material3.Text(r, Modifier.padding(start = 0.dp, bottom = 1.dp), color = dim.copy(alpha = 0.75f), fontSize = (16f * 0.72f).sp, style = style)
             }
         }
         ChordKind.Words -> {
@@ -765,7 +769,7 @@ fun AddChordsPage(item: Item, onClose: () -> Unit) {
                 )
                 if (text.isEmpty()) Txt("Copy the chords on the song's page and paste them here", 13f, color = C.dim, lines = 2)
             }
-            Row(Modifier.padding(top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val follows = timeline.synced && timeline.matched > 0
                 Box(Modifier.size(18.dp).clip(CircleShape).background(if (follows) C.green else C.dim), contentAlignment = Alignment.Center) {
                     Icon(G.CheckSmall, 10.dp, Color.Black)
@@ -784,6 +788,14 @@ fun AddChordsPage(item: Item, onClose: () -> Unit) {
                         listOfNotNull(if (sheet.chords.size == 1) "1 chord" else "${sheet.chords.size} chords", if (sheet.capo > 0) "capo ${sheet.capo}" else null, sheet.key?.let { "key $it" })
                             .joinToString(" • "), 12f, color = C.sub,
                     )
+                }
+                Spacer(Modifier.weight(1f))
+                // The capo the chords are written for, set in the text itself so Save keeps it (Mark, 2026-12-02: "een plek
+                // waar je dat makkelijk kan aanpassen"). The same capsule as over the lyrics.
+                if (!sheet.isEmpty) {
+                    val capo = sheet.capo
+                    Stepper(if (capo == 0) "No capo" else "Capo", if (capo == 0) null else "$capo", CAPO_WIDEST,
+                        { if (capo > 0) text = ChordText.settingCapo(capo - 1, text) }) { if (capo < 11) text = ChordText.settingCapo(capo + 1, text) }
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1.1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
