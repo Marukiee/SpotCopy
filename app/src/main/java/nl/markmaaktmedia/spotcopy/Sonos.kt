@@ -347,20 +347,44 @@ object Sonos {
         }
     }
 
+    /**
+     * Play or pause shows at once, as Spotify's: the button doesn't wait for the speaker (Mark, 2026-12-02: he couldn't
+     * see whether he had pressed it). What the speaker reports against it in the next few seconds doesn't count; if it
+     * never follows, or doesn't answer, the button goes back.
+     */
     fun toggle() {
         val s = active ?: return
+        val want = !playing
+        playing = want
+        wanted = want
+        wantedAt = android.os.SystemClock.elapsedRealtime()
         scope.launch {
             runCatching {
-                if (playing) call(s.host, AVT, "Pause", "InstanceID" to "0")
+                if (!want) call(s.host, AVT, "Pause", "InstanceID" to "0")
                 else {
                     call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
                     val at = pendingSeekMs
                     pendingSeekMs = 0L
                     if (at > 2000) runCatching { call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(at)) }
                 }
-                playing = !playing
+            }.onFailure {
+                if (wanted == want) { wanted = null; playing = !want; fail("${s.name} didn't respond") }
             }
         }
+    }
+
+    /** The last tap on play or pause and when, while the speaker hasn't caught up with it yet. */
+    private var wanted: Boolean? = null
+    private var wantedAt = 0L
+
+    /** What the speaker reports: it counts, unless it goes against a tap of the last few seconds that it hasn't followed yet. */
+    private fun heard(nowPlaying: Boolean) {
+        val w = wanted
+        if (w != null && android.os.SystemClock.elapsedRealtime() - wantedAt < 4_000) {
+            if (nowPlaying != w) return
+        }
+        wanted = null
+        playing = nowPlaying
     }
 
     fun seek(ms: Long) {
@@ -463,14 +487,14 @@ object Sonos {
             if (wait != null) {
                 val uri = pos["TrackURI"].orEmpty()
                 val old = wait.isEmpty() || (uri.isNotEmpty() && uri != wait)
-                if (old && now - awaitingSince < 6000) { playing = state == "PLAYING" || state == "TRANSITIONING"; return@runCatching }
+                if (old && now - awaitingSince < 6000) { heard(state == "PLAYING" || state == "TRANSITIONING"); return@runCatching }
                 awaiting = null
                 mark(rel)
             }
             ms(pos["TrackDuration"]).takeIf { it > 0 }?.let { durationMs = it }
             if (state == "PLAYING") heard = true
             reallyPlaying = state == "PLAYING"
-            playing = state == "PLAYING" || state == "TRANSITIONING"
+            heard(state == "PLAYING" || state == "TRANSITIONING")
             // The speaker counts whole seconds: only a real difference (a seek elsewhere, a stall) moves the line.
             if (now >= quietUntil && kotlin.math.abs(positionNow() - rel) > 1500) mark(rel)
             // The song ended on the speaker: the queue moves on, which sends the next one.

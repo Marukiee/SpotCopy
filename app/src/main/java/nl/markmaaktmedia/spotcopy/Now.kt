@@ -176,8 +176,9 @@ object Now {
     }
 
     fun toggle() {
-        if (Sonos.active != null) return Sonos.toggle()
-        if (Remote.active != null) return Remote.toggle()
+        // A speaker or the other phone shows the tap at once (the button doesn't wait for their answer).
+        if (Sonos.active != null) { Sonos.toggle(); playing = Sonos.playing; return }
+        if (Remote.active != null) { Remote.toggle(); playing = Remote.playing; return }
         val c = controller ?: return
         if (c.playWhenReady) c.pause() else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()

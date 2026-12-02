@@ -3,12 +3,13 @@
 
     python3 tools/fake_sonos.py [advertise-host]     # ports 1400 and 1401 on 127.0.0.1
 
-advertise-host is how the phone reaches this computer (10.0.2.2 from an emulator, the default). Every UPnP call is
+advertise-host is how the phone reaches this computer (10.0.2.2 from an emulator, the default). FAKE_SONOS_DELAY=<s>
+makes Play and Pause answer that much later, as a slow speaker, to try what the app shows meanwhile. Every UPnP call is
 printed (stream tokens hidden). A song "plays" for 40 seconds, then the speaker stops, as at the end of a track.
 When a song's address points at the phone (an emulator's 10.0.2.x), the test fetch goes through an
 "adb forward tcp:<port> tcp:<port>" on 127.0.0.1 instead.
 """
-import html, re, sys, threading, time, urllib.request
+import html, os, re, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ADV = sys.argv[1] if len(sys.argv) > 1 else "10.0.2.2"
@@ -96,8 +97,10 @@ def handler_for(port):
             elif action == "BecomeCoordinatorOfStandaloneGroup":
                 r["coordinator"] = r["uuid"]
             elif action == "Play":
+                time.sleep(float(os.environ.get("FAKE_SONOS_DELAY", "0")))
                 r.update(state="PLAYING", started=time.time())
             elif action == "Pause":
+                time.sleep(float(os.environ.get("FAKE_SONOS_DELAY", "0")))
                 r.update(offset=position(r), state="PAUSED_PLAYBACK")
             elif action == "Stop":
                 r.update(offset=0.0, state="STOPPED")
