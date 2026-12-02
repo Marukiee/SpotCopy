@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.6.9",
+    "date": "2026-12-02",
+    "en": {
+      "title": "Your listening history",
+      "new": [
+        "Recents shows the songs you played",
+        "Songs shown under their playlist",
+        "Listens go to Navidrome, as PixelPlayer"
+      ]
+    },
+    "nl": {
+      "title": "Je luistergeschiedenis",
+      "new": [
+        "Recents toont de nummers die je speelde",
+        "Nummers onder hun playlist",
+        "Luisterbeurten naar Navidrome, zoals PixelPlayer"
+      ]
+    }
+  },
+  {
     "version": "0.6.8",
     "date": "2026-12-02",
     "en": {
