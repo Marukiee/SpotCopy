@@ -51,7 +51,8 @@ object Lib {
      * folder is read again or the library changes.
      */
     val withChords: List<Item> by derivedStateOf {
-        val sheets = Chords.entries
+        // Not the sheets the chord tool made: they come in once approved (Mark, 2026-12-02).
+        val sheets = Chords.entries.filter { !it.auto }
         if (sheets.isEmpty()) emptyList() else {
             val index = ChordMatch.SongIndex(albums.flatMap(::items)) { Chords.key(it) }
             sheets.mapNotNull { e -> index.song(e.sheet.title.orEmpty(), e.sheet.artist.orEmpty()) }.map(::here).distinctBy { it.key }
