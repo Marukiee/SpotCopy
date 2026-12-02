@@ -24,6 +24,18 @@ def main():
     assert h.heeft_blad(b, "band", "Écht nummer (Live)")
     assert h.heeft_blad(b, "Band feat. Iemand", "Echt Numer")
     assert not h.heeft_blad(b, "Band", "Ander Nummer")
+    # zoals de apps (2 x gedeelde woorden / samen) en ruimer: versiewoorden, medleys, andere schrijfwijze artiest
+    (m / "Duo, Someone To You Acoustic.cho").write_text(BLAD % ("Someone To You Acoustic", "Duo"))
+    (m / "Hall en Oates, Rich Girl.cho").write_text(BLAD % ("Rich Girl", "Hall & Oates"))
+    (m / "Strokes, Someday.cho").write_text(BLAD % ("Someday", "The Strokes"))
+    b = h.lees_bladen(m)
+    assert h.heeft_blad(b, "Duo", "Someone to You")
+    assert h.heeft_blad(b, "Daryl Hall & John Oates", "Rich Girl")
+    assert h.heeft_blad(b, "Band", "Echt Nummer - Remastered 1996")
+    assert h.heeft_blad(b, "Band", "Iets Anders / Echt Nummer")
+    assert h.heeft_blad(b, "Band", "Echt Nummer;Echt Nummer")
+    assert not h.heeft_blad(b, "Two Door Cinema Club", "Someday")
+    assert h.woorden_gelijk("someone to you", "someone to you acoustic") >= 0.85
     assert not h.heeft_blad(b, "Iemand Anders", "Echt Nummer")  # "Andere Band" past wel: de een bevat de ander, net als in de apps
 
     # nooit overschrijven

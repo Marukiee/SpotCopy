@@ -112,17 +112,26 @@ def bijna(a, b):
 
 
 def woorden_gelijk(a, b):
+    """Zoals ChordTimeline.likeness in de apps: 2 x gedeelde woorden / (woorden a + woorden b); eerst gelijke woorden,
+    dan woorden van 4+ letters met 1 letter verschil (2 bij 8+)."""
     wa, wb = a.split(), b.split()
     if not wa or not wb:
         return 0.0
-    vrij, n = list(wb), 0
-    for w in wa:
-        for k, x in enumerate(vrij):
-            if bijna(w, x):
-                n += 1
-                del vrij[k]
-                break
-    return n / max(len(wa), len(wb))
+    rest, gedeeld, over = list(wa), 0, []
+    for w in wb:
+        if w in rest:
+            rest.remove(w)
+            gedeeld += 1
+        else:
+            over.append(w)
+    for w in over:
+        if len(w) < 4:
+            continue
+        k = next((i for i, x in enumerate(rest) if bijna(x, w)), None)
+        if k is not None:
+            gedeeld += 1
+            del rest[k]
+    return 2.0 * gedeeld / (len(wa) + len(wb))
 
 
 def artiest_past(blad, nummer):
@@ -142,7 +151,38 @@ def titel_past(blad, nummer):
         return True
     if los(blad) and los(blad) == los(nummer):
         return True
-    return woorden_gelijk(los(blad), los(nummer)) >= 0.85
+    return woorden_gelijk(los(nummer), los(blad)) >= 0.85
+
+
+VERSIE = {"acoustic", "akoestisch", "live", "remastered", "remaster", "version", "versie", "duet", "demo", "edit",
+          "mix", "radio", "single", "mono", "stereo", "unplugged", "session", "sessions", "midnight", "extended"}
+KLEIN = {"the", "and", "en", "de", "het", "feat", "ft", "featuring", "with", "met"}
+
+
+def kern(titel):
+    """Titel zonder versiewoorden, jaartallen en wat na ' - ' komt; & telt als and."""
+    t = re.sub(r"\s+-\s+.*$", "", titel or "").replace("&", " and ")
+    return [w for w in los(t).split() if w not in VERSIE and not re.fullmatch(r"(19|20)\d\d", w)]
+
+
+def lijkt_op(blad, artiest, titel):
+    """Ruimer dan de apps, om dubbele bladen te voorkomen: zelfde kern van de titel (of de een bevat de ander, of een
+    deel van een medley 'A / B') en een gedeeld woord in de artiest."""
+    aw = {w for w in vouw(artiest.replace(";", " ")).split() if len(w) >= 3 and w not in KLEIN}
+    bw = {w for w in vouw(blad["artist"].replace(";", " ")).split() if len(w) >= 3 and w not in KLEIN}
+    if blad["artist"] and not artiest_past(blad["artist"], artiest) and not (aw & bw):
+        return False
+    b = kern(blad["title"])
+    if not b:
+        return False
+    for deel in [titel] + re.split(r"[/;]", titel):  # medley "A / B" of dubbele tag "A;A"
+        t = kern(deel)
+        if not t:
+            continue
+        kort, lang = (t, b) if len(t) <= len(b) else (b, t)
+        if t == b or (len(kort) >= 2 and set(kort) <= set(lang)):
+            return True
+    return False
 
 
 def bestandsnaam(artiest, titel):
@@ -178,7 +218,9 @@ def lees_bladen(map_):
 
 
 def heeft_blad(bladen, artiest, titel, behalve=None):
-    return [b for b in bladen if b["naam"] != behalve and artiest_past(b["artist"], artiest) and titel_past(b["title"], titel)]
+    """Bladen die bij dit nummer horen: zoals de apps koppelen, of er duidelijk op lijken (dan liever geen eigen blad)."""
+    return [b for b in bladen if b["naam"] != behalve and ((artiest_past(b["artist"], artiest) and titel_past(b["title"], titel))
+                                                           or lijkt_op(b, artiest, titel))]
 
 
 def tags(pad):
