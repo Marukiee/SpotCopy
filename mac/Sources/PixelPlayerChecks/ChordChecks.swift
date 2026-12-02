@@ -131,4 +131,12 @@ func chordChecks() {
     check(ChordText.sheet(from: ChordText.settingCapo(5, in: page)).capo == 5, "a page from Ultimate Guitar gets its capo line changed")
     check(!ChordText.settingCapo(5, in: page).contains("{capo"), "and stays a page from Ultimate Guitar")
     check(ChordText.sheet(from: ChordText.settingCapo(3, in: "[Verse]\nG        D\nThe streetlights hum")).capo == 3, "a page without a capo line gets one")
+
+    // A repeat after the chords keeps the line a line of chords (Mark: "x2" stood big under them, as words).
+    let repeated = ChordPro.parse("{comment: Intro}\n[Em] [Bm] [Am] [Am] x2\n[G] | [D] (x3)\n[G]Oh x2")
+    check(repeated.lines[1].kind == .chords && repeated.lines[1].repeatMark == "\u{00D7}2", "[Em] [Bm] [Am] [Am] x2 is a line of chords, played twice")
+    check(repeated.lines[2].kind == .chords && repeated.lines[2].repeatMark == "\u{00D7}3", "bars and (x3) too")
+    check(repeated.lines[3].kind == .words && repeated.lines[3].repeatMark == nil, "a line with words stays one")
+    check(ChordSheet.Line.repeatMark("2x") == "\u{00D7}2" && ChordSheet.Line.repeatMark("2") == nil, "2x is a repeat, a bare 2 is not")
+    check(ChordPro.format(repeated).contains("[Em] [Bm] [Am] [Am] x2"), "and the file keeps it as written")
 }

@@ -673,20 +673,38 @@ struct ChordRow: View {
                 }
             }
         case .chords:
+            // The chords; bars and N.C. between them and the repeat after them ("×2") small and grey, on the same line,
+            // not as words (Mark, 2026-12-02: "x2" stood big under the chords).
+            let mark = line.repeatMark
             FlowLayout(spacing: chordSize * 0.9, lineSpacing: 4) {
-                ForEach(Array(line.parts.enumerated()), id: \.offset) { _, part in
+                ForEach(Array(line.parts.enumerated()), id: \.offset) { n, part in
                     if let chord = part.chord {
                         ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
                     }
-                    let rest = part.text.trimmingCharacters(in: .whitespaces)
-                    if !rest.isEmpty {
-                        Text(rest).font(.mix(chordSize, .bold)).foregroundStyle(textStyle)
-                    }
+                    let rest = Self.between(part.text, dropRepeat: mark != nil && n == line.parts.count - 1)
+                    if !rest.isEmpty { aside(rest) }
                 }
+                if let mark { aside(mark) }
             }
         case .words:
             wordsLine
         }
+    }
+
+    /// What stands between or after the chords of a line of chords, small and grey, about on the chords' baseline.
+    private func aside(_ text: String) -> some View {
+        Text(text)
+            .font(.mix((chordSize * 0.72).rounded(), .bold))
+            .foregroundStyle(.tertiary)
+            .padding(.top, chordSize * 0.2)
+    }
+
+    /// The text of a part of a line of chords without its spaces, and without the repeat at its end when that is shown
+    /// on its own.
+    static func between(_ text: String, dropRepeat: Bool) -> String {
+        var tokens = text.split(separator: " ").map(String.init)
+        if dropRepeat, let last = tokens.last, ChordSheet.Line.repeatMark(last) != nil { tokens.removeLast() }
+        return tokens.joined(separator: " ")
     }
 
     private var wordsLine: some View {

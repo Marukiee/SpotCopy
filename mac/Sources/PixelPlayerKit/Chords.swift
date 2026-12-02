@@ -43,6 +43,22 @@ public struct ChordSheet: Equatable, Sendable {
         /// The words without the chords; for a part's name or a tab line, its text.
         public var text: String { parts.map(\.text).joined() }
         public var chords: [String] { parts.compactMap(\.chord) }
+
+        /// How many times a line of only chords is played, from the repeat at its end ("x2", "(x2)", "2x"), as "×2"; nil
+        /// when it has none. Shown small after the chords, not as words (Mark, 2026-12-02: "x2" stood big under them).
+        public var repeatMark: String? {
+            guard kind == .chords, let last = parts.last?.text.split(separator: " ").last else { return nil }
+            return Line.repeatMark(String(last))
+        }
+
+        /// "x2", "X3", "(x2)", "2x", "×4" as "×2" and so on; nil for anything else (a bare number is not a repeat).
+        public static func repeatMark(_ token: String) -> String? {
+            let lower = token.lowercased()
+            guard lower.contains("x") || lower.contains("\u{00D7}"),
+                  lower.range(of: "^\\(?(x|\u{00D7})?[0-9]+(x|\u{00D7})?\\)?$", options: .regularExpression) != nil else { return nil }
+            let digits = lower.filter(\.isNumber)
+            return digits.isEmpty ? nil : "\u{00D7}\(digits)"
+        }
     }
 
     public var title: String?
@@ -261,7 +277,10 @@ public enum ChordPro {
         }
         words += rest
         if chord != nil || !words.isEmpty { parts.append(ChordSheet.Part(chord: chord, text: words)) }
-        let hasWords = parts.contains { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        // A repeat ("x2"), a bar or N.C. between or after the chords leaves a line of only chords one: "[G] [D] [Em] x2".
+        let hasWords = parts.contains { part in
+            part.text.split(separator: " ").contains { !UltimateGuitar.isNoise(String($0)) }
+        }
         return ChordSheet.Line(kind: hasWords ? .words : .chords, parts: parts)
     }
 
