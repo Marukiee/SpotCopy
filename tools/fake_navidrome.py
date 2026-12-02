@@ -4,7 +4,8 @@
 Serves the albums tools/sample_music.py put in build/sample-music/server, with their covers and lyrics.
     python3 tools/fake_navidrome.py [port]     # http://127.0.0.1:4533, user "sample", password "sample"
 An emulator reaches it at 10.0.2.2:4533. Stars and playlists can be changed, in memory only (gone on restart);
-every change is printed. Scrobbles and anything else that writes are refused.
+every change is printed. Scrobbles are kept in memory too (play count and when), printed, and show in the songs'
+playCount and played. Anything else that writes is refused.
 """
 import hashlib, json, os, sys, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -161,6 +162,18 @@ class Handler(BaseHTTPRequestHandler):
         if name == "deletePlaylist":
             PLAYLISTS.pop(q.get("id"), None)
             print(f"deletePlaylist {q.get('id')}", flush=True)
+            return self.reply({})
+        if name == "scrobble":
+            sid = q.get("id")
+            if sid not in SONGS: return self.error(70, "Song not found")
+            when = int(q["time"]) // 1000 if q.get("time") else int(__import__("time").time())
+            if q.get("submission", "true") == "true":
+                song = SONGS[sid][0]
+                song["playCount"] = song.get("playCount", 0) + 1
+                song["played"] = __import__("datetime").datetime.utcfromtimestamp(when).strftime("%Y-%m-%dT%H:%M:%SZ")
+                print(f"scrobble {song['artist']} - {song['title']} at {song['played']} (count {song['playCount']})", flush=True)
+            else:
+                print(f"now playing {SONGS[sid][0]['title']}", flush=True)
             return self.reply({})
         return self.error(0, f"{name} is not part of this pretend server (it only reads)")
 

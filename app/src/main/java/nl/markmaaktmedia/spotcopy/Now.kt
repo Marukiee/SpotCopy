@@ -110,6 +110,8 @@ object Now {
         item?.takeIf { it.album.id != "?" }?.let { Lyrics.of(it) }
         upNext.firstOrNull()?.let { queue.getOrNull(it) }?.album?.cover?.let(Tints::warm)
         item?.let { now -> if (playing && now.key != counted && now.album.id != "?") { counted = now.key; Store.countPlay(now.key, now.album.artist) } }
+        // How long it has been heard, for the listening history on the server.
+        Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, item?.track?.seconds?.times(1000L) ?: 0L)
         if (media.isNotEmpty()) Store.saveQueue(media.map { it.mediaId }, index, c.currentPosition)
     }
 
@@ -134,6 +136,7 @@ object Now {
             millis = Remote.positionMs
             val d = Remote.durationMs.takeIf { it > 0 } ?: (item?.track?.seconds?.times(1000L) ?: 0L)
             position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
+            Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, d)
             return
         }
         if (Sonos.active != null) {
@@ -141,11 +144,15 @@ object Now {
             millis = Sonos.positionMs
             val d = Sonos.durationMs.takeIf { it > 0 } ?: (item?.track?.seconds?.times(1000L) ?: 0L)
             position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
+            // A speaker's play and pause arrive here, not as the player's own events: the time heard follows them.
+            Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, d)
             return
         }
         val d = c.duration
         millis = c.currentPosition.coerceAtLeast(0)
         position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
+        // While it plays the listen counts as soon as it passes the rule, not only at the next song or a pause.
+        Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, d.coerceAtLeast(0))
     }
 
     private fun order(c: Player): List<Int> {

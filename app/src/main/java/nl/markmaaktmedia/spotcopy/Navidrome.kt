@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * A Navidrome (or any Subsonic) server: log in, read the whole library, stream, covers and lyrics, and keep your
- * playlists and stars (likes) in step with it, as PixelPlayer does. It only writes when you change a playlist or a like
- * yourself; no scrobbles. The password is never stored,
+ * playlists and stars (likes) in step with it, as PixelPlayer does. It writes when you change a playlist or a like
+ * yourself, and the songs you listened to (Scrobbles, as PixelPlayer and the Mac do). The password is never stored,
  * only a salted token, and urls with that token are never logged.
  */
 object Navidrome {
@@ -333,6 +333,22 @@ object Navidrome {
             val entries = answer.optJSONObject("playlist")?.optJSONArray("entry")
             if (entries == null) emptyList() else List(entries.length()) { "nd:" + entries.getJSONObject(it).getString("id") }
         }.getOrNull()
+    }
+
+    /** What a scrobble came to: sent, refused for good (this listen only), or to try again later. */
+    enum class Sent { Done, Refused, Later }
+
+    /**
+     * Tells the server a song was listened to, from [startedAtMs] (Subsonic "scrobble", submission). No connection or a
+     * login that stopped working: try later; anything else the server refuses is about this one listen.
+     */
+    suspend fun scrobble(id: String, startedAtMs: Long): Sent = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext Sent.Later
+        val answer = runCatching { get(base, user, token, salt, "scrobble", "id" to id, "time" to "$startedAtMs", "submission" to "true") }.getOrNull()
+            ?: return@withContext Sent.Later
+        if (answer.optString("status") == "ok") return@withContext Sent.Done
+        val code = answer.optJSONObject("error")?.optInt("code") ?: 0
+        if (code in 40..59) Sent.Later else Sent.Refused
     }
 
     /**
