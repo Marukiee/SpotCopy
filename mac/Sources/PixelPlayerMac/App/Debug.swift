@@ -104,10 +104,12 @@ enum Debug {
         case "full":
             model.setFullPlayer(value == "1")
         case "chords":
-            // `chords:1` shows the chords over the lyrics, `chords:capo=0`, `chords:transpose=2` set them for the song.
+            // `chords:1` shows the chords over the lyrics, `chords:capo=0`, `chords:transpose=2` set them for the song,
+            // `chords:simple=1` simplifies them.
             if value.hasPrefix("capo=") { ChordsModel.shared.setCapo(Int(value.dropFirst(5)) ?? 0, for: model.current) }
             else if value.hasPrefix("transpose=") { ChordsModel.shared.setTranspose(Int(value.dropFirst(10)) ?? 0, for: model.current) }
             else if value == "anim1" || value == "anim0" { ChordsModel.shared.setOn(value == "anim1") }
+            else if value.hasPrefix("simple=") { ChordsModel.shared.setSimplify(value.hasSuffix("1")) }
             else { ChordsModel.shared.setOn(value == "1", animated: false) }
         case "playsong":
             // `playsong:<title>` starts that song with the whole library after it.
@@ -224,7 +226,8 @@ enum Debug {
                 try? line.write(to: url, atomically: true, encoding: .utf8)
             }
         case "menu":
-            // `menu:song:<title>:<x>:<y>`, `menu:library:<title>:<x>:<y>`, `menu:queue:<x>:<y>` or `menu:viewas:<x>:<y>` opens
+            // `menu:song:<title>:<x>:<y>`, `menu:lyrics:<title>:<x>:<y>` (the lyrics' three dots), `menu:library:<title>:<x>:<y>`,
+            // `menu:queue:<x>:<y>` or `menu:viewas:<x>:<y>` opens
             // that menu as a right click or the button would, at that point of the window (in points at 100%).
             let numbers = parts.compactMap { Double($0) }
             let point = numbers.count >= 2 ? CGPoint(x: numbers[numbers.count - 2], y: numbers[numbers.count - 1]) : CGPoint(x: 600, y: 300)
@@ -232,6 +235,7 @@ enum Debug {
             switch value {
             case "song": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song) }
             case "queuesong": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song, remove: {}) }
+            case "lyrics": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song, lyrics: true) }
             case "library": if let item = LibraryItem.all.first(where: { $0.title == parts[2] }) { entries = LibraryItemMenu.entries(for: item) }
             default: break
             }

@@ -874,6 +874,17 @@ enum SongMenu {
         // Chords only in the menu of the lyrics (Mark, 2026-11-30), and one of two: a song without chords has Add chords;
         // a song with chords has Edit chords, its history and Remove chords.
         if lyrics {
+            if ChordsModel.shared.sheet(for: song) != nil {
+                // Ultimate Guitar's Simplify: the plain chords instead of sevenths, sus and slash chords, on or off, kept on
+                // this Mac, whenever the song has chords (in this menu rather than as a button: Mark, 2026-12-01). The check
+                // is green while it is on.
+                let simple = ChordsModel.shared.simplify
+                entries.append(.item(simple ? "Simplify chords \u{2022} On" : "Simplify chords \u{2022} Off",
+                                     icon: .custom(AnyView(SpotCheck().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .miter)))),
+                                     green: simple) {
+                    ChordsModel.shared.setSimplify(!simple)
+                })
+            }
             if ChordsModel.shared.entry(for: song) != nil {
                 entries.append(.item("Edit chords", icon: .svg("add")) { ChordsModel.shared.edit(song) })
                 if !ChordsModel.shared.versions(for: song).isEmpty {

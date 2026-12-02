@@ -106,4 +106,16 @@ func chordChecks() {
     check(raw.lines.contains { $0.parts == [.init(chord: "Am", text: "Two coffee"), .init(chord: "F", text: "s going cold")] }, "UG markup: columns count without the tags")
     check(raw.lines.filter { $0.kind == .tab }.count == 2, "UG markup: tab lines")
     check(ChordPro.format(raw).contains("[Am]Two coffee[F]s going cold"), "UG markup: written as ChordPro")
+
+    // Simplify as on Ultimate Guitar's page (Android's simplifyAsUltimateGuitar).
+    let simple: [(String, String)] = [
+        ("C", "C"), ("Am", "Am"), ("Cmaj7", "C"), ("CM7", "C"), ("Am7", "Am"), ("Dsus4", "D"), ("Asus2", "A"), ("Gadd9", "G"),
+        ("E5", "E"), ("G/B", "G"), ("Am/G", "Am"), ("F#m7b5", "F#m"), ("Bdim", "Bm"), ("C\u{00B0}7", "Cm"), ("Caug", "C"), ("C+", "C"),
+        ("Bb7", "Bb"), ("Ebmaj9", "Eb"), ("Cm(maj7)", "Cm"), ("Dmin7", "Dm"), ("D7sus4", "D"), ("C6", "C"), ("Am6", "Am"),
+        ("N.C.", "N.C."), ("x2", "x2"),
+    ]
+    for (from, to) in simple { check(Chord.simplify(from) == to, "simplify \(from) to \(to)") }
+    let plainSheet = ChordPro.parse("[Cmaj7]Paper boats [G/B]along the [Am7]wall").simplified()
+    check(plainSheet.lines.first?.chords == ["C", "G", "Am"], "a simplified sheet has the plain chords")
+    check(plainSheet.lines.first?.text == "Paper boats along the wall", "and keeps its words")
 }

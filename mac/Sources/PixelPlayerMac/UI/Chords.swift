@@ -41,6 +41,15 @@ final class ChordsModel {
             if t >= 1 { self.switching = false }
         }
     }
+    /// Every chord as its plain chord (Ultimate Guitar's Simplify), on this Mac; the sheet itself stays as written. In the
+    /// lyrics' menu, not a button (Mark, 2026-12-01).
+    var simplify: Bool {
+        didSet {
+            if !Debug.active { UserDefaults.standard.set(simplify, forKey: "chords.simplify") }
+            timelines.removeAll()
+            laidOut.removeAll()
+        }
+    }
     /// Every chord in Spotify's green; off (the default), the chords take the colour of the words and the line playing
     /// now has them green.
     var allGreen: Bool { didSet { if !Debug.active { UserDefaults.standard.set(allGreen, forKey: "chords.allGreen") } } }
@@ -82,6 +91,7 @@ final class ChordsModel {
         // Opening the lyrics with chords on shows them at once; only switching animates.
         reveal = startOn ? 1 : 0
         allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
+        simplify = Self.env["PP_CHORD_SIMPLIFY"] != nil || (!Debug.active && defaults.bool(forKey: "chords.simplify"))
         if Debug.active {
             plays = [:]
         } else if let data = defaults.data(forKey: "chords.play") {
@@ -227,10 +237,20 @@ final class ChordsModel {
 
     private func setPlay(_ song: Song, capo: Int?, transpose: Int) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        plays[Self.songKey(song)] = PlayStates.State(capo: capo, transpose: transpose, changed: max(now, (play(for: song)?.changed ?? 0) + 1))
-        timelines.removeAll()
-        laidOut.removeAll()
+        withAnimation(Self.nameChange) {
+            plays[Self.songKey(song)] = PlayStates.State(capo: capo, transpose: transpose, changed: max(now, (play(for: song)?.changed ?? 0) + 1))
+            timelines.removeAll()
+            laidOut.removeAll()
+        }
         writePlays()
+    }
+
+    /// Chord names fade into each other on any change of Simplify, Transpose or Capo, 240 ms as on the phone (Mark,
+    /// 2026-12-01).
+    static var nameChange: Animation { .easeInOut(duration: 0.24 * Motion.slow) }
+
+    func setSimplify(_ value: Bool) {
+        withAnimation(Self.nameChange) { simplify = value }
     }
 
     private var found: [String: ChordLibrary.Entry?] = [:]
@@ -335,7 +355,8 @@ final class ChordsModel {
     /// The chords to play for a song, with its capo and transposition.
     func shapes(for song: Song) -> ChordSheet? {
         guard let sheet = sheet(for: song) else { return nil }
-        return sheet.shapes(capo: capo(for: song, sheet: sheet), transpose: transpose(for: song))
+        let shaped = sheet.shapes(capo: capo(for: song, sheet: sheet), transpose: transpose(for: song))
+        return simplify ? shaped.simplified() : shaped
     }
 
     private var timelines: [String: ChordTimeline] = [:]
@@ -352,7 +373,7 @@ final class ChordsModel {
     }
 
     private func timelineKey(_ song: Song, sheet: ChordSheet, lyrics: Lyrics?) -> String {
-        "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
+        "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(simplify)|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
     }
 
     /// The song's chords laid on the lyrics' own lines, for synced lyrics; nil when there are none or the sheet doesn't
@@ -417,8 +438,8 @@ E|-----------------|-----------------|-----------------|-3---------------|
 [G] [D] [Em] [C]
 
 {comment: Verse 1}
-[G]The streetlights hum a [D]quiet tune
-The [Em]city folds into the [C]blue
+[Gmaj7]The streetlights hum a [D/F#]quiet tune
+The [Em7]city folds into the [Cadd9]blue
 We [G]wait between the [D]day and night
 [Em]Two coffees going [C]cold
 

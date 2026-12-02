@@ -95,6 +95,17 @@ public struct ChordSheet: Equatable, Sendable {
     public func shapes(capo: Int, transpose: Int) -> ChordSheet {
         transposed(by: self.capo + transpose - capo)
     }
+
+    /// Every chord as its plain chord (Ultimate Guitar's Simplify): Cmaj7 C, Am7 Am, Dsus4 D, G/B G. See `Chord.simplify`.
+    public func simplified() -> ChordSheet {
+        var sheet = self
+        sheet.lines = lines.map { line in
+            var line = line
+            line.parts = line.parts.map { Part(chord: $0.chord.map(Chord.simplify), text: $0.text) }
+            return line
+        }
+        return sheet
+    }
 }
 
 /// Chord names: which they are, and moving them by half tones.
@@ -122,6 +133,26 @@ public enum Chord {
         case "b", "\u{266D}": return ((base + 11) % 12, 2)
         default: return (base, 1)
         }
+    }
+
+    /// The plain chord a chord comes down to, as Ultimate Guitar's Simplify (Mark, 2026-12-01: "net zoals de Ultimate
+    /// Guitar webpagina"): its root, minor when the chord is minor (also half-diminished and diminished, the nearest of the
+    /// easy chords), else major. Sevenths, sixths, added notes, sus, power chords and the bass note go: Cmaj7 C, Am7 Am,
+    /// Dsus4 D, Gadd9 G, E5 E, G/B G, F#m7b5 F#m, Bdim Bm, Caug C, Am/G Am. Anything that isn't a chord (N.C., x2) stays.
+    /// The same rule as Android (Chord.simplify).
+    public static func simplify(_ chord: String) -> String {
+        guard let root = note(Substring(chord)), isChord(chord) else { return chord }
+        let name = String(chord.prefix(root.length))
+        let quality = chord.dropFirst(root.length).split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        let minor: Bool
+        if quality.hasPrefix("maj") || quality.hasPrefix("M") {
+            minor = false
+        } else if quality.hasPrefix("m") || quality.hasPrefix("-") || quality.hasPrefix("dim") || quality.hasPrefix("\u{00B0}") || quality.hasPrefix("\u{00F8}") {
+            minor = true
+        } else {
+            minor = false
+        }
+        return name + (minor ? "m" : "")
     }
 
     /// The chord moved by half tones. `flats` picks the spelling of the black keys: true flats, false sharps, nil the
