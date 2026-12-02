@@ -276,10 +276,19 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
     }
     val hits = shown.second
     val settled = shown.first == query
-    // A song from the results plays as on Spotify: "Playing from search", with the songs found as the queue.
+    // Spotify is asked once the typing has stopped for half a second (on, logged in and online), as on the Mac.
+    LaunchedEffect(query) {
+        if (query.isBlank() || !Spotify.active) return@LaunchedEffect
+        delay(500)
+        Spotify.search(query)
+    }
+    // What Spotify has that the library hasn't, under your own results.
+    val spotify = if (query.isBlank() || !Spotify.active) emptyList() else Spotify.results(query).map(Hit::Song)
+    val waitingForSpotify = Spotify.active && Spotify.asking(query)
+    // A song from the results plays as on Spotify: "Playing from search", with the songs found as the queue (Spotify's last).
     val playFound: (Item) -> Unit = { item ->
-        val term = shown.first.trim()
-        val songs = shown.second.filterIsInstance<Hit.Song>().map { it.item }
+        val term = shown.first.trim().ifEmpty { query.trim() }
+        val songs = (shown.second.filterIsInstance<Hit.Song>() + spotify).map { it.item }
         Searched.keep(term, songs)
         Now.play(Lib.open(Ref.Search(term)), songs.indexOfFirst { it.key == item.key }.coerceAtLeast(0))
     }
@@ -332,16 +341,40 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
                         Txt("Search for artists, albums and songs.", 14f, color = C.sub)
                     }
                 }
-            } else if (hits.isEmpty()) {
-                if (settled && index != null) item {
+            } else if (hits.isEmpty() && spotify.isEmpty()) {
+                if (settled && index != null && !waitingForSpotify) item {
                     Column(Modifier.fillMaxWidth().padding(top = 80.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Txt("Couldn't find \"${query.trim()}\"", 18f, weight = Bold, lines = 2)
                         Spacer(Modifier.height(8.dp))
                         Txt("Check the spelling, or try fewer words.", 14f, color = C.sub)
                     }
                 }
-            } else items(hits, key = { it.code() }) { h -> HitRow(h, open, focusManager::clearFocus, onSong = playFound) }
+            } else {
+                items(hits, key = { it.code() }) { h -> HitRow(h, open, focusManager::clearFocus, onSong = playFound) }
+                if (spotify.isNotEmpty()) {
+                    item(key = "spotify") { SpotifyHeader(Modifier.padding(top = if (hits.isEmpty()) 8.dp else 20.dp)) }
+                    items(spotify, key = { "spotify-" + it.code() }) { h -> HitRow(h, open, focusManager::clearFocus, onSong = playFound) }
+                }
+            }
         }
+    }
+}
+
+/** Over Spotify's songs in the results: a title as the other titles here, with the beta tag, as on the Mac. */
+@Composable
+private fun SpotifyHeader(modifier: Modifier = Modifier) {
+    Row(modifier.padding(start = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Txt("From Spotify", 16f, weight = Bold)
+        Spacer(Modifier.width(8.dp))
+        BetaTag()
+    }
+}
+
+/** The small grey tag that says Spotify in SpotCopy is still a beta. */
+@Composable
+fun BetaTag() {
+    Box(Modifier.height(16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.1f)).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+        Txt("Beta", 11f, color = C.sub, weight = Bold)
     }
 }
 

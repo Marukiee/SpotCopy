@@ -23,6 +23,8 @@
     <queries>
         <package android:name="com.whatsapp" />
         <package android:name="com.instagram.android" />
+        <!-- The Spotify app plays Spotify songs on this phone (Spotify's App Remote). -->
+        <package android:name="com.spotify.music" />
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
@@ -49,6 +51,21 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Spotify's answer after its login page (the Redirect URI spotcopy://spotify-callback). Shows nothing. -->
+        <activity
+            android:name=".SpotifyLogin"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="spotcopy" android:host="spotify-callback" />
             </intent-filter>
         </activity>
         <service

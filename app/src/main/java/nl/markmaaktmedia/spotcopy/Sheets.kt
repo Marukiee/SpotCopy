@@ -578,14 +578,16 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { LikedCover(24.dp, 2.3.dp) }
                 Txt(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", 16f, Modifier.padding(start = 12.6.dp))
             }
-            MenuRow(G.AddCircle, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(listOf(item.key)) }
+            // A Spotify song has no file and no album page here: it can be liked, queued and shared, not more (yet).
+            val spotify = Spotify.isSpotify(item.key)
+            if (!spotify) MenuRow(G.AddCircle, "Add to playlist") { done(); Ask.open = Ask.Kind.AddTo(listOf(item.key)) }
             // Only inside one of your own playlists: take the song out of it again.
             val mine = menu.from as? Ref.Playlist
             if (mine != null && Lists.canChange(mine.id)) MenuRow(G.Close, "Remove from this playlist") { Lists.remove(mine.id, item); done() }
             MenuRow(G.AddQueue, "Add to queue") { Now.addToQueue(listOf(item)); done(); Toast.show("Added to queue") }
-            MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumOf(item.album.id)) }
+            if (!spotify) MenuRow(G.Disc, "Go to album") { done(); open(Ref.AlbumOf(item.album.id)) }
             // A song with more artists (with a page here) asks which, as Spotify's.
-            MenuRow(G.Person, "Go to artist") {
+            if (!spotify || songArtists(item).any { Lib.albumsBy(it).isNotEmpty() }) MenuRow(G.Person, "Go to artist") {
                 done()
                 val who = songArtists(item)
                 if (who.size > 1) Ask.open = Ask.Kind.Artists(item.key) else open(Ref.Artist(who.firstOrNull() ?: item.album.artist))
@@ -627,7 +629,7 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             }
             SleepRow { done(); Ask.open = Ask.Kind.Sleep }
             // Spotify's last row: a radio made from this song (only for a song the library knows, else its page is empty).
-            if (Lib.item(item.key) != null) MenuRow(G.Radio, "Go to song radio") { done(); open(Ref.Radio(item.key, song = true)) }
+            if (Lib.item(item.key) != null && !spotify) MenuRow(G.Radio, "Go to song radio") { done(); open(Ref.Radio(item.key, song = true)) }
         } else if (list != null) {
             // Pin or unpin in Your Library, as Spotify's menu (pinned items stay on top with a green pin).
             if (canPin(list)) MenuRow(G.Pin, pinLabel(list), tint = if (Store.pinned(list.ref)) C.green else C.sub) { togglePin(list); done() }

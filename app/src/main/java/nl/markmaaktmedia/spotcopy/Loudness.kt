@@ -78,7 +78,7 @@ object Loudness {
     /** Find the loudness of these songs (the one playing first) unless it's known or being found. */
     fun ahead(items: List<Item>) {
         for (i in items) {
-            if (i.album.id == "?") continue
+            if (i.album.id == "?" || Spotify.isSpotify(i.key)) continue
             val add = synchronized(this) { i.key !in known && waiting.add(i.key) }
             if (add) work.trySend(i)
         }

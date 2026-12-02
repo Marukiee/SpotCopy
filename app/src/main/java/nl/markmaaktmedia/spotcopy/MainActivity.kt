@@ -188,6 +188,27 @@ class MainActivity : ComponentActivity() {
                 kotlinx.coroutines.delay(2500)
                 Now.item?.let { Chords.pasteText = Chords.PASTED; Chords.adding = it }
             }
+            // Spotify on the emulator: "spotifybase" a pretend Spotify on the computer (tools/fake_spotify.py, "" to stop),
+            // "spotifyfake" on or missing for a pretend Spotify app (off to stop), "spotifyfakecmd" pause, resume, next, lag
+            // or lost as if done in that app, "spotifymix" a search whose Spotify songs play between songs of this phone.
+            intent.getStringExtra("spotifybase")?.let { Spotify.testBase = it }
+            intent.getStringExtra("spotifyfake")?.let { SpotifyPhone.fake = it.takeIf { v -> v != "off" } }
+            intent.getStringExtra("spotifyfakecmd")?.let { FakeEngine.last?.outside(it) }
+            intent.getStringExtra("spotifymix")?.let { term ->
+                Spotify.search(term)
+                lifecycleScope.launch {
+                    repeat(40) {
+                        val found = Spotify.results(term)
+                        val own = Lib.local.flatMap { Lib.items(it) }
+                        if (found.isNotEmpty() && own.isNotEmpty()) {
+                            val mix = own.take(found.size + 1).flatMapIndexed { i, o -> listOfNotNull(o, found.getOrNull(i)) }
+                            Now.play(Collection(Ref.Search(term), Kind.Playlist, "Mix", "", "", Art.Blank, 0, mix), 0)
+                            return@launch
+                        }
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
+            }
             // "update": preview (a pretend 9.9.9 that runs through every step without downloading), fail or clear.
             when (intent.getStringExtra("update")) {
                 "preview" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showPreview()
@@ -219,6 +240,14 @@ class MainActivity : ComponentActivity() {
         val now = granted()
         if (now && !access) rescan()
         access = now
+        // The Spotify app's first-time permission screen opens over this screen, only while it is in front.
+        SpotifyPhone.front = java.lang.ref.WeakReference(this)
+        Spotify.loginAbandoned()
+    }
+
+    override fun onPause() {
+        SpotifyPhone.front = null
+        super.onPause()
     }
 
     override fun onStop() {

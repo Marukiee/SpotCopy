@@ -111,7 +111,7 @@ object Now {
         upNext.firstOrNull()?.let { queue.getOrNull(it) }?.album?.cover?.let(Tints::warm)
         item?.let { now -> if (playing && now.key != counted && now.album.id != "?") { counted = now.key; Store.countPlay(now.key, now.album.artist) } }
         // How long it has been heard, for the listening history on the server.
-        Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, item?.track?.seconds?.times(1000L) ?: 0L)
+        Listening.update(heardKey(), playing, item?.track?.seconds?.times(1000L) ?: 0L)
         if (media.isNotEmpty()) Store.saveQueue(media.map { it.mediaId }, index, c.currentPosition)
     }
 
@@ -136,7 +136,7 @@ object Now {
             millis = Remote.positionMs
             val d = Remote.durationMs.takeIf { it > 0 } ?: (item?.track?.seconds?.times(1000L) ?: 0L)
             position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
-            Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, d)
+            Listening.update(heardKey(), playing, d)
             return
         }
         if (Sonos.active != null) {
@@ -145,15 +145,18 @@ object Now {
             val d = Sonos.durationMs.takeIf { it > 0 } ?: (item?.track?.seconds?.times(1000L) ?: 0L)
             position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
             // A speaker's play and pause arrive here, not as the player's own events: the time heard follows them.
-            Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, d)
+            Listening.update(heardKey(), playing, d)
             return
         }
         val d = c.duration
         millis = c.currentPosition.coerceAtLeast(0)
         position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
         // While it plays the listen counts as soon as it passes the rule, not only at the next song or a pause.
-        Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, d.coerceAtLeast(0))
+        Listening.update(heardKey(), playing, d.coerceAtLeast(0))
     }
+
+    /** The song whose listening time counts for the server's history: not a Spotify song, which Navidrome doesn't know. */
+    private fun heardKey() = item?.takeIf { it.album.id != "?" && !Spotify.isSpotify(it.key) }?.key
 
     private fun order(c: Player): List<Int> {
         val t = c.currentTimeline

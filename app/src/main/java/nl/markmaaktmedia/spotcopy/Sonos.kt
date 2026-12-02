@@ -325,7 +325,12 @@ object Sonos {
         durationMs = item.track.seconds * 1000L
         scope.launch {
             runCatching {
-                val stream = streamFor(item) ?: run { awaiting = null; fail("This song isn't on your server, so ${s.name} can't play it"); return@runCatching }
+                val stream = streamFor(item) ?: run {
+                    awaiting = null
+                    // A Spotify song that isn't on the server too plays on the phone only, for now.
+                    fail(if (Spotify.isSpotify(item.key)) "Spotify songs play on this phone only, not on ${s.name} yet" else "This song isn't on your server, so ${s.name} can't play it")
+                    return@runCatching
+                }
                 if (sentKey == item.key) awaiting = stream.url
                 // Just out of a group, a speaker can turn the song down for a moment: tried again a few times, briefly.
                 var tries = 0
