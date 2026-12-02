@@ -82,7 +82,15 @@ final class ChordsModel {
     /// Watches a chosen folder, so sheets Syncthing brings in show up by themselves while the app is open.
     @ObservationIgnored private var watch: FolderWatch?
     @ObservationIgnored private var watched: URL?
-    @ObservationIgnored private var withChordsCache: (key: String, songs: [Song])?
+    /// Songs with chords: the song of the library each sheet goes with, by artist and title. Worked out off the main thread
+    /// when the folder or the library changes: with a big library and folder it took seconds on the main thread, every time
+    /// the folder was read (also on coming back to the app), and the window didn't take clicks meanwhile (Mark, 2026-12-02:
+    /// "dan kan ik niet op de Zoekbalk drukken").
+    private(set) var songsWithChords: [Song] = []
+    @ObservationIgnored private var withChordsKey = ""
+    @ObservationIgnored private var withChordsTurn = 0
+    /// Bumped when what was read of the folder changed, so Songs with chords is worked out again only then.
+    @ObservationIgnored private var entriesVersion = 0
 
     private init() {
         let defaults = UserDefaults.standard
@@ -107,6 +115,12 @@ final class ChordsModel {
         variants = Debug.active ? [:] : (defaults.dictionary(forKey: "chords.shapes") as? [String: String] ?? [:])
         if let path = Self.env["PP_CHORDS_FOLDER"] { chosenFolder = URL(fileURLWithPath: path) }
         else if !Debug.active, let path = defaults.string(forKey: "chords.folder") { chosenFolder = URL(fileURLWithPath: path) }
+        // A turn later: the library may be what is being set up right now (and may ask for this model), so it isn't
+        // touched while this one is still being made.
+        DispatchQueue.main.async { [weak self] in
+            self?.watchLibrary()
+            self?.refreshSongsWithChords()
+        }
         if !Debug.active {
             // Read again on coming back to the app: sheets that arrived meanwhile show up.
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -152,12 +166,21 @@ final class ChordsModel {
                 // Only the newest reading counts (the folder may have been changed in between).
                 guard turn == self.reading else { return }
                 self.cache = read.cache
-                self.entries = read.entries
-                self.sharedPlays = others
-                self.found.removeAll()
-                self.timelines.removeAll()
-                self.laidOut.removeAll()
-                self.withChordsCache = nil
+                // Only what changed is set again: reading the folder on coming back to the app mostly finds nothing new,
+                // and then nothing on screen is worked out again.
+                let sheetsChanged = read.entries != self.entries
+                let playsChanged = others != self.sharedPlays
+                if sheetsChanged {
+                    self.entries = read.entries
+                    self.entriesVersion += 1
+                    self.found.removeAll()
+                }
+                if playsChanged { self.sharedPlays = others }
+                if sheetsChanged || playsChanged {
+                    self.timelines.removeAll()
+                    self.laidOut.removeAll()
+                }
+                self.refreshSongsWithChords()
                 self.isReading = false
                 self.readAt = Date()
                 // This Mac's own file, also the first time a folder is chosen (it takes along what was set before).
@@ -179,23 +202,51 @@ final class ChordsModel {
         watch = FolderWatch(folder: folder) { [weak self] in self?.reload() }
     }
 
-    /// Songs with chords: the song of the library each sheet goes with (the same title and artist rules as the lyrics
-    /// page), by artist and title. Worked out again when the folder is read again or the library changes.
-    var songsWithChords: [Song] {
-        let songs = Library.shared.songs
-        if Library.shared.isSample, entries.isEmpty { return songs.filter { $0.title == "Blue Hour" } }
-        let key = "\(entries.count)|\(songs.count)|\(songs.first?.id ?? "")"
-        if let cache = withChordsCache, cache.key == key { return cache.songs }
-        let byID = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let index = ChordMatch.SongIndex(songs.map(\.chordKey))
-        var seen = Set<String>()
-        let list = entries.compactMap { entry -> Song? in
-            guard let found = index.song(title: entry.sheet.title ?? "", artist: entry.sheet.artist ?? ""), let song = byID[found.id] else { return nil }
-            return seen.insert(song.id).inserted ? song : nil
+    /// Works out Songs with chords again when the sheets or the library changed since the last time: the matching (the same
+    /// title and artist rules as the lyrics page) runs off the main thread; the list shown until then stays.
+    func refreshSongsWithChords() {
+        let library = Library.shared
+        let songs = library.songs
+        if library.isSample, entries.isEmpty {
+            let sample = songs.filter { $0.title == "Blue Hour" }
+            if sample.map(\.id) != songsWithChords.map(\.id) { songsWithChords = sample }
+            return
         }
-        .sorted { ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased()) }
-        withChordsCache = (key, list)
-        return list
+        let key = "\(entriesVersion)|\(songs.count)|\(songs.first?.id ?? "")|\(songs.last?.id ?? "")"
+        guard key != withChordsKey else { return }
+        withChordsKey = key
+        withChordsTurn += 1
+        let turn = withChordsTurn
+        let keys = songs.map(\.chordKey)
+        let sheets = entries.map { (title: $0.sheet.title ?? "", artist: $0.sheet.artist ?? "") }
+        Task.detached(priority: .utility) {
+            let index = ChordMatch.SongIndex(keys)
+            var seen = Set<String>()
+            var ids: [String] = []
+            for sheet in sheets {
+                if let found = index.song(title: sheet.title, artist: sheet.artist), seen.insert(found.id).inserted { ids.append(found.id) }
+            }
+            let matched = ids
+            await MainActor.run {
+                guard turn == self.withChordsTurn else { return }
+                let byID = Dictionary(Library.shared.songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let list = matched.compactMap { byID[$0] }
+                    .sorted { ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased()) }
+                if list.map(\.id) != self.songsWithChords.map(\.id) { self.songsWithChords = list }
+            }
+        }
+    }
+
+    /// Works Songs with chords out again whenever the library changes (songs added or gone).
+    private func watchLibrary() {
+        withObservationTracking {
+            _ = Library.shared.songs.count
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.refreshSongsWithChords()
+                self?.watchLibrary()
+            }
+        }
     }
 
     /// Whether Songs with chords is in Your Library: as soon as the folder has sheets.
@@ -843,7 +894,7 @@ extension ChordControls {
 }
 
 /// A label between a minus and a plus, as one glass capsule.
-private struct ChordStepper: View {
+struct ChordStepper: View {
     let label: String
     /// The number, set apart from the word with room between them (Mark, 2026-11-30: "Capo 2" sat too close).
     var value: String? = nil

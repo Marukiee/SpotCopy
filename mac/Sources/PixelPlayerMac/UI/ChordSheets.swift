@@ -38,6 +38,14 @@ struct AddChordsSheet: View {
                 }
             }
             HStack(spacing: 10) {
+                // The capo these chords are written for, set here instead of typed into the text (Mark, 2026-12-02: "een
+                // plek waar je dat makkelijk kan aanpassen"); it goes into the text, so Save keeps it.
+                let capo = sheet.capo
+                ChordStepper(label: capo == 0 ? "No capo" : "Capo", value: capo == 0 ? nil : "\(capo)",
+                             widest: [("No capo", nil), ("Capo", "11")],
+                             minus: { text = ChordText.settingCapo(max(0, capo - 1), in: text) },
+                             plus: { text = ChordText.settingCapo(min(11, capo + 1), in: text) })
+                    .help("The capo these chords are written for")
                 status(sheet: sheet, timeline: timeline)
                 Spacer()
                 // Chords that were removed can come back from their history instead of being pasted again.

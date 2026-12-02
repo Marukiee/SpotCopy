@@ -515,10 +515,7 @@ struct ArtworkView: View {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(LinearGradient(colors: [Color(hex: 0x0E5A3A), Color(hex: 0x1DB954), Color(hex: 0xB9F2CF)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay {
-                        ChordGrid().fill(.white)
-                            .frame(width: geo.size.width * 0.36, height: geo.size.width * 0.42)
-                    }
+                    .overlay { ChordsCoverGlyph(width: geo.size.width) }
             }
             .aspectRatio(1, contentMode: .fit)
         case .album(let album):
@@ -559,26 +556,44 @@ extension Color {
     }
 }
 
-/// The cover of Songs with chords: a chord grid as on a chord card, the nut thick, then five strings, four frets and three
-/// dots, drawn as one filled shape so it scales with the tile.
-struct ChordGrid: Shape {
+/// The white sign on the cover of Songs with chords: a chord diagram (Mark chose it, 2026-12-02, over the grid and a pick).
+struct ChordsCoverGlyph: View {
+    let width: CGFloat
+
+    var body: some View {
+        ChordDiagramGlyph().fill(.white)
+            .frame(width: width * 0.34, height: width * 0.4)
+    }
+}
+
+/// A chord diagram as on a chord card: a thick nut, rounded only on top and flush with the outer strings, six thin
+/// strings, four frets with the last one closing the bottom, and the three dots of C major. The outer strings and the
+/// frets end exactly at the edges, so the corners close cleanly (Mark, 2026-12-02: the bar on top "niet helemaal mooi
+/// afgewerkt"). The same on the phone.
+struct ChordDiagramGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width, h = rect.height
-        let stroke = max(1, w * 0.055)
-        let top = h * 0.12
+        let line = max(1, (w * 0.045).rounded(.toNearestOrAwayFromZero))
+        let nut = w * 0.11
+        let top = rect.minY + nut
         var path = Path()
-        path.addRect(CGRect(x: rect.minX, y: rect.minY + top - stroke, width: w, height: stroke * 2))
-        for i in 0...4 {
-            let x = rect.minX + w * CGFloat(i) / 4
-            path.addRect(CGRect(x: x - stroke / 2, y: rect.minY + top, width: stroke, height: h - top))
+        path.addPath(UnevenRoundedRectangle(topLeadingRadius: nut * 0.45, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
+                                            topTrailingRadius: nut * 0.45, style: .continuous)
+            .path(in: CGRect(x: rect.minX, y: rect.minY, width: w, height: nut)))
+        // Strings: the outer ones on the edges, from the nut (touching it, not overlapping, so the fill stays whole) down
+        // to the bottom.
+        for i in 0...5 {
+            let x = rect.minX + (w - line) * CGFloat(i) / 5
+            path.addRect(CGRect(x: x, y: top, width: line, height: rect.maxY - top))
         }
+        // Frets: the full width, the last one along the bottom.
+        let fret = (h - nut - line) / 4
         for j in 1...4 {
-            let y = rect.minY + top + (h - top) * CGFloat(j) / 4
-            path.addRect(CGRect(x: rect.minX, y: y - stroke / 2, width: w, height: stroke))
+            path.addRect(CGRect(x: rect.minX, y: top + fret * CGFloat(j), width: w, height: line))
         }
-        let r = w * 0.11, fret = (h - top) / 4
-        for (string, at) in [(1, 1), (3, 2), (2, 2)] {
-            let center = CGPoint(x: rect.minX + w * CGFloat(string) / 4, y: rect.minY + top + fret * (CGFloat(at) - 0.5))
+        let r = w * 0.085
+        for (string, at) in [(1, 3), (2, 2), (4, 1)] {
+            let center = CGPoint(x: rect.minX + line / 2 + (w - line) * CGFloat(string) / 5, y: top + fret * (CGFloat(at) - 0.5) + line / 2)
             path.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
         }
         return path

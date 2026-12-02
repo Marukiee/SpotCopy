@@ -464,8 +464,14 @@ public enum UltimateGuitar {
 /// page, or with its own markup).
 public enum ChordText {
     public static func sheet(from text: String) -> ChordSheet {
-        if text.contains("[ch]") || text.contains("[tab]") { return UltimateGuitar.sheet(from: text) }
-        let isChordPro = text.components(separatedBy: .newlines).contains { row in
+        isChordPro(text) ? ChordPro.parse(text) : UltimateGuitar.sheet(from: text)
+    }
+
+    /// Whether a pasted or edited text is ChordPro (directives, or chords in brackets against words) rather than a page from
+    /// Ultimate Guitar.
+    static func isChordPro(_ text: String) -> Bool {
+        if text.contains("[ch]") || text.contains("[tab]") { return false }
+        return text.components(separatedBy: .newlines).contains { row in
             let line = row.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("{"), line.hasSuffix("}") { return true }
             // A chord in brackets right against words: "[G]Here in the".
@@ -473,6 +479,36 @@ public enum ChordText {
             let name = line[match].dropFirst().prefix { $0 != "]" }
             return Chord.isChord(String(name))
         }
-        return isChordPro ? ChordPro.parse(text) : UltimateGuitar.sheet(from: text)
+    }
+
+    /// The text with the capo the chords are written for set to `capo` (0: none), for the capo field beside the text in
+    /// Edit chords (Mark, 2026-12-02: "een plek waar je dat makkelijk kan aanpassen"). ChordPro gets or loses its
+    /// `{capo: N}` line (after the head's other directives), a page from Ultimate Guitar its "Capo: N" line, so the text
+    /// stays the kind it is.
+    public static func settingCapo(_ capo: Int, in text: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        let chordPro = isChordPro(text)
+        func isCapoLine(_ line: String) -> Bool {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.range(of: "^\\{\\s*capo\\s*:", options: [.regularExpression, .caseInsensitive]) != nil { return true }
+            return !chordPro && UltimateGuitar.capo(in: trimmed) != nil
+        }
+        if let i = lines.firstIndex(where: isCapoLine) {
+            if capo > 0 { lines[i] = chordPro ? "{capo: \(capo)}" : "Capo: \(capo)" } else { lines.remove(at: i) }
+            return lines.joined(separator: "\n")
+        }
+        guard capo > 0 else { return text }
+        if chordPro {
+            var at = 0
+            while at < lines.count {
+                let line = lines[at].trimmingCharacters(in: .whitespaces).lowercased()
+                guard line.hasPrefix("{"), !line.hasPrefix("{comment"), !line.hasPrefix("{c:"), !line.hasPrefix("{start_of"), !line.hasPrefix("{so") else { break }
+                at += 1
+            }
+            lines.insert("{capo: \(capo)}", at: at)
+        } else {
+            lines.insert("Capo: \(capo)", at: 0)
+        }
+        return lines.joined(separator: "\n")
     }
 }
