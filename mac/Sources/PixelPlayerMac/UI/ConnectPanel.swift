@@ -186,9 +186,10 @@ struct ConnectPanel: View {
     }
 
     /// A tap on a speaker that plays something else asks first: keep that playing and take it over, or play your own
-    /// music there (Mark, 2026-12-02). Nil for a speaker with nothing on it: a tap plays there at once, as before.
+    /// music there (Mark, 2026-12-02). Nil for a speaker with nothing playing, paused ones too: a tap plays there at once,
+    /// as before; the row still says what it had on.
     private func choice(for block: SonosOutput.Block, title: String, playMine: @escaping () -> Void) -> (() -> [MenuEntry])? {
-        guard let now = sonos.foreign(block) else { return nil }
+        guard let now = sonos.foreign(block), now.state == .playing else { return nil }
         return {
             [.header(title + " · " + now.line),
              .item("Keep playing this", icon: .svg("connect")) { sonos.keepPlaying(block) },
