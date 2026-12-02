@@ -16,7 +16,7 @@ func spotifyChecks() {
     check(value("client_id") == "abc123" && value("response_type") == "code" && value("code_challenge_method") == "S256"
           && value("code_challenge") == "CH" && value("state") == "ST", "spotify: login page fields")
     check(value("redirect_uri") == "pixelplaymod://spotify-callback", "spotify: the phone's redirect address, so the dashboard needs no change")
-    check(value("scope") == nil, "spotify: no scopes asked")
+    check(value("scope") == "user-library-read", "spotify: only reading the liked songs is asked")
 
     check(SpotifyWeb.code(from: URL(string: "pixelplaymod://spotify-callback?code=XYZ&state=ST")!, state: "ST") == "XYZ", "spotify: code from the answer")
     check(SpotifyWeb.code(from: URL(string: "pixelplaymod://spotify-callback?code=XYZ&state=OTHER")!, state: "ST") == nil, "spotify: an answer to another login is refused")
@@ -58,5 +58,21 @@ func spotifyChecks() {
         check(track.coverURL?.absoluteString == "https://i.scdn.co/image/mid", "spotify: the picture closest to 300")
     }
     check(SpotifyWeb.displayName(from: Data(#"{"display_name":"Mark"}"#.utf8)) == "Mark", "spotify: account name")
+
+    check(SpotifyWeb.savedTracksURL(apiBase: URL(string: "https://api.spotify.com")!, offset: 100).absoluteString
+          == "https://api.spotify.com/v1/me/tracks?limit=50&offset=100", "spotify: liked songs address, 50 a page")
+    let likes = #"""
+    {"items":[
+      {"added_at":"2026-11-30T20:15:00Z","track":{"id":"4uLU6hMCjMI75M1A2tKUQC","name":"Liked One","duration_ms":180000,
+       "artists":[{"name":"Someone"}],"album":{"id":"alb2","name":"Liked Album","release_date":"2020","images":[]}}},
+      {"added_at":"2026-11-29T10:00:00Z","track":null},
+      {"added_at":"2026-11-28T10:00:00Z","track":{"id":"local file","name":"Local","artists":[],"album":{}}}
+    ],"next":"https://api.spotify.com/v1/me/tracks?offset=50&limit=50"}
+    """#
+    let page = SpotifyWeb.savedTracks(from: Data(likes.utf8))
+    check(page.tracks.count == 1 && page.more, "spotify: liked songs read, gone and local songs left out, another page follows")
+    check(page.tracks.first?.track.title == "Liked One" && page.tracks.first?.likedAt == ISO8601DateFormatter().date(from: "2026-11-30T20:15:00Z"),
+          "spotify: liked song with the moment it was liked")
+    check(SpotifyWeb.savedTracks(from: Data(#"{"items":[],"next":null}"#.utf8)).more == false, "spotify: the last page of liked songs")
     check(SpotifyWeb.reason(from: Data(#"{"error":{"status":403,"message":"Forbidden"}}"#.utf8), status: 403) == "Forbidden", "spotify: Spotify's own reason")
 }

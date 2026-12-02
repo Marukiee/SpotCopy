@@ -13,7 +13,13 @@ final class SpotifyAccount {
 
     /// The beta switch in Settings, off until Mark turns it on.
     var enabled = UserDefaults.standard.bool(forKey: "spotify.enabled") {
-        didSet { if !Debug.active { UserDefaults.standard.set(enabled, forKey: "spotify.enabled") } }
+        didSet {
+            if !Debug.active { UserDefaults.standard.set(enabled, forKey: "spotify.enabled") }
+            // The Spotify likes come and go from Liked Songs with the switch.
+            guard ready else { return }
+            Library.shared.mergeSpotifyLikes()
+            if enabled { Task { await refreshLiked() } }
+        }
     }
     /// The Client ID of Mark's own Spotify app: the one in this build when there is one, otherwise the one pasted in
     /// Settings (the same as on the phone). It never goes into the repository, which is public.
@@ -31,6 +37,17 @@ final class SpotifyAccount {
     private(set) var problem: String?
     /// What each search found, by the search in lower case.
     private(set) var found: [String: [Song]] = [:]
+    /// The songs liked on Spotify, newest first. Liked Songs shows them beside the own likes, a song that is in the
+    /// library too only once, as the own copy (Mark, 2026-12-02). Kept on disk, so they show at once at the next start.
+    private(set) var liked: [Song] = [] {
+        didSet { if ready { Library.shared.mergeSpotifyLikes() } }
+    }
+    /// Set at the end of `init`. Before it the library is not told of changes: the library may itself be starting and
+    /// asking for this account, and calling back into it then would hang the app at launch (an @Observable class runs
+    /// its observers in its own initializer too).
+    @ObservationIgnored private var ready = false
+    @ObservationIgnored private var likedReadAt: Date?
+    @ObservationIgnored private var readingLiked = false
 
     @ObservationIgnored private var tokens: SpotifyTokens?
     @ObservationIgnored private var searching: Set<String> = []
@@ -65,13 +82,59 @@ final class SpotifyAccount {
             enabled = true
             loggedIn = true
             displayName = "Mark"
+            liked = Self.sampleLiked()
+            ready = true
             return
         }
-        if Debug.active, stubBase == nil { return }
+        if Debug.active, stubBase == nil { ready = true; return }
         if let data = UserDefaults.standard.data(forKey: Self.tokensKey), let saved = try? JSONDecoder().decode(SpotifyTokens.self, from: data) {
             tokens = saved
             loggedIn = true
             displayName = UserDefaults.standard.string(forKey: "spotify.name")
+            if let data = try? Data(contentsOf: Self.likedURL), let kept = try? JSONDecoder().decode([Song].self, from: data) {
+                for song in kept { songs[song.id] = song }
+                liked = kept
+            }
+        }
+        ready = true
+    }
+
+    /// Where the liked songs are kept between starts.
+    private static var likedURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("PixelPlayer/spotify-liked.json")
+    }
+
+    // MARK: Liked songs
+
+    /// Reads the songs liked on Spotify again, at most once in five minutes unless asked. A login from before the likes
+    /// were asked for has no permission for them: then Settings says to log in again.
+    func refreshLiked(force: Bool = false) async {
+        guard isActive, !sample, !readingLiked else { return }
+        if !force, let at = likedReadAt, Date().timeIntervalSince(at) < 300 { return }
+        readingLiked = true
+        defer { readingLiked = false }
+        do {
+            var all: [Song] = []
+            // Up to 5000 songs, a hundred pages: far more than a hand-made list of likes.
+            for page in 0..<100 {
+                let answer = SpotifyWeb.savedTracks(from: try await get(SpotifyWeb.savedTracksURL(apiBase: apiBase, offset: page * 50)))
+                all += answer.tracks.map { Self.song(from: $0.track, likedAt: $0.likedAt) }
+                if !answer.more { break }
+            }
+            likedReadAt = Date()
+            for song in all { songs[song.id] = song }
+            if all.map(\.id) != liked.map(\.id) {
+                liked = all
+                if !Debug.active, let data = try? JSONEncoder().encode(all) {
+                    try? FileManager.default.createDirectory(at: Self.likedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? data.write(to: Self.likedURL, options: .atomic)
+                }
+            }
+            problem = nil
+        } catch SpotifyError.refused(let status, _) where status == 401 || status == 403 {
+            problem = "Log in again to show your Spotify likes."
+        } catch {
+            problem = Self.text(error)
         }
     }
 
@@ -117,6 +180,7 @@ final class SpotifyAccount {
                 displayName = SpotifyWeb.displayName(from: me)
                 UserDefaults.standard.set(displayName, forKey: "spotify.name")
             }
+            await refreshLiked(force: true)
         } catch {
             problem = Self.text(error)
         }
@@ -127,7 +191,10 @@ final class SpotifyAccount {
         loggedIn = false
         displayName = nil
         found = [:]
+        liked = []
+        likedReadAt = nil
         UserDefaults.standard.removeObject(forKey: "spotify.name")
+        if !Debug.active { try? FileManager.default.removeItem(at: Self.likedURL) }
         if !Debug.active { UserDefaults.standard.removeObject(forKey: Self.tokensKey) }
     }
 
@@ -197,7 +264,7 @@ final class SpotifyAccount {
         }
         do {
             let tracks = SpotifyWeb.tracks(from: try await get(SpotifyWeb.searchURL(apiBase: apiBase, query: term)))
-            let list = tracks.map(Self.song)
+            let list = tracks.map { Self.song(from: $0) }
             for song in list { songs[song.id] = song }
             found[key] = list
             problem = nil
@@ -223,13 +290,38 @@ final class SpotifyAccount {
 
     private static func key(_ term: String) -> String { term.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
-    static func song(from track: SpotifyTrack) -> Song {
+    static func song(from track: SpotifyTrack, likedAt: Date? = nil) -> Song {
         let album = Album(id: "spotify-album:" + track.albumID, title: track.album, artist: track.artists.first ?? "", year: track.year,
                           genre: "", coverURL: track.coverURL, tint: 0x1F1F1F)
         var song = Song(id: track.uri, title: track.title, album: album, seconds: track.durationMs / 1000,
                         artistName: track.artists.joined(separator: ", "))
         song.source.spotifyURI = track.uri
+        // Liked Songs sorts and shows "Date added" by when it was liked, as Spotify does.
+        if let likedAt {
+            song.addedAt = likedAt.timeIntervalSince1970
+            song.addedText = RelativeDateTimeFormatter().localizedString(for: likedAt, relativeTo: .now)
+        }
         return song
+    }
+
+    /// The own copy of a Spotify song in the library, by the same rule as Search: the title alike and the artist in it.
+    /// `index` holds the library by loose title, made once for a whole list.
+    static func ownCopy(of song: Song, in index: [String: [Song]]) -> Song? {
+        index[TextMatch.loose(song.title)]?.first { TextMatch.contains($0.artist, song.album.artist) }
+    }
+
+    /// Made up for scripted runs: two songs only on Spotify, and one that is in the sample library too (shown once).
+    private static func sampleLiked() -> [Song] {
+        var list = sampleSongs(for: "").prefix(2).map { $0 }
+        let album = Album(id: "spotify-album:sampleblue", title: "Blue Hour Sessions", artist: "Odile Brandt Trio", year: 2024, genre: "", art: .tide)
+        var twin = Song(id: "spotify:track:sampletwin000", title: "Blue Hour", album: album, seconds: 288, artistName: "Odile Brandt Trio")
+        twin.source.spotifyURI = twin.id
+        list.append(twin)
+        for index in list.indices {
+            list[index].addedAt = Date().addingTimeInterval(Double(-3600 * (index + 1))).timeIntervalSince1970
+            list[index].addedText = "today"
+        }
+        return list
     }
 
     /// Made up for scripted runs, with drawn covers: no network.

@@ -166,7 +166,28 @@ final class Library {
                  serverID: song.id)
     }
 
-    var liked: [Song] { songs.filter { likedIDs.contains($0.id) } }
+    /// The own likes and the Spotify likes together: a song liked on Spotify that is in the library shows once, as the own
+    /// copy, which plays on this Mac too; the rest come after, from Spotify.
+    var liked: [Song] { songs.filter { likedIDs.contains($0.id) || spotifyLikedHere.contains($0.id) } + spotifyLikedOnly }
+    /// Library songs liked on Spotify, and Spotify likes that are not in the library (see `mergeSpotifyLikes`).
+    private(set) var spotifyLikedHere: Set<String> = []
+    private(set) var spotifyLikedOnly: [Song] = []
+
+    /// Puts the Spotify likes beside the own ones, when they or the library change.
+    func mergeSpotifyLikes() {
+        let spotify = SpotifyAccount.shared.isActive ? SpotifyAccount.shared.liked : []
+        var index: [String: [Song]] = [:]
+        if !spotify.isEmpty { for song in songs where !song.isSpotify { index[TextMatch.loose(song.title), default: []].append(song) } }
+        var here = Set<String>()
+        var only: [Song] = []
+        for song in spotify {
+            if let own = SpotifyAccount.ownCopy(of: song, in: index) { here.insert(own.id) } else { only.append(song) }
+        }
+        guard here != spotifyLikedHere || only.map(\.id) != spotifyLikedOnly.map(\.id) else { return }
+        spotifyLikedHere = here
+        spotifyLikedOnly = only
+        collectionItems = LibraryItem.collections(of: self)
+    }
 
     /// Your Mix of today: the one on Navidrome when another device made it today already, else our own (DailyMix).
     var yourMix: [Song] {
@@ -433,6 +454,7 @@ final class Library {
         week = Sample.week
         recentSearches = Sample.recentSearches
         collectionItems = LibraryItem.collections(of: self)
+        mergeSpotifyLikes()
         recentAlbums = Sample.albums
         // A scripted run can show an account: PP_ACCOUNT=<user name>.
         account = ProcessInfo.processInfo.environment["PP_ACCOUNT"].map { SubsonicUser(username: $0) }
@@ -759,6 +781,7 @@ final class Library {
         if mixIDs.isEmpty || mixDay != Self.today { refreshDailyMix() }
         playlistSongIDs = Set(playlists.flatMap { $0.songs.map(\.id) })
         collectionItems = LibraryItem.collections(of: self)
+        mergeSpotifyLikes()
         PlayerModel.shared.restoreIfEmpty()
         PlayerModel.shared.refreshFromLibrary()
     }
