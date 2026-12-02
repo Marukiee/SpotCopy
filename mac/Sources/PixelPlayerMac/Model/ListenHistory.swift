@@ -44,7 +44,7 @@ final class ListenHistory {
                      today - 4 * hour, today - 4.1 * hour, today - 4.2 * hour,
                      today - 33 * hour, today - 33.1 * hour, today - 33.2 * hour,
                      today - 110 * hour, today - 110.1 * hour]
-        let picks = [6, 0, 12, 20, 9, 3, 17, 25, 14, 1, 22, 28]
+        let picks = [7, 0, 12, 20, 9, 3, 17, 25, 14, 1, 22, 28]
         return zip(picks, times).compactMap { index, at in index < Sample.songs.count ? (song: Sample.songs[index], at: at) : nil }
     }
 }
