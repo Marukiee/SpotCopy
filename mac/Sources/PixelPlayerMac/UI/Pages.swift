@@ -659,7 +659,9 @@ struct TrackListPage: View {
                             header.tint.overlay(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom))
                             // One layer, from the darkened colour to the page: with the colour under a fading overlay, its last
                             // row of pixels showed through as a thin purple line across the first song (Mark, 2026-11-29).
-                            LinearGradient(colors: [header.tint.mix(with: .black, by: 0.6), PP.page], startPoint: .top, endPoint: .bottom)
+                            // Mixed as Spotify lays black 60% over it (.device): the perceptual mix came out far darker under
+                            // the buttons (Mark, 2026-12-03: "op spotify minder donker").
+                            LinearGradient(colors: [header.tint.mix(with: .black, by: 0.6, in: .device), PP.page], startPoint: .top, endPoint: .bottom)
                                 .frame(height: 232)
                         }
                         .padding(.bottom, -232)
