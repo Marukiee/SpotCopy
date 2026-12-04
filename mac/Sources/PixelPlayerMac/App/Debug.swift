@@ -141,6 +141,13 @@ enum Debug {
             // `playstate:<name>` writes whether it plays, where and what, for checks of the sleep timer.
             let line = "playing=\(model.isPlaying) position=\(String(format: "%.2f", model.position)) duration=\(String(format: "%.2f", model.duration)) song=\(model.current.title) timer=\(SleepTimer.shared.label ?? "off") shuffle=\(model.shuffle) next=\(model.upNext.prefix(4).map(\.title).joined(separator: " | ")) count=\(model.upNext.count)"
             try? line.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "type":
+            // `type:<text>` types into the field that has the typing cursor, as the keyboard does.
+            (mainWindow()?.firstResponder as? NSTextView)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
+            try? await Task.sleep(for: .seconds(0.3))
+        case "recentstate":
+            // `recentstate:<name>` writes the lists Recents in Your Library puts first, newest first.
+            try? model.recentLists.prefix(8).joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "shuffle":
             model.shuffle = value == "1"
         case "sleep":

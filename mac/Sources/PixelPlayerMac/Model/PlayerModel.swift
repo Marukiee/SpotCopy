@@ -324,7 +324,7 @@ final class PlayerModel {
         if !context.isEmpty {
             playingFrom = Self.source(of: context)
             takeListShuffle(playingFrom)
-            if remember, let route = Self.sourceRoute(of: context) { notePlayed(route) }
+            if remember, let route = playedList(of: context) { notePlayed(route) }
         }
         if Library.shared.isSample {
             current = song
@@ -441,6 +441,21 @@ final class PlayerModel {
     func playFromSearch(_ song: Song) {
         play(song, in: Library.shared.songs(for: .album(song.album.id)), remember: false)
         playingFrom = "Search"
+    }
+
+    /// The list of Your Library songs were played from, for Recents: the list they are, or the page that is open when
+    /// they are some of its songs (a list searched in or filtered by genre, an artist's popular songs). Now that opening
+    /// a list no longer brings it to the top, playing from such a part of it has to.
+    private func playedList(of context: [Song]) -> Route? {
+        if let list = Self.sourceRoute(of: context) { return list }
+        guard Self.historyRoute(of: context) == nil else { return nil }
+        switch route {
+        case .liked, .songs, .playlist, .album, .artist, .chords:
+            let ids = Set(Library.shared.songs(for: route).map(\.id))
+            return context.allSatisfy { ids.contains($0.id) } ? route : nil
+        case .home, .search, .genre, .mix, .shelf:
+            return nil
+        }
     }
 
     func notePlayed(_ route: Route) {
@@ -567,11 +582,7 @@ final class PlayerModel {
         fullPlayer = false
         selectedSong = nil
         self.route = route
-        // As Spotify's Recents: a list of Your Library you open comes to the top too, not only one you play.
-        switch route {
-        case .liked, .songs, .playlist, .album, .artist, .chords: notePlayed(route)
-        case .home, .search, .genre, .mix, .shelf: break
-        }
+        // Opening a list does not bring it to the top of Recents: only playing a song from it does (Mark, 2026-12-04).
     }
 
     private var clock: Timer?
