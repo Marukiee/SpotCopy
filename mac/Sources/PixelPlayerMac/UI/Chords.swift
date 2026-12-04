@@ -336,7 +336,9 @@ final class ChordsModel {
     }
 
     func sheet(for song: Song) -> ChordSheet? {
-        if Library.shared.isSample, song.title == "Blue Hour", entries.isEmpty { return ChordPro.parse(sampleChordPro) }
+        if Library.shared.isSample, song.title == "Blue Hour", entries.isEmpty {
+            return ChordPro.parse(samplePause ? sampleChordPro.replacingOccurrences(of: "{comment: Chorus}", with: "{comment: Instrumental}\n[C] [G] [Am] [F]\n\n{comment: Chorus}") : sampleChordPro)
+        }
         return entry(for: song)?.sheet
     }
 
@@ -539,7 +541,18 @@ Be[Am]fore the lights come [F]on
 """
 
 /// The sample lyrics with times, four seconds apart, so the sample chords follow them as real ones follow LRC lines.
-let sampleTimedLyrics = Lyrics(lines: sampleLyrics.enumerated().map { Lyrics.Line(time: 8 + Double($0.offset) * 4, text: $0.element) })
+let sampleTimedLyrics: Lyrics = {
+    var lines = sampleLyrics.enumerated().map { Lyrics.Line(time: 8 + Double($0.offset) * 4, text: $0.element) }
+    // A scripted check of pauses with a part of only chords in them: a ♪ before the intro and one before the chorus.
+    if samplePause {
+        lines.insert(Lyrics.Line(time: 34, text: ""), at: 7)
+        lines.insert(Lyrics.Line(time: 0, text: ""), at: 0)
+    }
+    return Lyrics(lines: lines)
+}()
+
+/// PP_SAMPLE_PAUSE=1: the sample lyrics get ♪ pauses and the sample chords an instrumental before the chorus.
+let samplePause = ProcessInfo.processInfo.environment["PP_DEBUG_DIR"] != nil && ProcessInfo.processInfo.environment["PP_SAMPLE_PAUSE"] != nil
 
 // MARK: The lines
 

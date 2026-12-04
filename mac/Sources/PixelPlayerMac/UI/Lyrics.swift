@@ -118,6 +118,23 @@ struct LyricsLines: View {
         }
     }
 
+    /// A pause in the singing (a timed empty line, shown as ♪) in which the sheet plays a part of only chords or tab, an
+    /// instrumental or a solo: that part says it already, so the ♪ goes (Mark, 2026-12-04). The part hangs over the next
+    /// line, or after the pause when it is the last line.
+    static func playedPause(_ i: Int, lyrics: Lyrics, chords: ChordLyrics?) -> Bool {
+        pausePart(i, lyrics: lyrics, chords: chords) != nil
+    }
+
+    /// The first row of only chords or tab played in pause `i`, when it is such a pause: it lights up from the start of the
+    /// pause, as the ♪ did, and not only from its own time.
+    static func pausePart(_ i: Int, lyrics: Lyrics, chords: ChordLyrics?) -> ChordLyrics.RowSpot? {
+        guard let chords, lyrics.lines.indices.contains(i), lyrics.lines[i].text.isEmpty, lyrics.lines[i].time != nil else { return nil }
+        let played: (ChordLyrics.Extra) -> Bool = { $0.kind == .chords || $0.kind == .tab }
+        if let n = chords[i]?.after.firstIndex(where: played) { return ChordLyrics.RowSpot(line: i, after: true, index: n) }
+        if let n = chords[i + 1]?.before.firstIndex(where: played) { return ChordLyrics.RowSpot(line: i + 1, after: false, index: n) }
+        return nil
+    }
+
     private static let debugAt = Debug.active ? ProcessInfo.processInfo.environment["PP_SAMPLE_AT"].flatMap(Double.init) : nil
     private static let debugPlain = Debug.active ? ProcessInfo.processInfo.environment["PP_PLAIN_LINES"] : nil
 
@@ -134,7 +151,8 @@ struct LyricsLines: View {
         let plain = !lyrics.isSynced && current == nil
         // With chords on, an intro or a line of only chords lights up in its turn: then it is the row played now and held
         // in view, not the lyric line before it.
-        let lit = follow && ChordsModel.shared.on ? chords?.extraNow(at: fixed ?? model.position + 0.1, lyrics: lyrics, current: current) : nil
+        var lit = follow && ChordsModel.shared.on ? chords?.extraNow(at: fixed ?? model.position + 0.1, lyrics: lyrics, current: current) : nil
+        if lit == nil, follow, ChordsModel.shared.on, let current { lit = Self.pausePart(current, lyrics: lyrics, chords: chords) }
         let held = ChordHeld(current: current, lit: lit, withChords: chords != nil)
         let litTime = lit.flatMap { chords?.extra(at: $0)?.time }
         let sungNow = lit == nil ? current : nil
@@ -148,17 +166,32 @@ struct LyricsLines: View {
                 }
                 ForEach(lyrics.lines.indices, id: \.self) { i in
                     let state: LyricLine.State = plain || i == sungNow ? .now : i <= (current ?? -1) ? .sung : .coming
-                    if let laid = chords?[i], !laid.isEmpty {
+                    if let chords, Self.playedPause(i, lyrics: lyrics, chords: chords) {
+                        // The ♪ goes: the sheet's part played in the pause shows it already. A pause at the very end has
+                        // that part after it; otherwise it hangs over the next line, which moves up into the pause's place.
+                        let after = chords[i]?.after ?? []
+                        Group {
+                            if after.isEmpty {
+                                Color.clear.frame(height: 0)
+                            } else {
+                                ChordExtraRows(extras: after, line: i, after: true, size: size, sung: (current ?? -1) >= i,
+                                               litTime: lit?.line == i ? litTime : nil, litSpot: lit, tabChars: chords.tabChars)
+                            }
+                        }
+                        .id(LyricLineID(index: i))
+                    } else if let laid = chords?[i], !laid.isEmpty {
                         let sung = (current ?? -1) >= i
                         VStack(alignment: .leading, spacing: 0) {
                             ChordExtraRows(extras: laid.before, line: i, size: size, sung: sung,
-                                           litTime: lit?.line == i ? litTime : nil, tabChars: chords?.tabChars ?? 0)
+                                           litTime: lit?.line == i ? litTime : nil, litSpot: lit, tabChars: chords?.tabChars ?? 0)
                             if !laid.chords.isEmpty { ChordRoom(size: size) }
                             LyricLine(line: lyrics.lines[i], size: size, state: state, chords: laid.chords)
                                 .id(LyricLineID(index: i))
                             ChordExtraRows(extras: laid.after, line: i, after: true, size: size, sung: sung,
-                                           litTime: lit?.line == i ? litTime : nil, tabChars: chords?.tabChars ?? 0)
+                                           litTime: lit?.line == i ? litTime : nil, litSpot: lit, tabChars: chords?.tabChars ?? 0)
                         }
+                        // Into the place of the ♪ before it, without a gap twice as tall.
+                        .padding(.top, i > 0 && Self.playedPause(i - 1, lyrics: lyrics, chords: chords) ? -size * 0.55 : 0)
                     } else {
                         LyricLine(line: lyrics.lines[i], size: size, state: state)
                             .id(LyricLineID(index: i))
