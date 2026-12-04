@@ -6,6 +6,8 @@ import PixelPlayerKit
 struct CoverArt: View {
     let album: Album
     var radius: CGFloat = Metrics.cover
+    /// The faint edge round a cover; a tile in a collage leaves it to the collage.
+    var border = true
 
     var body: some View {
         Group {
@@ -20,8 +22,10 @@ struct CoverArt: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
+            if border {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
+            }
         }
         .aspectRatio(1, contentMode: .fit)
     }
@@ -154,12 +158,24 @@ struct Collage: View {
         // Never empty: a list without songs (or a mix that is gone) shows the library's first cover.
         let source = different.count >= 4 ? different : albums.isEmpty ? [Library.shared.album(at: 0)] : albums
         let picks = (0..<4).map { source[$0 % source.count] }
-        Grid(horizontalSpacing: 0, verticalSpacing: 0) {
-            GridRow { CoverArt(album: picks[0], radius: 0); CoverArt(album: picks[1], radius: 0) }
-            GridRow { CoverArt(album: picks[2], radius: 0); CoverArt(album: picks[3], radius: 0) }
+        // No thin dark cross between the four (Mark, 2026-12-04): the tiles have no edge of their own, and each overlaps
+        // the ones before it by half a point, so a tile cut at a fraction of a pixel never lets the page show through.
+        GeometryReader { geometry in
+            let half = geometry.size.width / 2
+            ZStack(alignment: .topLeading) {
+                ForEach(0..<4, id: \.self) { index in
+                    CoverArt(album: picks[index], radius: 0, border: false)
+                        .frame(width: half + 0.5, height: half + 0.5)
+                        .offset(x: index % 2 == 0 ? 0 : half - 0.5, y: index < 2 ? 0 : half - 0.5)
+                }
+            }
         }
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5)
+        }
     }
 }
 
