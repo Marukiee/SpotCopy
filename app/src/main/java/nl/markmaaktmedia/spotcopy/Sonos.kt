@@ -197,10 +197,14 @@ object Sonos {
                 found += groups
                 break
             }
+            // A test switched to the pretend speakers during this search: look again, only there, and keep none of this.
+            if (onlyHost != null && hosts != listOf(onlyHost)) { searching = false; discover(); return@launch }
             // No speaker told how the rooms are grouped (Sonos was slow to answer): keep the last good list rather than one
             // row per box, which would list each part of a stereo pair or home theatre on its own and lose the groups.
             if (found.isEmpty() && speakers.isEmpty()) hosts.forEach { h -> runCatching { single(h) }.getOrNull()?.let(found::add) }
-            if (found.isNotEmpty() || speakers.isEmpty()) {
+            // A test with only the pretend speakers never keeps a remembered list of real ones, also when the pretend
+            // ones don't answer.
+            if (found.isNotEmpty() || speakers.isEmpty() || onlyHost != null) {
                 speakers.clear(); speakers.addAll(found.distinctBy { it.uuid }.sortedBy { it.name })
                 Store.saveSpeakers(speakers)
             }
