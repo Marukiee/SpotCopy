@@ -143,7 +143,7 @@ struct ConnectPanel: View {
     @ViewBuilder
     private var tips: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let note = sonos.note {
+            if let note = sonos.freshNote {
                 Text(note)
             } else if sonos.rooms.isEmpty {
                 Text("Looking for speakers\u{2026}")

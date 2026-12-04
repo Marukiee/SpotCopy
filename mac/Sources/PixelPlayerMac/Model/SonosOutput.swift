@@ -17,7 +17,11 @@ final class SonosOutput {
     private(set) var groups: [SonosGroup] = []
     private(set) var session: SonosSessionState?
     /// A short line in Connect about what just happened (a takeover, a skipped song, an unreachable server).
-    private(set) var note: String?
+    private(set) var note: String? { didSet { noteAt = .now } }
+    @ObservationIgnored private var noteAt = Date.distantPast
+    /// The line while it is news: after ten minutes it goes (Mark, 2026-12-04: "TV kamer is playing something else now"
+    /// still stood the next day, as if a speaker were still in play).
+    var freshNote: String? { Date.now.timeIntervalSince(noteAt) < 600 ? note : nil }
     private(set) var connecting = false
     /// Rooms just tapped in Connect that are not where they were asked to be yet, with whether they should play along:
     /// Connect shows a spinner in place of the round until the speaker really plays (or has really left the group).
