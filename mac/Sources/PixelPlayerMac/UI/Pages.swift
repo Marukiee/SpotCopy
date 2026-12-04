@@ -283,15 +283,18 @@ struct RefreshButton: View {
     }
 }
 
-/// Shuffle on a list, as in Spotify and SpotCopy: a switch for shuffle, green with a dot under it while on and this list
-/// plays. The dot hangs below the icon, so the icon stays exactly where it is.
+/// Shuffle on a list, as in Spotify and SpotCopy: a switch for shuffle, green with a dot under it while on. On a list that
+/// doesn't play it is that list's own, for when it starts; what plays now stays as it is. The dot hangs below the icon, so
+/// the icon stays exactly where it is.
 struct ShuffleToggle: View {
-    let on: Bool
+    let title: String
+    let songs: () -> [Song]
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
     var body: some View {
-        Button { model.shuffle.toggle() } label: {
+        let on = model.shuffleOn(for: title, songs: songs)
+        Button { model.toggleShuffle(for: title, songs: songs) } label: {
             Glyph(kind: .shuffle).sized(height: 24)
                 .foregroundStyle(on ? AnyShapeStyle(PP.primary) : AnyShapeStyle(hovering ? PP.iconHover : PP.icon))
                 .overlay(alignment: .bottom) {
@@ -304,7 +307,7 @@ struct ShuffleToggle: View {
         .onHover { hovering = $0 }
         .animation(Motion.fade, value: on)
         .animation(Motion.fade, value: hovering)
-        .help(model.shuffle ? "Disable shuffle" : "Enable shuffle")
+        .help(on ? "Disable shuffle" : "Enable shuffle")
     }
 }
 
@@ -671,7 +674,7 @@ struct TrackListPage: View {
                 HStack(spacing: 24) {
                     PlayCircle(title: header.title, songs: { songs })
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("tracklist")).minY } action: { playRowY = $0 }
-                    ShuffleToggle(on: model.shuffle && model.isPlaying(from: header.title) { songs })
+                    ShuffleToggle(title: header.title) { songs }
                     DownloadedMark(songs: self.songs)
                     RoundMenu(songs: songs, share: share)
                     if let refresh { RefreshButton(reading: refreshing, action: refresh) }

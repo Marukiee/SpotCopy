@@ -187,6 +187,34 @@ final class PlayerModel {
     /// What comes next in the list's own order, kept while shuffle is on to go back to.
     private var unshuffled: [Song]?
     private var applyingShuffle = false
+    /// Shuffle switched on a list that doesn't play, by its name (Mark, 2026-12-04: the switch stayed grey and mixed up
+    /// what played elsewhere). It shows on that list and counts once the list starts, from its play button or a song in it.
+    private var listShuffle: [String: Bool] = [:]
+
+    /// The shuffle switch on a list: the player's shuffle while the list plays, otherwise what was chosen there, or
+    /// what playing it would do.
+    func shuffleOn(for title: String, songs: () -> [Song]) -> Bool {
+        isPlaying(from: title, songs: songs) ? shuffle : listShuffle[title] ?? shuffle
+    }
+
+    /// A click on a list's shuffle: the player's shuffle while the list plays; otherwise only that list's, for when it starts.
+    func toggleShuffle(for title: String, songs: () -> [Song]) {
+        if isPlaying(from: title, songs: songs) {
+            shuffle.toggle()
+        } else {
+            listShuffle[title] = !shuffleOn(for: title, songs: songs)
+        }
+    }
+
+    /// A list that starts takes the shuffle chosen on it, before its songs are put in order or mixed.
+    private func takeListShuffle(_ title: String) {
+        guard !title.isEmpty, let chosen = listShuffle.removeValue(forKey: title), chosen != shuffle else { return }
+        applyingShuffle = true
+        shuffle = chosen
+        applyingShuffle = false
+        unshuffled = nil
+        RemoteController.shared.modesChanged()
+    }
     /// Spotify's three kinds of repeat: off, the list, the song. Off at first, then remembered.
     var repeatMode: RepeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "player.repeat") ?? "") ?? .off {
         didSet {
@@ -295,6 +323,7 @@ final class PlayerModel {
         playingRoute = remember && !context.isEmpty ? Self.historyRoute(of: context) : nil
         if !context.isEmpty {
             playingFrom = Self.source(of: context)
+            takeListShuffle(playingFrom)
             if remember, let route = Self.sourceRoute(of: context) { notePlayed(route) }
         }
         if Library.shared.isSample {
@@ -305,8 +334,11 @@ final class PlayerModel {
         } else {
             Playback.shared.play(song, in: context)
         }
-        // With shuffle on, the rest of the list follows in a mixed order, as in Spotify.
+        // With shuffle on, the rest of the list follows in a mixed order, as in Spotify: the whole list, also the songs
+        // above the one that starts (2026-12-04: started on a song far down, only the songs under it played). Shuffle off
+        // goes on from that song in the list's order, the top of the list last.
         if shuffle, !context.isEmpty {
+            if let index = context.firstIndex(of: song) { upNext = Array(context[(index + 1)...]) + Array(context[..<index]) }
             unshuffled = upNext
             upNext.shuffle()
         }
@@ -480,6 +512,7 @@ final class PlayerModel {
     /// Plays a whole list from the top, or in a shuffled order.
     /// `from` names the list for its play button and "Next from" in the queue, when the songs alone do not tell.
     func play(_ songs: [Song], shuffled: Bool = false, from title: String? = nil) {
+        if let title { takeListShuffle(title) }
         // Shuffle play turns shuffle on, as in Spotify; with shuffle on any list starts on a random song.
         if shuffled && !shuffle {
             applyingShuffle = true
