@@ -163,6 +163,11 @@ enum Debug {
                                    : await FrameProbe.run(scroll: scroll, speed: speed, frames: frames)
                 try? report.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
             }
+        case "framewatch":
+            // `framewatch:start`, then other steps, then `framewatch:<name>`: how many frames came late meanwhile (opening
+            // the lyrics over a big list, say).
+            if value == "start" { FrameProbe.startWatch(in: mainWindow()?.contentView) }
+            else { try? FrameProbe.stopWatch().write(to: file("\(value).txt"), atomically: true, encoding: .utf8) }
         case "scrollstate":
             // `scrollstate:<name>` writes how far the page's list is scrolled (in points).
             let scroll = FrameProbe.biggestScroll(in: mainWindow()?.contentView)
@@ -784,6 +789,7 @@ final class FrameProbe: NSObject {
         let room = (scroll.documentView?.frame.height ?? 0) - clip.bounds.height
         var moved = 0.0
         var stamps: [CFTimeInterval] = []
+        var places: [Double] = []
         let frame = 1.0 / 120
         var next = CACurrentMediaTime()
         for _ in 0..<frames {
@@ -791,6 +797,7 @@ final class FrameProbe: NSObject {
             let now = CACurrentMediaTime()
             if next > now { try? await Task.sleep(for: .seconds(next - now)) } else { await Task.yield() }
             stamps.append(CACurrentMediaTime())
+            places.append(moved)
             moved = min(room, moved + speed)
             clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: flipped ? moved : room - moved))
             scroll.reflectScrolledClipView(clip)
@@ -806,8 +813,32 @@ final class FrameProbe: NSObject {
         let dropped = gaps.map { max(0, Int(($0 / ms).rounded()) - 1) }.reduce(0, +)
         let sorted = gaps.sorted()
         let p95 = sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count - 1) * 0.95)]
-        return String(format: "clock frames=%d late=%d dropped=%d p95=%.1fms worst=%.1fms total=%.0fms ideal=%.0fms",
-                      gaps.count, late.count, dropped, p95, sorted.last ?? 0, gaps.reduce(0, +), Double(gaps.count) * ms)
+        // Where the slowest steps were: the step before a long gap is the one that took long.
+        let slowest = gaps.indices.sorted { gaps[$0] > gaps[$1] }.prefix(5).map { String(format: "%.0fms@y%.0f", gaps[$0], places[$0]) }
+        return String(format: "clock frames=%d late=%d dropped=%d p95=%.1fms worst=%.1fms total=%.0fms ideal=%.0fms slowest=",
+                      gaps.count, late.count, dropped, p95, sorted.last ?? 0, gaps.reduce(0, +), Double(gaps.count) * ms) + slowest.joined(separator: ",")
+    }
+
+    private static var watching: (probe: FrameProbe, link: CADisplayLink)?
+
+    static func startWatch(in view: NSView?) {
+        guard let view else { return }
+        let probe = FrameProbe()
+        probe.left = .max
+        let link = view.displayLink(target: probe, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        watching = (probe, link)
+    }
+
+    static func stopWatch() -> String {
+        guard let (probe, link) = watching else { return "not watching" }
+        link.invalidate()
+        watching = nil
+        let gaps = zip(probe.stamps.dropFirst(), probe.stamps).map { ($0 - $1) * 1000 }
+        let frame = max(gaps.min() ?? 8.3, 1000.0 / 125)
+        let late = gaps.filter { $0 > frame * 1.5 }.count
+        let slowest = gaps.sorted(by: >).prefix(5).map { String(format: "%.0f", $0) }.joined(separator: ",")
+        return String(format: "frames=%d late=%d worst=%.1fms slowest=%@", gaps.count, late, gaps.max() ?? 0, slowest)
     }
 
     @objc private func tick(_ link: CADisplayLink) {

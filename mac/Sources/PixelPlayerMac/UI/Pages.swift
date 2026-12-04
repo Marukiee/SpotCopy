@@ -604,8 +604,7 @@ struct TrackListPage: View {
     /// Whether the list is scrolled past the play button and past the column titles: then Spotify's bar with play and title
     /// comes in at the top, and the column titles stay under it. Only these two change while scrolling, not the offset
     /// itself, so the page (and its sorting) is not drawn again on every frame (review, 2026-11-29).
-    @LocalState private var barOn = false
-    @LocalState private var columnsOn = false
+    @LocalState private var past = ScrolledFlags()
     @LocalState private var playRowY: CGFloat = 320
     @LocalState private var columnsY: CGFloat = 420
     @LocalState private var position = ScrollPosition()
@@ -613,15 +612,18 @@ struct TrackListPage: View {
     var body: some View {
         let wide = width > 760
         let compact = viewMode == "compact"
+        // The sorted songs, their genres and their rows, kept per page between drawings and visits.
+        let memo = TrackListMemo.of(model.route)
         let order = model.trackOrders[model.route] ?? firstOrder
         let reversed = model.trackReversed[model.route] ?? false
         let base = alternatives.first { $0.title == alternative }?.songs ?? self.songs
-        let sorted = showSort ? order.sorted(base, reversed: reversed, fields: \.orderFields) : base
+        let sorted = memo.sorted(base, order: showSort ? order : nil, reversed: reversed)
         // What a genre chip and the search leave of it; play and shuffle take that part, as on Spotify.
         let songs = sorted.filter { song in
             (genre.map { song.genres.contains($0) } ?? true) && (filterText.isEmpty || song.matches(filterText))
         }
         let indexWidth = TrackRow.indexWidth(for: songs.count)
+        let genres = memo.genres(of: self.songs)
         // As on Spotify (measured at 100%, the app's zoom does the rest): the cover grows with the page from 128 to 232,
         // 232 at a panel of 1116 and 156 at 716. (A factor of 0.75 from before the zoom made it a quarter too small.)
         let cover = min(232, max(128, 128 + (width - 600) / 424 * 104))
@@ -716,7 +718,7 @@ struct TrackListPage: View {
                     .padding(.horizontal, margin)
                     .padding(.bottom, 16)
                 LazyVStack(spacing: 0) {
-                    ForEach(KeyedSong.rows(songs)) { row in
+                    ForEach(memo.rows(of: songs)) { row in
                         TrackRow(index: row.index + 1, song: row.song, context: songs, showAlbum: showAlbum, showAdded: showAdded && wide, showCover: showCover,
                                  compact: compact, indexWidth: indexWidth, addedFlipped: addedFlipped)
                     }
@@ -743,14 +745,24 @@ struct TrackListPage: View {
         }
         .scrollPosition($position)
         .onScrollPhaseChange { _, phase in ListScroll.shared.moving = phase != .idle }
-        .onDisappear { ListScroll.shared.moving = false }
+        // Where the list is, noted for coming back from the lyrics; not a state, so the page is not drawn again for it.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in ListPlace.shared.y = y }
+        .onAppear {
+            // Back from the lyrics: where it was, not the top (Mark, 2026-12-04).
+            if let y = ListPlace.shared.comingBack(to: model.route) { position.scrollTo(y: y) }
+        }
+        .onDisappear {
+            ListScroll.shared.moving = false
+            if model.fullPlayer { ListPlace.shared.leave(model.route) }
+        }
         .onChange(of: model.debugScroll) { _, y in if y >= 0 { position.scrollTo(y: y) } }
         .onScrollGeometryChange(for: ScrolledPast.self) { geometry in
             let y = geometry.contentOffset.y + geometry.contentInsets.top
             return ScrolledPast(bar: y > playRowY, columns: y > columnsY - 64)
-        } action: { _, past in
-            barOn = past.bar
-            columnsOn = past.columns
+        } action: { _, now in
+            // Only the bar below reads these, so the page itself (and its thousands of rows) is not drawn again.
+            if past.bar != now.bar { past.bar = now.bar }
+            if past.columns != now.columns { past.columns = now.columns }
         }
         .ignoresSafeArea(.container, edges: .top)
         .background(alignment: .top) {
@@ -763,25 +775,8 @@ struct TrackListPage: View {
         // Spotify's bar when the header has gone by (measured: 64 high in the header's colour under black 60%, play 48
         // 16 from the edge, the title 24 bold 8 beside it), and the column titles held under it on #1F1F1F.
         .overlay(alignment: .top) {
-            VStack(spacing: 0) {
-                if barOn {
-                    HStack(spacing: 8) {
-                        PlayCircle(title: header.title, songs: { songs }, size: 48)
-                        Text(header.title).titleFont(24).lineLimit(1).foregroundStyle(.white)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(height: 64)
-                    .background(header.tint.overlay(Color.black.opacity(0.6)))
-                    .transition(.opacity)
-                }
-                if columnsOn {
-                    columns(order: model.trackOrders[model.route] ?? firstOrder, reversed: model.trackReversed[model.route] ?? false,
-                            compact: viewMode == "compact", wide: width > 760, indexWidth: indexWidth)
-                        .background(PP.adaptive(0xF2F2F2, 0x1F1F1F))
-                }
-            }
-            .animation(.easeOut(duration: 0.15), value: barOn)
+            TrackListBar(past: past, header: header, songs: songs,
+                         columns: columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: model.findRequest) { withAnimation(Motion.panel) { searching = true } }
@@ -987,7 +982,8 @@ struct TrackRow: View {
                 } else if playing {
                     NowPlayingMark()
                 } else {
-                    Text("\(index)").font(.mix(16, tabular: true)).foregroundStyle(PP.subdued)
+                    // Plain digits as Spotify's, no thousands dot (2994, not 2.994).
+                    Text(verbatim: String(index)).font(.mix(16, tabular: true)).foregroundStyle(PP.subdued)
                         .lineLimit(1).fixedSize()
                 }
             }
@@ -1378,6 +1374,114 @@ struct KeyedSong: Identifiable {
             seen[song.id] = earlier + 1
             return KeyedSong(id: earlier == 0 ? song.id : "\(song.id)#\(earlier)", index: index, song: song)
         }
+    }
+}
+
+/// Spotify's bar when the header has gone by (measured: 64 high in the header's colour under black 60%, play 48 16 from
+/// the edge, the title 24 bold 8 beside it), and the column titles held under it on #1F1F1F. A view of its own that reads
+/// `past`, so they come and go without the list page being drawn again.
+private struct TrackListBar<Columns: View>: View {
+    let past: ScrolledFlags
+    let header: TrackHeader
+    let songs: [Song]
+    let columns: Columns
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if past.bar {
+                HStack(spacing: 8) {
+                    PlayCircle(title: header.title, songs: { songs }, size: 48)
+                    Text(header.title).titleFont(24).lineLimit(1).foregroundStyle(.white)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 64)
+                .background(header.tint.overlay(Color.black.opacity(0.6)))
+                .transition(.opacity)
+            }
+            if past.columns {
+                columns.background(PP.adaptive(0xF2F2F2, 0x1F1F1F))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: past.bar)
+    }
+}
+
+/// Whether a list is scrolled past its play button and past its column titles: Spotify's bar comes in at the top then.
+@MainActor @Observable
+final class ScrolledFlags {
+    var bar = false
+    var columns = false
+}
+
+/// Where the list page was scrolled when the lyrics opened over it, so closing them comes back there: the page is built
+/// anew then, and started at the top (Mark, 2026-12-04).
+@MainActor
+final class ListPlace {
+    static let shared = ListPlace()
+    /// How far the list on screen is scrolled now.
+    var y: CGFloat = 0
+    private var left: (route: Route, y: CGFloat)?
+
+    func leave(_ route: Route) { left = (route, y) }
+
+    /// The place to scroll back to, once, when it is that page coming back.
+    func comingBack(to route: Route) -> CGFloat? {
+        defer { left = nil }
+        guard let left, left.route == route, left.y > 0 else { return nil }
+        return left.y
+    }
+}
+
+/// What a list page works out from its songs, kept until the songs or the order change. The page is drawn again when the
+/// window gets wider, the lyrics open and close or the list is sorted; sorting a few thousand songs by name each time
+/// took a tenth of a second and made those moments stutter (2026-12-04).
+@MainActor
+final class TrackListMemo {
+    /// One per page, so a page built again (back from the lyrics, say) does not sort again.
+    private static var pages: [Route: TrackListMemo] = [:]
+
+    static func of(_ route: Route) -> TrackListMemo {
+        if let memo = pages[route] { return memo }
+        if pages.count > 12 { pages.removeAll() }
+        let memo = TrackListMemo()
+        pages[route] = memo
+        return memo
+    }
+
+    private var base: [Song] = []
+    private var order: TrackOrder?
+    private var reversed = false
+    private var sortedSongs: [Song] = []
+    private var genreSource: [Song]?
+    private var genreList: [String] = []
+    private var rowSource: [Song]?
+    private var rowList: [KeyedSong] = []
+
+    func sorted(_ base: [Song], order: TrackOrder?, reversed: Bool) -> [Song] {
+        guard order != self.order || reversed != self.reversed || base != self.base else { return sortedSongs }
+        self.base = base
+        self.order = order
+        self.reversed = reversed
+        sortedSongs = order.map { $0.sorted(base, reversed: reversed, fields: \.orderFields) } ?? base
+        return sortedSongs
+    }
+
+    /// The genres in the list from the songs' own tags, the one with most songs first.
+    func genres(of songs: [Song]) -> [String] {
+        if songs == genreSource { return genreList }
+        var counts: [String: Int] = [:]
+        for song in songs { for genre in song.genres { counts[genre, default: 0] += 1 } }
+        genreSource = songs
+        genreList = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(15).map(\.key)
+        return genreList
+    }
+
+    func rows(of songs: [Song]) -> [KeyedSong] {
+        if songs == rowSource { return rowList }
+        rowSource = songs
+        rowList = KeyedSong.rows(songs)
+        return rowList
     }
 }
 
@@ -1960,15 +2064,6 @@ extension Song {
     /// Whether the search in a list finds it: in the title, the artist or the album.
     func matches(_ text: String) -> Bool {
         title.looselyContains(text) || artist.looselyContains(text) || album.title.looselyContains(text)
-    }
-}
-
-extension TrackListPage {
-    /// The genres in the list from the songs' own tags, the one with most songs first.
-    fileprivate var genres: [String] {
-        var counts: [String: Int] = [:]
-        for song in songs { for genre in song.genres { counts[genre, default: 0] += 1 } }
-        return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(15).map(\.key)
     }
 }
 
