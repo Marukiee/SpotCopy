@@ -11,6 +11,10 @@ struct ConnectPanel: View {
     private var sonos: SonosOutput { .shared }
     /// The card opened with its arrow: the volume, the volume of each room, the rooms in the group, Disconnect.
     @LocalState private var details = false
+    /// No grey scroll bar while the card opens or closes: macOS shows it at every change of the height, as if you
+    /// scrolled (Mark, 2026-12-04). Scrolling yourself shows it as before.
+    @LocalState private var hushed = false
+    @LocalState private var hushes = 0
 
     private var onSonos: Bool { sonos.controlsPlayback || !model.group.isEmpty || SonosFollower.shared.active }
     private var groupedRooms: [SonosOutput.Room] { sonos.rooms.filter { sonos.isOn($0) } }
@@ -71,7 +75,7 @@ struct ConnectPanel: View {
                 }
                 .padding(.bottom, 90)
             }
-            .scrollIndicators(.automatic)
+            .scrollIndicators(hushed ? .never : .automatic)
         }
         .background(PP.libraryPanel)
         .onAppear { remote.refreshPhones(); sonos.connectShown(true) }
@@ -82,7 +86,10 @@ struct ConnectPanel: View {
     /// arrow opens what Spotify keeps elsewhere: the volume, the volume of each room, the rooms in the group, Disconnect.
     private var current: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Button { withAnimation(Motion.panel) { details.toggle() } } label: {
+            Button {
+                hushScroller()
+                withAnimation(Motion.panel) { details.toggle() }
+            } label: {
                 HStack(spacing: 16) {
                     DeviceIcon(kind: remote.isActive ? .phone : onSonos ? (groupedRooms.count > 1 ? .speakers : .speaker) : .mac)
                         .frame(width: 24, height: 24)
@@ -131,6 +138,17 @@ struct ConnectPanel: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PP.adaptive(0xF2F2F2, 0x242424)))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 8)
+    }
+
+    /// Keeps the scroll bar away until the card has settled.
+    private func hushScroller() {
+        hushed = true
+        hushes += 1
+        let hush = hushes
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.2 * Motion.slow))
+            if hush == hushes { hushed = false }
+        }
     }
 
     /// Under the name, as Spotify's "Lossless": what plays now sounds like, or where it plays.
