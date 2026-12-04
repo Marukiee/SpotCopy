@@ -122,11 +122,14 @@ struct ConnectPanel: View {
                             .buttonStyle(PillButtonStyle(kind: .outline, height: 32))
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                // The rooms stay where they are and fade while the card closes over them: moved up to the top, they ran
+                // through the name and "Sonos" above (Mark, 2026-12-04).
+                .transition(.opacity)
             }
         }
         .padding(20)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PP.adaptive(0xF2F2F2, 0x242424)))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 8)
     }
 
