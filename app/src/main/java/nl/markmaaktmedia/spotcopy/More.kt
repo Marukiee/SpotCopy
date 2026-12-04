@@ -362,12 +362,14 @@ private fun LyricList(
     val extras = remember(chords) {
         chords?.lines?.flatMapIndexed { i, l ->
             l.before.mapIndexed { n, e -> Triple(i, n, e) } + l.after.mapIndexed { n, e -> Triple(i, 1000 + n, e) }
-        }?.filter { it.third.ms != null && (it.third.kind == ChordKind.Chords || it.third.kind == ChordKind.Words || it.third.kind == ChordKind.Tab) }.orEmpty()
+        }?.filter { it.third.lightsAt != null && (it.third.kind == ChordKind.Chords || it.third.kind == ChordKind.Words || it.third.kind == ChordKind.Tab) }.orEmpty()
     }
     val extraNow = if (chords == null || !Chords.on || !words.synced) null else {
         val t = Now.millis + 300
-        val since = if (sungAt >= 0) words.lines[sungAt].ms else Long.MIN_VALUE
-        extras.lastOrNull { it.third.ms!! <= t && it.third.ms!! > since }
+        // A ♪ pause that made room for the sheet's part counts not as a line: its part lights up from its start.
+        val from = if (sungAt >= 0) (sungAt downTo 0).firstOrNull { it !in chords.pauses } else null
+        val since = from?.let { words.lines[it].ms } ?: Long.MIN_VALUE
+        extras.lastOrNull { it.third.lightsAt!! <= t && it.third.lightsAt!! > since }
     }
     val lineNow = if (extraNow != null) -1 else sungAt
     // The row the list holds in the middle: the lyric line sung now, or the one an extra row played now sits with.
@@ -420,11 +422,13 @@ private fun LyricList(
                 val k = unfold()
                 val shown = size + (20.7f - size) * k
                 // The rows of the part played now light up together (a tab's lines share one time).
-                fun lit(e: ChordLyrics.Extra) = extraNow != null && extraNow.first == i && e.ms != null && e.ms == extraNow.third.ms
+                fun lit(e: ChordLyrics.Extra) = extraNow != null && extraNow.first == i && e.lightsAt != null && e.lightsAt == extraNow.third.lightsAt
                 androidx.compose.runtime.CompositionLocalProvider(LocalTabChars provides chords.tabChars) {
                     Column {
                         lc.before.forEach { e -> ChordExtraRow(e.line, dim, unfold, lit(e)) }
-                        ChordLyricLine(line, i, words.synced, now, color, shown, dim, lc.chords, unfold, tops, box)
+                        // A ♪ pause the sheet plays a part in makes room as the chords come in: that part stands there already.
+                        if (i in chords.pauses) Box(Modifier.closing(unfold)) { ChordLyricLine(line, i, words.synced, now, color, shown, dim, lc.chords, unfold, tops, box) }
+                        else ChordLyricLine(line, i, words.synced, now, color, shown, dim, lc.chords, unfold, tops, box)
                         lc.after.forEach { e -> ChordExtraRow(e.line, dim, unfold, lit(e)) }
                     }
                 }

@@ -94,4 +94,33 @@ class ChordLyricsTest {
         val words = Words(listOf(Line(0, "Tonight the city sleeps")), synced = false)
         assertNull(ChordLyrics.make(ChordTimeline.make(sheet, words), words))
     }
+
+    private fun timed(vararg lines: Pair<Long, String>) = Words(lines.map { (ms, t) -> Line(ms, t) }, synced = true)
+
+    @Test fun aSoloTakesThePlaceOfItsPause() {
+        // The empty line at 0:15 is the solo: the note makes room, and the solo's chords light up from 0:15.
+        val words = timed(10_000L to "Paper boats along the harbour wall", 15_000L to "", 25_000L to "Neon fading into blue")
+        val c = make("[Am]Paper boats along the harbour [F]wall\n\n{comment: Solo}\n[G] [D]\n[Em] [C]\n\n[G]Neon fading into [Am]blue", words)
+        assertEquals(setOf(1), c.pauses)
+        val solo = c[2]!!.before
+        assertEquals(listOf(ChordKind.Section, ChordKind.Chords, ChordKind.Chords), solo.map { it.kind })
+        // The second row follows halfway to the next line.
+        assertEquals(listOf(15_000L, 20_000L), solo.drop(1).map { it.lightsAt })
+    }
+
+    @Test fun aTabIntroAndAnOutroTakeTheirPausesToo() {
+        val words = timed(0L to "", 8_000L to "Your coat still on the chair", 14_000L to "Stay a little longer", 20_000L to "")
+        val c = make("{comment: Intro}\n{start_of_tab}\ne|-----0-----|\nB|---1---1---|\n{end_of_tab}\n[Am]Your coat still on the [F]chair\n[C]Stay a little [G]longer\n{comment: Outro}\n[G] [D]", words)
+        assertEquals(setOf(0, 3), c.pauses)
+        assertEquals(0L, c[1]!!.before.first { it.kind == ChordKind.Tab }.lightsAt)
+        // The outro stands after the last line, which is the pause itself.
+        assertEquals(20_000L, c[3]!!.after.first { it.kind == ChordKind.Chords }.lightsAt)
+    }
+
+    @Test fun aPauseTheSheetPlaysNothingInKeepsItsNote() {
+        val words = timed(10_000L to "Paper boats along the harbour wall", 15_000L to "", 25_000L to "Neon fading into blue")
+        assertTrue(make("[Am]Paper boats along the harbour [F]wall\n[G]Neon fading into [Am]blue", words).pauses.isEmpty())
+        // A line of words only the sheet has is no instrumental part.
+        assertTrue(make("[Am]Paper boats along the harbour [F]wall\n[D]Oh oh oh, so far away\n[G]Neon fading into [Am]blue", words).pauses.isEmpty())
+    }
 }

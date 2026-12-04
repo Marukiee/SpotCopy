@@ -641,6 +641,9 @@ private fun Modifier.opening(f: () -> Float) = this.layout { measurable, constra
     layout(p.width, h) { p.placeWithLayer(0, h - p.height) { alpha = k * k } }
 }
 
+/** The other way round: there with chords off, making room as they come in (the ♪ of a pause the sheet plays a part in). */
+fun Modifier.closing(f: () -> Float) = opening { 1f - f() }
+
 /**
  * Tab, drawn in cells of one width so every dash, fret and bar line stands under the one above it, whatever the phone's
  * "monospace" font really is (on Mark's Oppo it wasn't). A block (lines joined by newlines) that doesn't fit at a readable

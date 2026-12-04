@@ -7,7 +7,16 @@ package nl.markmaaktmedia.spotcopy
  * the lines. Which sheet line goes with which lyric line is [ChordTimeline]'s work; this only moves the chords across.
  * Plain Kotlin, tested on the computer.
  */
-data class ChordLyrics(val lines: List<LineChords>, val tabChars: Int = 0) {
+data class ChordLyrics(
+    val lines: List<LineChords>,
+    val tabChars: Int = 0,
+    /**
+     * The ♪ pauses (lyric lines without words) where the sheet plays a part of only chords or tab: an intro, a solo, an
+     * instrumental. With chords on they make room, as that part already stands there (Mark, 2026-12-04: the note means the
+     * instrumental part, so not the note and the chords too); with chords off the note stays.
+     */
+    val pauses: Set<Int> = emptySet(),
+) {
     /**
      * A chord at a letter of a lyric line ([at] is its place in the line's text; the text's length means after its end).
      * [exact]: its word was found in the lyric line; otherwise it went with the nearest word that was.
@@ -15,9 +24,11 @@ data class ChordLyrics(val lines: List<LineChords>, val tabChars: Int = 0) {
     data class Placed(val at: Int, val chord: String, val exact: Boolean = true)
 
     /** An extra row of the sheet between the lyric lines, with the time the sheet's timing gave it (null for part names). */
-    data class Extra(val line: ChordLine, val ms: Long? = null) {
+    data class Extra(val line: ChordLine, val ms: Long? = null, val from: Long? = null) {
         val kind get() = line.kind
         val text get() = line.text
+        /** When it lights up: its own time, or [from], the start of the ♪ pause its part takes the place of (as the note did). */
+        val lightsAt get() = from ?: ms
     }
 
     /** For one lyric line: extra rows before it, its chords, and (for the last line) extra rows after it. */
@@ -89,7 +100,48 @@ data class ChordLyrics(val lines: List<LineChords>, val tabChars: Int = 0) {
                 j = (next ?: j) + 1
             }
             val tabChars = timeline.rows.filter { it.line.kind == ChordKind.Tab }.maxOfOrNull { it.line.text.trimEnd().length } ?: 0
-            return ChordLyrics(out, tabChars)
+            return ChordLyrics(out, tabChars, pauses(out, lyric.map { it.ms }, hasWords))
+        }
+
+        /**
+         * The ♪ pauses the sheet plays a part of only chords or tab in. That part already stands before the next line with
+         * words (or after the pause, when it ends the song), so the note makes room and the next line moves into its place.
+         * The first row of chords or tab of the part lights up from the start of the pause, as the note did (its own time
+         * was only guessed and often falls on or before the pause's, and then nothing would light up during the pause).
+         * Changes [out] for those rows.
+         */
+        private fun pauses(out: MutableList<LineChords>, ms: List<Long>, hasWords: List<Boolean>): Set<Int> {
+            val hidden = HashSet<Int>()
+            var i = 0
+            while (i < ms.size) {
+                if (hasWords[i]) { i++; continue }
+                var end = i
+                while (end < ms.size && !hasWords[end]) end++
+                // The part of this gap: before the next line with words, or after the last line when the pause ends the song.
+                val owner = if (end < ms.size) end else ms.lastIndex
+                val atEnd = end >= ms.size
+                val part = if (atEnd) out[owner].after else out[owner].before
+                fun played(e: Extra) = e.kind == ChordKind.Chords || e.kind == ChordKind.Tab
+                if (part.any(::played) && part.none { it.kind == ChordKind.Words }) {
+                    for (p in i until end) hidden += p
+                    // The part's rows only have times guessed between the sung lines around them; the pause tells when the
+                    // part really starts. So the first lights up at the pause and the rest follow evenly until the next
+                    // line (8 s on at the end, as the timing does). Rows that shared a time keep sharing it (tab plays with
+                    // the chords of its part).
+                    val groups = mutableListOf<MutableList<Int>>()
+                    for (k in part.indices.filter { played(part[it]) }) {
+                        val last = groups.lastOrNull()?.last()
+                        if (last != null && part[k].ms != null && part[k].ms == part[last].ms) groups.last() += k else groups += mutableListOf(k)
+                    }
+                    val start = ms[i]
+                    val stop = if (!atEnd) ms[owner] else maxOf(start + 8_000, part.mapNotNull { it.ms }.maxOrNull() ?: 0)
+                    val lit = part.toMutableList()
+                    groups.forEachIndexed { g, ks -> ks.forEach { lit[it] = lit[it].copy(from = start + (stop - start) * g / groups.size) } }
+                    out[owner] = if (atEnd) out[owner].copy(after = lit) else out[owner].copy(before = lit)
+                }
+                i = end
+            }
+            return hidden
         }
 
         /** Lines of tab one after another become one block (its lines joined by newlines), so it can be laid out as one staff. */
