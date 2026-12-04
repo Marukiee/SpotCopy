@@ -84,13 +84,16 @@ struct RootView: View {
     /// The content with the floating player over it.
     private var detail: some View {
         ZStack {
+            // The page stays under the lyrics, hidden, so closing them comes back to where it was scrolled: built anew it
+            // started at the top (Mark, 2026-12-04).
+            RouteContent()
+                // A new version shows as a small popup over the top right of the page.
+                .overlay(alignment: .topTrailing) { UpdateCard() }
+                .opacity(model.fullPlayer ? 0 : 1)
+                .allowsHitTesting(!model.fullPlayer)
+                .accessibilityHidden(model.fullPlayer)
             if model.fullPlayer {
                 NowPlayingView()
-                    .transition(.opacity)
-            } else {
-                RouteContent()
-                    // A new version shows as a small popup over the top right of the page.
-                    .overlay(alignment: .topTrailing) { UpdateCard() }
                     .transition(.opacity)
             }
         }

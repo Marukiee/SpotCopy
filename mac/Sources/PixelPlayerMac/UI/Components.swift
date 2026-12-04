@@ -582,21 +582,31 @@ struct VolumeSlider: View {
 struct LinkText: View {
     let text: String
     let action: () -> Void
+    /// False: plain text, without the pointer and the click. A list row makes its links live only under the pointer, so
+    /// scrolling a big list has no hover areas of every row to check on each frame.
+    var live = true
     @LocalState private var hovering = false
 
-    init(_ text: String, action: @escaping () -> Void) {
+    init(_ text: String, live: Bool = true, action: @escaping () -> Void) {
         self.text = text
+        self.live = live
         self.action = action
     }
 
     var body: some View {
-        Text(text)
-            .underline(hovering)
-            .onHover { inside in
-                hovering = inside && !Debug.active
-                if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-            }
-            .onTapGesture(perform: action)
+        if live {
+            Text(text)
+                .underline(hovering)
+                .onHover { inside in
+                    hovering = inside && !Debug.active
+                    if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                }
+                .onTapGesture(perform: action)
+                // Gone while under the pointer (the row scrolled away): the hand goes with it.
+                .onDisappear { if hovering { hovering = false; NSCursor.pop() } }
+        } else {
+            Text(text)
+        }
     }
 }
 

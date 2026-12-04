@@ -558,9 +558,11 @@ struct RightClickArea: NSViewRepresentable {
 
 extension View {
     /// Spotify's menu on a right click. `owner` names the row, which stays lit while its menu is open.
-    func spotContextMenu(owner: String? = nil, _ entries: @escaping () -> [MenuEntry]) -> some View {
+    /// `enabled` false leaves the AppKit view out: a list row has it only under the pointer, where a right click lands,
+    /// since one on every row made scrolling a big list stutter (each new one has macOS work out the window again).
+    func spotContextMenu(owner: String? = nil, enabled: Bool = true, _ entries: @escaping () -> [MenuEntry]) -> some View {
         // Left out in a picture drawn off screen, which cannot draw the AppKit view that catches the right click.
-        overlay(Debug.offscreen ? nil : RightClickArea { event in MenuPresenter.shared.show(entries(), owner: owner, at: MenuPresenter.point(of: event), in: event.window) })
+        overlay(Debug.offscreen || !enabled ? nil : RightClickArea { event in MenuPresenter.shared.show(entries(), owner: owner, at: MenuPresenter.point(of: event), in: event.window) })
     }
 }
 

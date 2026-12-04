@@ -594,6 +594,8 @@ struct TrackListPage: View {
     @LocalState private var width: CGFloat = 900
     /// List rows with covers, or compact lines without them (View as, as in Spotify). Remembered for every list.
     @AppStorage("tracks.view") private var viewMode = "list"
+    /// Date added as "ago" or the date, read here once for all rows (a click on a date turns it round).
+    @AppStorage("tracks.addedRelative") private var addedFlipped = false
     /// A genre chip that filters the list, and the search in it, as on Spotify's Liked Songs.
     @LocalState private var genre: String?
     @LocalState private var alternative: String?
@@ -619,6 +621,7 @@ struct TrackListPage: View {
         let songs = sorted.filter { song in
             (genre.map { song.genres.contains($0) } ?? true) && (filterText.isEmpty || song.matches(filterText))
         }
+        let indexWidth = TrackRow.indexWidth(for: songs.count)
         // As on Spotify (measured at 100%, the app's zoom does the rest): the cover grows with the page from 128 to 232,
         // 232 at a panel of 1116 and 156 at 716. (A factor of 0.75 from before the zoom made it a quarter too small.)
         let cover = min(232, max(128, 128 + (width - 600) / 424 * 104))
@@ -706,7 +709,7 @@ struct TrackListPage: View {
                         .padding(.horizontal, margin)
                         .padding(.bottom, 14)
                 }
-                columns(order: order, reversed: reversed, compact: compact, wide: wide)
+                columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth)
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("tracklist")).minY } action: { columnsY = $0 }
                 // Spotify's line under the column titles: 1, white 10%, then 16 to the first row.
                 Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
@@ -715,7 +718,7 @@ struct TrackListPage: View {
                 LazyVStack(spacing: 0) {
                     ForEach(KeyedSong.rows(songs)) { row in
                         TrackRow(index: row.index + 1, song: row.song, context: songs, showAlbum: showAlbum, showAdded: showAdded && wide, showCover: showCover,
-                                 compact: compact)
+                                 compact: compact, indexWidth: indexWidth, addedFlipped: addedFlipped)
                     }
                     if songs.isEmpty && (genre != nil || !filterText.isEmpty) {
                         Text("No songs match").font(.mix(14)).foregroundStyle(PP.subdued).padding(.vertical, 32)
@@ -739,6 +742,8 @@ struct TrackListPage: View {
             .coordinateSpace(.named("tracklist"))
         }
         .scrollPosition($position)
+        .onScrollPhaseChange { _, phase in ListScroll.shared.moving = phase != .idle }
+        .onDisappear { ListScroll.shared.moving = false }
         .onChange(of: model.debugScroll) { _, y in if y >= 0 { position.scrollTo(y: y) } }
         .onScrollGeometryChange(for: ScrolledPast.self) { geometry in
             let y = geometry.contentOffset.y + geometry.contentInsets.top
@@ -772,7 +777,7 @@ struct TrackListPage: View {
                 }
                 if columnsOn {
                     columns(order: model.trackOrders[model.route] ?? firstOrder, reversed: model.trackReversed[model.route] ?? false,
-                            compact: viewMode == "compact", wide: width > 760)
+                            compact: viewMode == "compact", wide: width > 760, indexWidth: indexWidth)
                         .background(PP.adaptive(0xF2F2F2, 0x1F1F1F))
                 }
             }
@@ -782,13 +787,20 @@ struct TrackListPage: View {
         .onChange(of: model.findRequest) { withAnimation(Motion.panel) { searching = true } }
     }
 
-    private func columns(order: TrackOrder, reversed: Bool, compact: Bool, wide: Bool) -> some View {
+    private func columns(order: TrackOrder, reversed: Bool, compact: Bool, wide: Bool, indexWidth: CGFloat) -> some View {
         TrackColumns(showAlbum: showAlbum, showAdded: showAdded && wide, compact: compact,
-                     order: showSort ? order : nil, reversed: reversed, own: firstOrder) { key in
+                     order: showSort ? order : nil, reversed: reversed, own: firstOrder, indexWidth: indexWidth) { key in
             withAnimation(Motion.panel) { model.sortTracks(by: key, current: order, default: firstOrder) }
         }
         .padding(.horizontal, margin - 12)
     }
+}
+
+/// Whether a list of songs is scrolling now (dragged, flung or gliding), so its rows leave the pointer alone meanwhile.
+@MainActor @Observable
+final class ListScroll {
+    static let shared = ListScroll()
+    var moving = false
 }
 
 /// The same frames as `TrackRow`, so every title sits above its column. As in Spotify a click on a title sorts the list by
@@ -802,11 +814,13 @@ struct TrackColumns: View {
     var reversed = false
     /// The list's own order: no arrow while it is in that order, as Spotify (Liked Songs shows none until you sort).
     var own: TrackOrder? = nil
+    /// As wide as the rows' numbers, so the titles stay above their columns.
+    var indexWidth: CGFloat = 24
     var onSort: (TrackOrder) -> Void = { _ in }
 
     var body: some View {
         HStack(spacing: 16) {
-            header("#", .custom).frame(width: 24)
+            header("#", .custom).frame(width: indexWidth)
             header("Title", .title).frame(maxWidth: .infinity, alignment: .leading)
             if compact { header("Artist", .artist).frame(maxWidth: .infinity, alignment: .leading) }
             if showAlbum { header("Album", .album).frame(maxWidth: .infinity, alignment: .leading) }
@@ -937,8 +951,19 @@ struct TrackRow: View {
     var compact = false
     /// The play count in a column of its own, as Spotify's Popular on an artist page.
     var showPlays = false
+    /// The width of the number in front, the same on every row of the list: see `indexWidth(for:)`.
+    var indexWidth: CGFloat = 24
+    /// Date added as "ago" or as the date, the other way round (tracks.addedRelative, read by the list).
+    var addedFlipped = false
     @Environment(PlayerModel.self) private var model
-    @LocalState private var hovering = false
+
+    /// Room for the largest number of a list on one line: 24 up to 99 songs, then wider for each digit, as Spotify's column
+    /// grows. In 24 a number from 100 on broke over two lines (Mark, 2026-12-04).
+    static func indexWidth(for count: Int) -> CGFloat {
+        max(24, CGFloat(String(max(count, 1)).count) * 10 + 2)
+    }
+    /// The pointer is over the row. It only counts once the list stands still: see `hovering`.
+    @LocalState private var pointer = false
     @LocalState private var showPlaylists = false
 
     var body: some View {
@@ -963,9 +988,10 @@ struct TrackRow: View {
                     NowPlayingMark()
                 } else {
                     Text("\(index)").font(.mix(16, tabular: true)).foregroundStyle(PP.subdued)
+                        .lineLimit(1).fixedSize()
                 }
             }
-            .frame(width: 24)
+            .frame(width: indexWidth)
             HStack(spacing: 12) {
                 if showCover && !compact { CoverArt(album: song.album, radius: 4).frame(width: 40, height: 40) }
                 VStack(alignment: .leading, spacing: 2) {
@@ -973,7 +999,7 @@ struct TrackRow: View {
                     if !compact {
                         HStack(spacing: 6) {
                             ChordBadge(song: song)
-                            LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
+                            LinkText(song.artist, live: live) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
                         }
                     }
                 }
@@ -984,16 +1010,16 @@ struct TrackRow: View {
             if compact {
                 HStack(spacing: 6) {
                     ChordBadge(song: song)
-                    LinkText(song.artist) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)
+                    LinkText(song.artist, live: live) { model.go(.artist(song.artist)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if showAlbum {
-                LinkText(song.album.title) { model.go(.album(song.album.id)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)
+                LinkText(song.album.title, live: live) { model.go(.album(song.album.id)) }.font(.mix(14)).foregroundStyle(lit || selected ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if showAdded {
-                AddedDate(song: song)
+                AddedDate(song: song, flipped: addedFlipped, live: live)
                     .frame(width: 130, alignment: .leading)
             }
             if showPlays {
@@ -1003,7 +1029,10 @@ struct TrackRow: View {
             // As in Spotify: a green check when the song is saved (liked or in a playlist), a plus under the pointer to
             // save it. The plus saves it to Liked Songs and opens the list of playlists; the check opens that list too.
             ZStack {
-                if showCheck {
+                if showCheck && !live {
+                    // The same check, as a button only under the pointer.
+                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 17).foregroundStyle(PP.primary)
+                } else if showCheck {
                     Button { showPlaylists = true } label: {
                         PlayerIconImage(symbol: "checkmark.circle.fill", size: 17).foregroundStyle(PP.primary)
                     }
@@ -1021,7 +1050,12 @@ struct TrackRow: View {
                 }
             }
             .frame(width: 24)
-            .popover(isPresented: $showPlaylists, arrowEdge: .bottom) { AddToPlaylistView(song: song) }
+            // The list of playlists hangs here only on the row under the pointer, or while it is open.
+            .background {
+                if live || showPlaylists {
+                    Color.clear.popover(isPresented: $showPlaylists, arrowEdge: .bottom) { AddToPlaylistView(song: song) }
+                }
+            }
             Text(song.duration).font(.mix(14, tabular: true)).foregroundStyle(PP.subdued).frame(width: 44, alignment: .center)
             ZStack {
                 if lit {
@@ -1043,9 +1077,9 @@ struct TrackRow: View {
         .onTapGesture(count: 2) { model.play(song, in: context) }
         // One click chooses the row, as in Spotify (the arrow keys move it, Enter plays it); two play it.
         .simultaneousGesture(TapGesture().onEnded { TrackSelection.select(song, in: context) })
-        .onHover { hovering = $0 && !Debug.active }
+        .onHover { pointer = $0 && !Debug.active }
         .onAppear {
-            if Debug.hovered(song.title) { hovering = true }
+            if Debug.hovered(song.title) { pointer = true }
             // A scripted run presses the plus: saved to Liked Songs, and the list of playlists open.
             if Debug.active, ProcessInfo.processInfo.environment["PP_SHOW_PLAYLISTS"] == song.title {
                 model.setLiked(song, true)
@@ -1053,7 +1087,7 @@ struct TrackRow: View {
             }
         }
         .animation(nil, value: lit)
-        .spotContextMenu(owner: menuOwner) {
+        .spotContextMenu(owner: menuOwner, enabled: live) {
             // A right click chooses the row too.
             TrackSelection.select(song, in: context)
             return SongMenu.entries(for: song)
@@ -1063,6 +1097,13 @@ struct TrackRow: View {
     private var menuOwner: String { "track:\(index):" + song.id }
     /// Lit under the pointer and while its menu is open, as Spotify's rows.
     private var lit: Bool { hovering || MenuPresenter.shared.owner == menuOwner }
+    /// Under the pointer, but not while the list scrolls: each row passing under a still pointer would light up and build
+    /// its buttons and menu for one frame. When the list stops, the row under the pointer lights up.
+    private var hovering: Bool { pointer && !ListScroll.shared.moving }
+    /// Its links, date, check, playlist list and right click are there to use: under the pointer or with its menu open.
+    /// The other rows draw the same without them, so scrolling a big list builds and checks far less (Mark, 2026-12-04:
+    /// "niet per se heel soepel"). A scripted run has no pointer: every row is live then, unless it measures (PP_PERF).
+    private var live: Bool { lit || Debug.liveRows }
 }
 
 /// A big title in Spotify's steps: the largest of 96, 72, 48 and 32 that fits on one line (a long title steps down
@@ -1135,6 +1176,8 @@ enum TrackSelection {
     private static func key(_ code: UInt16) -> Bool {
         let model = PlayerModel.shared
         guard let id = model.selectedSong, let index = context.firstIndex(where: { $0.id == id }) else { return false }
+        // The list stays under the lyrics, hidden: the keys are not its own then.
+        if model.fullPlayer || model.fullScreen { return false }
         // Typing in a field keeps its own keys.
         if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor { return false }
         switch code {
@@ -1187,16 +1230,25 @@ struct HeartShape: Shape {
 /// other way of saying it, and a click again goes back (Mark, 2026-11-29).
 struct AddedDate: View {
     let song: Song
-    @AppStorage("tracks.addedRelative") private var flipped = false
+    /// "ago" and the date turned round, one setting for all rows (tracks.addedRelative), read by the list once rather
+    /// than by every row.
+    var flipped = false
+    /// The click and its hint only under the pointer, as the row's links.
+    var live = true
 
     var body: some View {
-        Text(text)
+        let label = Text(text)
             .font(.mix(14))
             .foregroundStyle(PP.subdued)
             .lineLimit(1)
-            .contentShape(Rectangle())
-            .onTapGesture { flipped.toggle() }
-            .help(flipped ? "Show the date" : "Show how long ago")
+        if live {
+            label
+                .contentShape(Rectangle())
+                .onTapGesture { UserDefaults.standard.set(!flipped, forKey: "tracks.addedRelative") }
+                .help(flipped ? "Show the date" : "Show how long ago")
+        } else {
+            label
+        }
     }
 
     private var text: String {

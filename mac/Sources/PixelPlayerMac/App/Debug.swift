@@ -24,8 +24,13 @@ enum Debug {
     static var marquee: Bool { env["PP_MARQUEE"] != nil }
     /// `PP_HOVER=Night Drive,Jazz` draws those rows, tiles and cards as if the pointer were on them, for screenshots of hover.
     static func hovered(_ title: String) -> Bool {
-        (ProcessInfo.processInfo.environment["PP_HOVER"] ?? "").split(separator: ",").contains { $0 == title }
+        active && hoveredTitles.contains(title)
     }
+    private static let hoveredTitles = Set((ProcessInfo.processInfo.environment["PP_HOVER"] ?? "").split(separator: ",").map(String.init))
+    /// A scripted run has no pointer, so every list row has its links, menu and buttons, except while it measures
+    /// scrolling (PP_PERF=1): then they are as for someone whose pointer is elsewhere.
+    static var liveRows: Bool { active && !perf }
+    private static let perf = ProcessInfo.processInfo.environment["PP_PERF"] != nil
     /// `PP_CHOICE=Kitchen` opens the choice of that speaker row in Connect (keep playing this or play your own music), as a tap would.
     static func choice(_ name: String) -> Bool { ProcessInfo.processInfo.environment["PP_CHOICE"] == name }
     nonisolated(unsafe) static var freezeClock = false
@@ -145,6 +150,23 @@ enum Debug {
             // `type:<text>` types into the field that has the typing cursor, as the keyboard does.
             (mainWindow()?.firstResponder as? NSTextView)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
             try? await Task.sleep(for: .seconds(0.3))
+        case "scrollperf":
+            // `scrollperf:<name>:<points per frame>:<frames>` moves the page's list that far down every frame, as a fast
+            // flick does, and writes how many frames came late: for checks of smooth scrolling through a big list.
+            let speed = Double(parts.count > 2 ? parts[2] : "") ?? 60
+            let frames = Int(parts.count > 3 ? parts[3] : "") ?? 240
+            if let scroll = FrameProbe.biggestScroll(in: mainWindow()?.contentView) {
+                // PP_PERF_CLOCK=1 steps on a timer of 120 a second instead of the display, which draws nothing while the
+                // screen is locked: then a late step means the main thread was busy.
+                let clock = ProcessInfo.processInfo.environment["PP_PERF_CLOCK"] != nil
+                let report = clock ? await FrameProbe.clocked(scroll: scroll, speed: speed, frames: frames)
+                                   : await FrameProbe.run(scroll: scroll, speed: speed, frames: frames)
+                try? report.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+            }
+        case "scrollstate":
+            // `scrollstate:<name>` writes how far the page's list is scrolled (in points).
+            let scroll = FrameProbe.biggestScroll(in: mainWindow()?.contentView)
+            try? "y=\(Int(scroll?.contentView.bounds.origin.y ?? -1)) content=\(Int(scroll?.documentView?.frame.height ?? 0))".write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "recentstate":
             // `recentstate:<name>` writes the lists Recents in Your Library puts first, newest first.
             try? model.recentLists.prefix(8).joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
@@ -704,5 +726,98 @@ enum Debug {
         window.center()
         window.makeKeyAndOrderFront(nil)
         stageWindow = window
+    }
+}
+
+/// Scrolls a list a fixed distance on every frame of the display and notes when each frame came: a frame the main thread
+/// was too busy for comes late. For `scrollperf`.
+@MainActor
+final class FrameProbe: NSObject {
+    private var stamps: [CFTimeInterval] = []
+    private var left = 0
+    private var step: (() -> Void)?
+    private var finished: CheckedContinuation<Void, Never>?
+
+    /// The scroll view with the tallest content: the page's list.
+    static func biggestScroll(in view: NSView?) -> NSScrollView? {
+        guard let view else { return nil }
+        var best: NSScrollView?
+        func walk(_ v: NSView) {
+            if let scroll = v as? NSScrollView, (scroll.documentView?.frame.height ?? 0) > (best?.documentView?.frame.height ?? 0) { best = scroll }
+            v.subviews.forEach(walk)
+        }
+        walk(view)
+        return best
+    }
+
+    static func run(scroll: NSScrollView, speed: Double, frames: Int) async -> String {
+        let probe = FrameProbe()
+        let clip = scroll.contentView
+        let flipped = clip.isFlipped
+        let room = (scroll.documentView?.frame.height ?? 0) - clip.bounds.height
+        var moved = 0.0
+        probe.step = {
+            moved = min(room, moved + speed)
+            let y = flipped ? moved : room - moved
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+            scroll.reflectScrolledClipView(clip)
+        }
+        probe.left = frames
+        let link = scroll.displayLink(target: probe, selector: #selector(tick(_:)))
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            probe.finished = done
+            link.add(to: .main, forMode: .common)
+        }
+        link.invalidate()
+        let gaps = zip(probe.stamps.dropFirst(), probe.stamps).map { ($0 - $1) * 1000 }
+        let frame = gaps.sorted().first.map { max($0, 1000.0 / 125) } ?? 16.7
+        let late = gaps.filter { $0 > frame * 1.5 }
+        let dropped = gaps.map { max(0, Int(($0 / frame).rounded()) - 1) }.reduce(0, +)
+        let worst = gaps.max() ?? 0
+        return String(format: "frames=%d frame=%.1fms late=%d dropped=%d worst=%.1fms total=%.0fms ideal=%.0fms content=%.0f flipped=%@",
+                      gaps.count, frame, late.count, dropped, worst, gaps.reduce(0, +), Double(gaps.count) * frame, room, flipped ? "yes" : "no")
+    }
+
+    static func clocked(scroll: NSScrollView, speed: Double, frames: Int) async -> String {
+        let clip = scroll.contentView
+        let flipped = clip.isFlipped
+        let room = (scroll.documentView?.frame.height ?? 0) - clip.bounds.height
+        var moved = 0.0
+        var stamps: [CFTimeInterval] = []
+        let frame = 1.0 / 120
+        var next = CACurrentMediaTime()
+        for _ in 0..<frames {
+            next += frame
+            let now = CACurrentMediaTime()
+            if next > now { try? await Task.sleep(for: .seconds(next - now)) } else { await Task.yield() }
+            stamps.append(CACurrentMediaTime())
+            moved = min(room, moved + speed)
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: flipped ? moved : room - moved))
+            scroll.reflectScrolledClipView(clip)
+            // Lay out and commit now, as the display would ask for, so the work lands in this step.
+            scroll.window?.contentView?.layoutSubtreeIfNeeded()
+            CATransaction.flush()
+            // A step that came late resets the beat rather than rushing to catch up.
+            if CACurrentMediaTime() > next + frame { next = CACurrentMediaTime() }
+        }
+        let gaps = zip(stamps.dropFirst(), stamps).map { ($0 - $1) * 1000 }
+        let ms = frame * 1000
+        let late = gaps.filter { $0 > ms * 1.5 }
+        let dropped = gaps.map { max(0, Int(($0 / ms).rounded()) - 1) }.reduce(0, +)
+        let sorted = gaps.sorted()
+        let p95 = sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count - 1) * 0.95)]
+        return String(format: "clock frames=%d late=%d dropped=%d p95=%.1fms worst=%.1fms total=%.0fms ideal=%.0fms",
+                      gaps.count, late.count, dropped, p95, sorted.last ?? 0, gaps.reduce(0, +), Double(gaps.count) * ms)
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        stamps.append(link.timestamp)
+        step?()
+        left -= 1
+        if left <= 0, let finished {
+            self.finished = nil
+            step = nil
+            finished.resume()
+        }
     }
 }

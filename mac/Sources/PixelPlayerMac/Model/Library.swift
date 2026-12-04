@@ -585,6 +585,21 @@ final class Library {
         collectionItems = LibraryItem.collections(of: self)
         mergeSpotifyLikes()
         recentAlbums = Sample.albums
+        // A scripted run can check a big library: PP_SAMPLE_MANY=<folder of numbered folders, each with a cover.jpg> adds an
+        // album of ten songs for each, with that picture as its cover, as covers from the server or the files are loaded.
+        if let folder = ProcessInfo.processInfo.environment["PP_SAMPLE_MANY"] {
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).compactMap(Int.init).sorted()
+            let genres = ["Indie", "Jazz", "Electronic", "Folk", "Pop"]
+            for n in names {
+                let album = Album(id: "many-\(n)", title: "Album \(n)", artist: "Artist \(n % 60)", year: 1990 + n % 35, genre: genres[n % genres.count],
+                                  localCover: URL(fileURLWithPath: "\(folder)/\(n)/track.mp3"), tint: UInt32(0x204060 + n * 997 % 0x9F9F9F))
+                albums.append(album)
+                songs += (0..<10).map { t in
+                    Song(id: "many-\(n)-\(t)", title: "Song \(n).\(t + 1)", album: album, seconds: 150 + (n * 7 + t * 13) % 150, track: t + 1,
+                         addedAt: Date.now.timeIntervalSince1970 - Double(n * 10 + t) * 3600)
+                }
+            }
+        }
         // A scripted run can show an account: PP_ACCOUNT=<user name>.
         account = ProcessInfo.processInfo.environment["PP_ACCOUNT"].map { SubsonicUser(username: $0) }
         status = .sample
