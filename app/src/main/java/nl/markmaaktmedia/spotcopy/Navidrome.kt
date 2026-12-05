@@ -175,12 +175,17 @@ object Navidrome {
                 songs.groupBy { it.optString("albumId") }.map { (albumId, list) ->
                     val first = list.first()
                     val a = info[albumId]
+                    // The cover inside the album's first song, as PixelPlayer does: for some albums Navidrome gives its own
+                    // placeholder record at album level although every file has its cover (Mark, 2026-12-05). The album's
+                    // own cover only when the songs have none.
+                    val opener = list.minWithOrNull(compareBy({ it.optInt("discNumber") }, { it.optInt("track") })) ?: first
                     Album(
                         id = "nd:$albumId",
                         title = a?.optString("name")?.ifBlank { null } ?: first.optString("album"),
                         artist = a?.optString("artist")?.ifBlank { null } ?: first.optString("artist"),
                         year = (a?.optInt("year") ?: first.optInt("year")).takeIf { it > 0 }?.toString() ?: "",
-                        cover = (a?.optString("coverArt") ?: first.optString("coverArt")).ifBlank { null }?.let { cover(it) },
+                        cover = (opener.optString("coverArt").ifBlank { null } ?: a?.optString("coverArt")?.ifBlank { null } ?: first.optString("coverArt"))
+                            .ifBlank { null }?.let { cover(it) },
                         tracks = list.map { s ->
                             Track(
                                 "nd:" + s.getString("id"), s.optString("title"), s.optInt("duration"), s.optString("artist"), s.optInt("track"), stream(s.getString("id")), s.optInt("playCount"),

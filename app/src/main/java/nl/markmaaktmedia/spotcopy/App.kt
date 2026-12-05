@@ -7,7 +7,12 @@ import nl.markmaaktmedia.markupdate.MarkUpdate
 import nl.markmaaktmedia.markupdate.MarkUpdateConfig
 
 class App : Application(), ImageLoaderFactory {
-    private val images by lazy { ImageLoader.Builder(this).crossfade(180).respectCacheHeaders(false).build() }
+    private val images by lazy {
+        ImageLoader.Builder(this).crossfade(180).respectCacheHeaders(false)
+            // Navidrome's placeholder record counts as no cover: the plain grey square shows instead.
+            .okHttpClient { okhttp3.OkHttpClient.Builder().addInterceptor(CoverPlaceholder).build() }
+            .build()
+    }
 
     override fun onCreate() {
         super.onCreate()
