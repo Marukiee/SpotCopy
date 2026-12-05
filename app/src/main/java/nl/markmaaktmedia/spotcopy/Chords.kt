@@ -18,8 +18,11 @@ data class ChordSheet(
     val capo: Int = 0,
     val lines: List<ChordLine>,
 ) {
-    /** Every chord once, in the order they first come. */
-    val chords: List<String> get() = lines.flatMap { it.chords }.distinct()
+    /**
+     * Every chord once, in the order they first come. A no-chord mark such as [N.C.] or [x2] is not one of the song's
+     * chords (Mark, 2026-12-05), though the sheet still shows it over the words.
+     */
+    val chords: List<String> get() = lines.flatMap { it.chords }.filterNot(UltimateGuitar::isNoise).distinct()
 
     /** No chords at all: nothing to show. */
     val isEmpty: Boolean get() = lines.none { it.chords.isNotEmpty() }
@@ -362,7 +365,7 @@ object UltimateGuitar {
     }
 
     /** What may stand between chords on a chord line: bars, repeats ("x2", "2x"), "N.C.", arrows and dots. */
-    private fun isNoise(token: String): Boolean {
+    internal fun isNoise(token: String): Boolean {
         val lower = token.lowercase()
         if (lower in setOf("|", "||", "/", "//", "-", "--", "%", "n.c.", "nc", "n.c", "...", "..", ">", "->", "(", ")", "*")) return true
         return Regex("^\\(?(x|×)?[0-9]+(x|×)?\\)?$").matches(lower) || Regex("^[|/.:-]+$").matches(lower)

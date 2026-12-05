@@ -45,6 +45,13 @@ class ChordsTest {
         {end_of_tab}
     """.trimIndent()
 
+    @Test fun noChordMarksAreNotTheSongsChords() {
+        // [N.C.] and [x2] stay on the sheet, but are not counted, and don't set the home key.
+        assertEquals(listOf("C", "Dm"), ChordPro.parse("[C]Een [N.C.]twee [Dm]drie [x2]").chords)
+        // Over the words it still stands.
+        assertEquals(listOf("C", "N.C.", "Dm", "x2"), ChordPro.parse("[C]Een [N.C.]twee [Dm]drie [x2]").lines.flatMap { it.chords })
+    }
+
     @Test fun chordPro() {
         val sheet = ChordPro.parse(pro)
         assertEquals("Blue Hour", sheet.title)
