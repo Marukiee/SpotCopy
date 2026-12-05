@@ -336,6 +336,12 @@ final class Library {
         PlayerModel.shared.go(.mix(id))
     }
 
+    /// Autoplay's songs: like the list that played (`seeds`), none of what played lately (`recent`), a new draw each time.
+    func autoplay(seeds: [String], recent: Set<String>, size: Int = 25) -> [Song] {
+        let draw = Recommend.seed(seeds.prefix(4).joined(separator: "|") + "@" + String(Int(Date().timeIntervalSince1970)))
+        return Recommend.autoplay(taste, seeds: seeds, recent: recent, size: size, seed: draw).compactMap(song(id:))
+    }
+
     /// Up to four Daily Mixes made here, when Navidrome has none of today: groups of artists alike each other, the ones you
     /// play most leading, 50 songs each, spread, a new draw every day.
     private func localDailyMixes() -> [Mix] {

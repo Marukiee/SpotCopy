@@ -142,9 +142,20 @@ enum Debug {
         case "playsong":
             // `playsong:<title>` starts that song with the whole library after it.
             if let song = Library.shared.songs.first(where: { $0.title == value }) { model.play(song, in: Library.shared.songs) }
+        case "playlast":
+            // `playlast:<album title>` starts the last song of that album from the album, as a click on it does.
+            if let album = Library.shared.albums.first(where: { $0.title == value }) {
+                let songs = Library.shared.songs(for: .album(album.id))
+                if let last = songs.last { model.play(last, in: songs) }
+            }
+        case "autoplay":
+            model.autoplay = value == "1"
+        case "clearqueue":
+            model.userQueue = []
+            model.upNext = []
         case "playstate":
             // `playstate:<name>` writes whether it plays, where and what, for checks of the sleep timer.
-            let line = "playing=\(model.isPlaying) position=\(String(format: "%.2f", model.position)) duration=\(String(format: "%.2f", model.duration)) song=\(model.current.title) timer=\(SleepTimer.shared.label ?? "off") shuffle=\(model.shuffle) next=\(model.upNext.prefix(4).map(\.title).joined(separator: " | ")) count=\(model.upNext.count)"
+            let line = "playing=\(model.isPlaying) position=\(String(format: "%.2f", model.position)) duration=\(String(format: "%.2f", model.duration)) song=\(model.current.title) timer=\(SleepTimer.shared.label ?? "off") shuffle=\(model.shuffle) next=\(model.upNext.prefix(4).map(\.title).joined(separator: " | ")) count=\(model.upNext.count) autoplaying=\(model.autoplaying) repeat=\(model.repeatMode.rawValue)"
             try? line.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "type":
             // `type:<text>` types into the field that has the typing cursor, as the keyboard does.

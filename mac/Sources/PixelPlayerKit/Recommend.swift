@@ -170,6 +170,42 @@ public enum Recommend {
         return (first.map { [$0.key] } ?? []) + spread.map(\.key)
     }
 
+    /// Autoplay, as Spotify's: when the list that played ends, songs like it play on. The list's artists count by how
+    /// often they are in it, the artists most alike them follow, the more alike the more often, never artists that
+    /// aren't alike while there are songs enough. First songs that are not in the list, then the list's own songs, then
+    /// the rest of the library, so it never stops; never what played lately (`recent`) while there is anything else.
+    public static func autoplay(_ library: Library, seeds: [String], recent: Set<String>, size: Int = 25, seed: UInt64 = 1) -> [String] {
+        var artistOf: [String: String] = [:]
+        for song in library.songs where artistOf[song.key] == nil { artistOf[song.key] = norm(song.artist) }
+        var count: [String: Int] = [:]
+        for key in seeds { if let artist = artistOf[key] { count[artist, default: 0] += 1 } }
+        var weights: [String: Double] = [:]
+        if let most = count.values.max() {
+            // The list's main artists, eight at most: each with the artists alike it.
+            let leading = count.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(8)
+            for (artist, times) in leading {
+                let share = 0.5 + 0.5 * Double(times) / Double(most)
+                weights[artist] = max(weights[artist] ?? 0, share)
+                var alike = library.near(artist, least: 0.3)
+                if alike.count < 3 { alike = library.near(artist, least: 0.2) }
+                for entry in alike { weights[entry.artist] = max(weights[entry.artist] ?? 0, entry.score * share) }
+            }
+        }
+        let inList = Set(seeds)
+        let open = library.songs.filter { !recent.contains($0.key) }
+        let weight: (Song) -> Double = { weights[norm($0.artist)] ?? 0 }
+        var picked = pick(open.filter { !inList.contains($0.key) && weight($0) > 0 }, count: size, seed: seed, weight: weight)
+        func fill(_ more: [Song], salt: UInt64, by weigh: (Song) -> Double) {
+            guard picked.count < size else { return }
+            let taken = Set(picked.map(\.key))
+            picked += pick(more.filter { !taken.contains($0.key) }, count: size - picked.count, seed: seed &+ salt, weight: weigh)
+        }
+        fill(open.filter { inList.contains($0.key) && weight($0) > 0 }, salt: 1, by: weight)
+        fill(open, salt: 2) { _ in 1 }
+        fill(library.songs, salt: 3) { _ in 1 }
+        return spread(picked).map(\.key)
+    }
+
     /// A mix of a group of artists: `size` songs, the ones you like and play a little more often, spread so no artist
     /// comes twice within three songs. The same each day for the same `seed`.
     public static func mix(_ library: Library, artists: [String], size: Int = 50, seed: UInt64 = 1) -> [String] {

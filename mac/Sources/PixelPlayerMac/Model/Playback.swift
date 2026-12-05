@@ -204,6 +204,9 @@ final class Playback {
             start(model.upNext.removeFirst(), automatic: automatic)
         } else if automatic, model.repeatMode == .all, let first = history.first, !first.isSpotify {
             start(first)
+        } else if automatic, model.fillAutoplay(), !model.upNext.isEmpty {
+            // Nothing was waiting (the queue was cleared during the last song): Autoplay goes on now.
+            start(model.upNext.removeFirst(), automatic: automatic)
         } else if automatic {
             report("stopped", positionMs: model.current.seconds * 1000)
             endListen()

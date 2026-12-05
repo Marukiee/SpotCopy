@@ -536,7 +536,8 @@ struct QueueInspector: View {
                     dropEnd("user:end", list: \.userQueue)
                 }
                 if !model.upNext.isEmpty {
-                    QueueHeading(text: model.playingFrom.isEmpty ? "Next up" : "Next from: \(model.playingFrom)")
+                    // Autoplay's songs come under Next up, as in Spotify, not under the list that ended.
+                    QueueHeading(text: model.playingFrom.isEmpty || model.autoplaying ? "Next up" : "Next from: \(model.playingFrom)")
                     ForEach(model.upNext) { song in
                         QueueRow(song: song, remove: { remove(song, from: \.upNext) })
                             .draggable("next:" + song.id) { QueueDragPreview(song: song) }

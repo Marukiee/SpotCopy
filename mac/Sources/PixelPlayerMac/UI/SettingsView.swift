@@ -283,23 +283,33 @@ private struct DeveloperPane: View {
 }
 
 private struct PlaybackPane: View {
+    @Environment(PlayerModel.self) private var model
     @LocalState private var crossfade = false
     @LocalState private var seconds = 4.0
     @LocalState private var normalize = false
     @LocalState private var preset = "Off"
 
     var body: some View {
+        @Bindable var model = model
         Form {
-            Section {
-                Toggle("Crossfade", isOn: $crossfade)
-                LabeledContent("Length") {
-                    HStack {
-                        Slider(value: $seconds, in: 1...12, step: 1).frame(width: 180)
-                        Text("\(Int(seconds)) s").monospacedDigit().frame(width: 32, alignment: .trailing)
-                    }
+            // As Spotify's Listening controls: Autoplay first, the same name and line.
+            Section("Listening controls") {
+                Toggle(isOn: $model.autoplay) {
+                    Text("Autoplay")
+                    Text("Similar songs will play when what you\u{2019}re listening to ends.")
                 }
-                .disabled(!crossfade)
-                Toggle("Normalise volume", isOn: $normalize)
+                // Grey until they work, so nothing here pretends to do something.
+                Group {
+                    Toggle("Crossfade", isOn: $crossfade)
+                    LabeledContent("Length") {
+                        HStack {
+                            Slider(value: $seconds, in: 1...12, step: 1).frame(width: 180)
+                            Text("\(Int(seconds)) s").monospacedDigit().frame(width: 32, alignment: .trailing)
+                        }
+                    }
+                    Toggle("Normalise volume", isOn: $normalize)
+                }
+                .disabled(true)
             }
             Section {
                 Picker("Preset", selection: $preset) {
@@ -310,11 +320,10 @@ private struct PlaybackPane: View {
             } footer: {
                 Text("Crossfade, normalising and the equalizer come in a later version.").foregroundStyle(.secondary)
             }
+            .disabled(true)
         }
-        // Grey until they work, so nothing here pretends to do something.
-        .disabled(true)
         .formStyle(.grouped)
-        .frame(height: 300)
+        .frame(height: 350)
     }
 }
 

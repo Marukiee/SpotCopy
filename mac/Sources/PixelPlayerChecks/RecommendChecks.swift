@@ -80,4 +80,22 @@ func recommendChecks() {
     check(Recommend.tags("Unknown") == [], "unknown is no tag")
     check(Recommend.year("2014-05-02") == 2014 && Recommend.year("") == nil, "a year is read from a date")
     check(Recommend.seed("Song Radio") == Recommend.seed("Song Radio") && Recommend.seed("a") != Recommend.seed("b"), "a seed is the same for the same text")
+
+    // Autoplay after an album: songs like it, none of the album itself, nothing that played lately, no seventies rock.
+    let albumKeys = (1...10).map { "Fjord Kids-1-\($0)" }
+    let played: Set<String> = ["Paper Lanterns-1-1", "Neon Harbour-2-4"]
+    let after = Recommend.autoplay(lib, seeds: albumKeys, recent: Set(albumKeys).union(played), size: 25)
+    let afterArtists = Set(artists(after))
+    check(after.count == 25, "autoplay fills 25 songs")
+    check(Set(after).isDisjoint(with: albumKeys) && Set(after).isDisjoint(with: played), "autoplay plays nothing of the album or what played lately")
+    check(afterArtists.contains("Fjord Kids") && afterArtists.contains("Paper Lanterns"), "autoplay keeps to the artist and the artists alike")
+    check(!afterArtists.contains("The Highway Men") && !afterArtists.contains("Night Brass"), "no seventies rock or jazz after an indie pop album")
+    // A playlist of two kinds goes on with both.
+    let mixed = ["Fjord Kids-1-1", "Fjord Kids-1-2", "Night Brass-1-1", "Night Brass-1-2"]
+    let afterMixed = Set(artists(Recommend.autoplay(lib, seeds: mixed, recent: Set(mixed), size: 25)))
+    check(afterMixed.contains("Night Brass") && afterMixed.contains("Fjord Kids"), "autoplay after a mixed playlist goes on with both kinds")
+    // It never runs dry: with every alike song played lately, it still finds songs, and with everything played too.
+    let indieKeys = library.filter { ["Fjord Kids", "Paper Lanterns", "Neon Harbour", "Cold Tram", "Glitter Club"].contains($0.artist) }.map(\.key)
+    check(Recommend.autoplay(lib, seeds: albumKeys, recent: Set(indieKeys), size: 25).count == 25, "autoplay goes on when the alike songs all played")
+    check(Recommend.autoplay(lib, seeds: albumKeys, recent: Set(library.map(\.key)), size: 25).count == 25, "autoplay goes on when everything played")
 }

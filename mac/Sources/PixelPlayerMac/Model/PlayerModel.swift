@@ -124,7 +124,9 @@ final class PlayerModel {
         walkingHistory = false
     }
     var filter: LibraryFilter = .all
-    var current: Song = Library.shared.isSample ? Sample.nowPlaying : (Library.shared.songs.first ?? Song.nothing)
+    var current: Song = Library.shared.isSample ? Sample.nowPlaying : (Library.shared.songs.first ?? Song.nothing) {
+        didSet { if current.id != oldValue.id { autoplayLater() } }
+    }
     var isPlaying = Library.shared.isSample
     /// Where the song is, in seconds. The sample music starts in the middle of a song, as in the design shots.
     var position: Double = Library.shared.isSample ? 104 : 0
@@ -220,11 +222,67 @@ final class PlayerModel {
         didSet {
             UserDefaults.standard.set(repeatMode.rawValue, forKey: "player.repeat")
             RemoteController.shared.modesChanged()
+            // Repeat wins over Autoplay, as in Spotify: on, Autoplay's songs leave the queue; off again, they come back.
+            if repeatMode == .off { autoplayLater() } else if oldValue == .off { dropAutoplay() }
         }
     }
     /// One click on repeat: off, the list, the song, off.
     func cycleRepeat() {
         repeatMode = switch repeatMode { case .off: .all; case .all: .one; case .one: .off }
+    }
+
+    // MARK: Autoplay
+
+    /// Autoplay, as Spotify's (Settings, Playback): when what you listen to ends, songs like it play on, so the queue
+    /// never runs dry (Mark, 2026-12-06). On at first, as in Spotify. Repeat wins: with it on, the list plays again.
+    var autoplay = UserDefaults.standard.object(forKey: "player.autoplay") as? Bool ?? true {
+        didSet {
+            guard autoplay != oldValue else { return }
+            UserDefaults.standard.set(autoplay, forKey: "player.autoplay")
+            if autoplay { autoplayLater() } else { dropAutoplay() }
+        }
+    }
+    /// The songs Autoplay put in the queue. While they are what follows, the queue shows them under Next up, as Spotify
+    /// does, not under the list that ended.
+    var autoplayIDs: Set<String> = []
+    /// What Autoplay goes by: the songs of the list that played last, as Spotify's "Based on" that list.
+    @ObservationIgnored private var autoplaySeeds: [String] = []
+    @ObservationIgnored private var autoplayPending = false
+
+    /// Whether what follows in the queue came from Autoplay.
+    var autoplaying: Bool { upNext.first.map { autoplayIDs.contains($0.id) } ?? false }
+
+    /// Looks once everything of a change of song is in place: a song that starts with nothing after it gets Autoplay's
+    /// songs at once, so the queue shows them and the speakers and the phone have them before the song ends.
+    func autoplayLater() {
+        guard !autoplayPending else { return }
+        autoplayPending = true
+        Task { @MainActor in
+            autoplayPending = false
+            fillAutoplay()
+        }
+    }
+
+    /// Fills the queue with songs like the list when nothing follows the song that plays. Not with repeat on, and not on
+    /// a speaker taken over (it plays its own queue). True when it put songs in.
+    @discardableResult func fillAutoplay() -> Bool {
+        guard autoplay, repeatMode == .off, !current.id.isEmpty, userQueue.isEmpty, upNext.isEmpty, !queueToRestore,
+              !SonosFollower.shared.active else { return false }
+        let played = Library.shared.isSample ? [] : Playback.shared.history.suffix(300).map(\.id)
+        let songs = Library.shared.autoplay(seeds: autoplaySeeds.isEmpty ? [current.id] : autoplaySeeds,
+                                            recent: Set(played + [current.id]))
+        guard !songs.isEmpty else { return false }
+        autoplayIDs = Set(songs.map(\.id))
+        upNext = songs
+        return true
+    }
+
+    /// Autoplay switched off: its songs leave the queue.
+    private func dropAutoplay() {
+        guard !autoplayIDs.isEmpty else { return }
+        let ids = autoplayIDs
+        autoplayIDs = []
+        upNext.removeAll { ids.contains($0.id) }
     }
     var volume: Double = 60 {
         didSet { Playback.shared.setVolume(volume) }
@@ -321,6 +379,9 @@ final class PlayerModel {
 
     func play(_ song: Song, in context: [Song] = [], remember: Bool = true) {
         playingRoute = remember && !context.isEmpty ? Self.historyRoute(of: context) : nil
+        // A list that starts is what Autoplay goes by when it ends; a song picked from Autoplay's own songs keeps the list.
+        if !autoplayIDs.contains(song.id) { autoplaySeeds = context.isEmpty ? [song.id] : context.prefix(2000).map(\.id) }
+        autoplayIDs = []
         if !context.isEmpty {
             playingFrom = Self.source(of: context)
             takeListShuffle(playingFrom)
@@ -356,6 +417,9 @@ final class PlayerModel {
         var song: Song?
         /// Where it plays from, as a route key, for Recently played.
         var route: String?
+        /// Autoplay's songs in the queue, and the list it goes by.
+        var autoplay: [String]?
+        var seeds: [String]?
     }
 
     /// Which way the last change of song went: 1 on to the next, -1 back. The song in the player comes in from that side.
@@ -380,7 +444,8 @@ final class PlayerModel {
         // While a speaker is taken over its song is not yours to come back to: what was saved before stays.
         guard !Library.shared.isSample, !current.id.isEmpty, !SonosFollower.shared.active else { return }
         let saved = Saved(id: current.id, position: position, userQueue: userQueue.map(\.id), upNext: upNext.prefix(300).map(\.id),
-                          playingFrom: playingFrom, song: current, route: playingRoute?.key)
+                          playingFrom: playingFrom, song: current, route: playingRoute?.key,
+                          autoplay: Array(autoplayIDs), seeds: Array(autoplaySeeds.prefix(500)))
         if let data = try? JSONEncoder().encode(saved) { Store.defaults.set(data, forKey: "player.last") }
     }
 
@@ -396,6 +461,9 @@ final class PlayerModel {
             if let song = library.song(id: saved.id) { current = song }
             userQueue = saved.userQueue.compactMap(library.song(id:))
             upNext = saved.upNext.compactMap(library.song(id:))
+            autoplayIDs = Set(saved.autoplay ?? [])
+            autoplaySeeds = saved.seeds ?? []
+            autoplayLater()
             return
         }
         if let data = Store.defaults.data(forKey: "player.last"), let saved = try? JSONDecoder().decode(Saved.self, from: data),
