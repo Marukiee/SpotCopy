@@ -15,6 +15,10 @@ struct Album: Identifiable, Hashable, Codable {
     /// A drawn cover (sample music) or a cover from the server or the file.
     var art: ArtStyle? = nil
     var coverArtID: String? = nil
+    /// The cover of the album's first song on the server (Navidrome's mf-…, the picture inside that file), for when the
+    /// server has none for the album itself and sends its placeholder: PixelPlayer shows those songs' covers (Mark,
+    /// 2026-12-05).
+    var songCoverID: String? = nil
     var localCover: URL? = nil
     /// A cover on the web (a Spotify song's).
     var coverURL: URL? = nil

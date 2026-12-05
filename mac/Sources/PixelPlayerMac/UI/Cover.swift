@@ -261,7 +261,8 @@ actor CoverCache {
     }
 
     private static func load(_ album: Album, file: URL) async -> NSImage? {
-        if let data = try? Data(contentsOf: file), let image = decoded(data) { return image }
+        // A placeholder kept from before counts as nothing: the song's cover is tried instead.
+        if let data = try? Data(contentsOf: file), !isServerPlaceholder(data), let image = decoded(data) { return image }
         // A local album uses the cover inside its music file, unless the server has one; without one inside,
         // a picture in the album's folder (cover.jpg, folder.jpg and the like).
         if album.coverArtID == nil, let local = album.localCover {
@@ -275,9 +276,33 @@ actor CoverCache {
         }
         var url = album.coverURL
         if url == nil { url = await MainActor.run(body: { Library.shared.coverURL(for: album) }) }
-        guard let url, let (data, _) = try? await URLSession.shared.data(from: url), let image = decoded(data) else { return nil }
+        guard let url, var (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        // Navidrome sends its blue record when it finds no cover for the album, also when the album's files have one
+        // inside: then the first song's own cover, as PixelPlayer shows (Mark, 2026-12-05). Without that either, plain
+        // grey rather than the record.
+        if isServerPlaceholder(data) {
+            guard let songCover = album.songCoverID,
+                  let songURL = await MainActor.run(body: { Library.shared.coverURL(id: songCover) }),
+                  let (songData, _) = try? await URLSession.shared.data(from: songURL), !isServerPlaceholder(songData) else {
+                try? FileManager.default.removeItem(at: file)
+                return nil
+            }
+            data = songData
+        }
+        guard let image = decoded(data) else { return nil }
         try? data.write(to: file, options: .atomic)
         return image
+    }
+
+    /// Navidrome's picture for an album without a cover: a blue record, 1024 by 1024 in WebP, the same whatever size is
+    /// asked for (a real cover comes back at the size asked, as JPEG or PNG).
+    static func isServerPlaceholder(_ data: Data) -> Bool {
+        guard data.count > 12, data.prefix(4) == Data("RIFF".utf8), data[8..<12] == Data("WEBP".utf8),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { return false }
+        return width == 1024 && height == 1024
     }
 
     /// The picture decoded here, off the main thread: an image read from a file is otherwise decoded when it is first

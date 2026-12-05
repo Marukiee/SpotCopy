@@ -819,9 +819,18 @@ final class Library {
             for byte in id.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
             return tints[Int(hash % UInt64(tints.count))]
         }
+        // Each album's first song (by disc and track) with a cover of its own on the server.
+        var firstSongs: [String: SubsonicSong] = [:]
+        for song in serverSongs {
+            guard let albumID = song.albumId, song.coverArt != nil else { continue }
+            if let first = firstSongs[albumID], (first.discNumber ?? 1, first.track ?? .max) <= (song.discNumber ?? 1, song.track ?? .max) { continue }
+            firstSongs[albumID] = song
+        }
         func makeAlbum(_ album: SubsonicAlbum) -> Album {
-            Album(id: album.id, title: album.name, artist: album.artist ?? "Unknown artist", year: album.year ?? 0, genre: album.genre ?? "",
-                  coverArtID: album.coverArt ?? album.id, tint: tint(album.id))
+            let cover = album.coverArt ?? album.id
+            let songCover = firstSongs[album.id]?.coverArt
+            return Album(id: album.id, title: album.name, artist: album.artist ?? "Unknown artist", year: album.year ?? 0, genre: album.genre ?? "",
+                         coverArtID: cover, songCoverID: songCover == cover ? nil : songCover, tint: tint(album.id))
         }
         let albumByID = Dictionary(serverAlbums.map { ($0.id, makeAlbum($0)) }, uniquingKeysWith: { first, _ in first })
         let relative = RelativeDateTimeFormatter()
@@ -965,8 +974,13 @@ final class Library {
 
     /// The cover image address for an album from the server.
     func coverURL(for album: Album, size: Int = 600) -> URL? {
-        guard let client, let id = album.coverArtID else { return nil }
-        return client.coverArtURL(id: id, size: size)
+        guard let id = album.coverArtID else { return nil }
+        return coverURL(id: id, size: size)
+    }
+
+    /// The address of a cover on the server by its id (an album's al-… or a song's mf-…).
+    func coverURL(id: String, size: Int = 600) -> URL? {
+        client?.coverArtURL(id: id, size: size)
     }
 }
 
