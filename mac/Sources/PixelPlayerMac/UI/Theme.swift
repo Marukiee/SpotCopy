@@ -73,6 +73,8 @@ enum PP {
     })
     /// The page panel: Spotify's #121212 in dark, white in light.
     static let page = adaptive(0xFFFFFF, 0x121212)
+    /// Where a cover is still on its way: a plain grey, as Spotify's #282828, no colour and no note (Mark, 2026-12-05).
+    static let coverWait = adaptive(0xE3E3E3, 0x282828)
     static let surface = adaptive(0xF0F2FD, 0x1A1C23)
     static let surfaceHigh = adaptive(0xE5E8F7, 0x242733)
     static let ink = adaptive(0x1A1B21, 0xE4E2EA)

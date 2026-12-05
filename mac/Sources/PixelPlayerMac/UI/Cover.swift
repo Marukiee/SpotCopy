@@ -193,22 +193,32 @@ extension Album {
 struct RemoteCover: View {
     let album: Album
     @LocalState private var image: NSImage?
+    /// Which cover `image` is, so a row that shows another album meanwhile never shows the one before.
+    @LocalState private var imageKey: String?
 
     var body: some View {
+        let key = CoverCache.key(for: album)
         // A cover already in memory shows at once, also in a picture made in one go (the one under the pointer while a
         // song is dragged), where the loading below never gets its turn.
-        let shown = CoverCache.shared.cached(for: album) ?? image
+        let shown = CoverCache.shared.cached(for: album) ?? (imageKey == key ? image : nil)
         ZStack {
-            LinearGradient(colors: [Color(hex: album.tint), Color(hex: album.tint).opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            // Until it is there, and for an album without one: plain grey, as Spotify. The coloured square with a note
+            // looked like a page still being made at every start (Mark, 2026-12-05).
+            PP.coverWait
             if let shown {
                 Image(nsImage: shown).resizable().scaledToFill()
-            } else {
-                // Never bigger than the cover: 28 pt on a big one, smaller on a small one.
-                Image(systemName: "music.note").resizable().scaledToFit()
-                    .frame(maxWidth: 28, maxHeight: 28).padding(6).foregroundStyle(.white.opacity(0.6))
+                    .transition(.opacity)
             }
         }
-        .task(id: album.id) { image = await CoverCache.shared.image(for: album) }
+        .task(id: key) {
+            guard CoverCache.shared.cached(for: album) == nil else { return }
+            let found = await CoverCache.shared.image(for: album)
+            // A cover that comes in later fades in quickly over the grey; one already in memory just stands there.
+            withAnimation(Motion.fade) {
+                image = found
+                imageKey = key
+            }
+        }
     }
 }
 
@@ -232,31 +242,50 @@ actor CoverCache {
         return url
     }()
 
+    /// Covers being loaded now, so the rows of one album wait for the same one rather than each loading it.
+    private var loading: [String: Task<NSImage?, Never>] = [:]
+
+    /// Loads a cover from the cache on disk, the music file or the server. Several load at once (at the first start a
+    /// page asks for dozens), each decoded off the main thread, so drawing it the first time costs nothing.
     func image(for album: Album) async -> NSImage? {
         let key = Self.key(for: album)
         if let image = cached(for: album) { return image }
+        if let task = loading[key] { return await task.value }
         let file = folder.appendingPathComponent(key.replacingOccurrences(of: "/", with: "_") + ".img")
-        if let image = NSImage(contentsOf: file) { keep(image, key); return image }
+        let task = Task.detached(priority: .userInitiated) { await Self.load(album, file: file) }
+        loading[key] = task
+        let image = await task.value
+        loading[key] = nil
+        if let image { keep(image, key) }
+        return image
+    }
+
+    private static func load(_ album: Album, file: URL) async -> NSImage? {
+        if let data = try? Data(contentsOf: file), let image = decoded(data) { return image }
         // A local album uses the cover inside its music file, unless the server has one; without one inside,
         // a picture in the album's folder (cover.jpg, folder.jpg and the like).
         if album.coverArtID == nil, let local = album.localCover {
             var data = await LocalScanner.artwork(of: local.path)
-            if data.flatMap(NSImage.init(data:)) == nil, let picture = LocalScanner.folderArtwork(near: local.path) {
+            if data.flatMap(decoded) == nil, let picture = LocalScanner.folderArtwork(near: local.path) {
                 data = try? Data(contentsOf: picture)
             }
-            if let data, let image = NSImage(data: data) {
-                try? data.write(to: file, options: .atomic)
-                keep(image, key)
-                return image
-            }
-            return nil
+            guard let data, let image = decoded(data) else { return nil }
+            try? data.write(to: file, options: .atomic)
+            return image
         }
         var url = album.coverURL
         if url == nil { url = await MainActor.run(body: { Library.shared.coverURL(for: album) }) }
-        guard let url,
-              let (data, _) = try? await URLSession.shared.data(from: url), let image = NSImage(data: data) else { return nil }
+        guard let url, let (data, _) = try? await URLSession.shared.data(from: url), let image = decoded(data) else { return nil }
         try? data.write(to: file, options: .atomic)
-        keep(image, key)
         return image
+    }
+
+    /// The picture decoded here, off the main thread: an image read from a file is otherwise decoded when it is first
+    /// drawn, on the main thread.
+    private static func decoded(_ data: Data) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let picture = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        else { return NSImage(data: data) }
+        return NSImage(cgImage: picture, size: NSSize(width: picture.width, height: picture.height))
     }
 }
