@@ -556,6 +556,13 @@ struct QueueInspector: View {
             .padding(.bottom, 90)
         }
         .scrollIndicators(.automatic)
+        // A song let go anywhere else in the queue (between rows, on a heading) stays where it was, and the drop counts:
+        // a drop nothing takes makes macOS slide the little label back to where it came from before it goes, which
+        // looked like it hung on after letting go (Mark, 2026-12-06).
+        .dropDestination(for: String.self) { items, _ in
+            dropTarget = nil
+            return items.first.map { $0.hasPrefix("user:") || $0.hasPrefix("next:") } ?? false
+        }
         .animation(Motion.panel, value: model.userQueue)
         .animation(Motion.panel, value: model.upNext)
     }
@@ -566,7 +573,9 @@ struct QueueInspector: View {
         guard let payload, let colon = payload.firstIndex(of: ":") else { return false }
         let from: ReferenceWritableKeyPath<PlayerModel, [Song]> = payload.hasPrefix("user:") ? \.userQueue : \.upNext
         let id = String(payload[payload.index(after: colon)...])
-        guard id != target?.id, let song = model[keyPath: from].first(where: { $0.id == id }) else { return false }
+        // Let go on itself: nothing moves, but the drop counts, so the label goes at once.
+        if id == target?.id { return true }
+        guard let song = model[keyPath: from].first(where: { $0.id == id }) else { return false }
         // A short, firm move into place: a slow spring here made the drop feel sluggish.
         withAnimation(.easeOut(duration: 0.18)) {
             model[keyPath: from].removeAll { $0.id == id }
