@@ -139,6 +139,8 @@ struct TopBar: View {
         // As tall as the band the traffic lights are moved into, so all of them share one centre line.
         .frame(height: Self.height)
         .frame(maxWidth: .infinity)
+        // A double click anywhere on the empty band zooms the window, as on a title bar; a press drags it.
+        .background(WindowBand())
         .background(TrafficLightsPlacer().frame(width: 0, height: 0))
     }
 }

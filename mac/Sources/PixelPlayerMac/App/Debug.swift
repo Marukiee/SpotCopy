@@ -346,6 +346,21 @@ enum Debug {
             // Puts the typing cursor in the search field, as ⌘L does.
             model.searchRequest += 1
             try? await Task.sleep(for: .seconds(0.4))
+        case "doubleclick":
+            // `doubleclick:<x>:<y>` sends a double click through the window at that point (in points at 100%).
+            if let window = mainWindow(), let content = window.contentView, parts.count > 2, let x = Double(parts[1]), let y = Double(parts[2]) {
+                let zoom = ZoomLevel.shared.value
+                let location = NSPoint(x: x * zoom, y: content.bounds.height - y * zoom)
+                for clicks in [1, 2] {
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        if let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1) {
+                            NSApp.postEvent(event, atStart: false)
+                        }
+                    }
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
         case "rightclick", "leftclick":
             // `rightclick:<x>:<y>` sends a real click through the window at that point (in points at 100%), as the mouse
             // would: for checking what a right click opens and what a click outside a menu does.

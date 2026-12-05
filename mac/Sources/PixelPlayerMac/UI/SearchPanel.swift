@@ -91,6 +91,9 @@ final class SearchPanel {
         close()
         holding = false
         model.searchText = text
+        // Searched from the lyrics: the results take their place, as Spotify's (a song picked keeps them, an album or
+        // artist opens its page through go, which closes them too).
+        if model.fullPlayer { model.setFullPlayer(false) }
     }
 
     /// Esc, or a pick: the panel goes and the typing ends.

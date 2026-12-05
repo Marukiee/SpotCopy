@@ -749,11 +749,21 @@ struct TrackListPage: View {
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in ListPlace.shared.y = y }
         .onAppear {
             // Back from the lyrics: where it was, not the top (Mark, 2026-12-04).
-            if let y = ListPlace.shared.comingBack(to: model.route) { position.scrollTo(y: y) }
+            // The search in the list, its genre chip and its place come back with it (Mark, 2026-12-05).
+            if let back = ListPlace.shared.comingBack(to: model.route) {
+                filterText = back.filter
+                searching = back.searching
+                genre = back.genre
+                alternative = back.alternative
+                if back.y > 0 { position.scrollTo(y: back.y) }
+            }
         }
         .onDisappear {
             ListScroll.shared.moving = false
-            if model.fullPlayer { ListPlace.shared.leave(model.route) }
+            if model.fullPlayer {
+                ListPlace.shared.leave(ListPlace.Left(route: model.route, y: ListPlace.shared.y, filter: filterText, searching: searching,
+                                                      genre: genre, alternative: alternative))
+            }
         }
         .onChange(of: model.debugScroll) { _, y in if y >= 0 { position.scrollTo(y: y) } }
         .onScrollGeometryChange(for: ScrolledPast.self) { geometry in
@@ -1414,22 +1424,33 @@ final class ScrolledFlags {
     var columns = false
 }
 
-/// Where the list page was scrolled when the lyrics opened over it, so closing them comes back there: the page is built
-/// anew then, and started at the top (Mark, 2026-12-04).
+/// How the list page was left when the lyrics opened over it: where it was scrolled, and what was searched or filtered
+/// in it. Closing the lyrics builds the page anew, which started at the top with the whole list (Mark, 2026-12-04 and
+/// 2026-12-05: a song searched for and started, then the lyrics, and the search was gone).
 @MainActor
 final class ListPlace {
     static let shared = ListPlace()
     /// How far the list on screen is scrolled now.
     var y: CGFloat = 0
-    private var left: (route: Route, y: CGFloat)?
 
-    func leave(_ route: Route) { left = (route, y) }
+    struct Left {
+        var route: Route
+        var y: CGFloat
+        var filter: String
+        var searching: Bool
+        var genre: String?
+        var alternative: String?
+    }
 
-    /// The place to scroll back to, once, when it is that page coming back.
-    func comingBack(to route: Route) -> CGFloat? {
+    private var left: Left?
+
+    func leave(_ left: Left) { self.left = left }
+
+    /// How to come back, once, when it is that page coming back.
+    func comingBack(to route: Route) -> Left? {
         defer { left = nil }
-        guard let left, left.route == route, left.y > 0 else { return nil }
-        return left.y
+        guard let left, left.route == route else { return nil }
+        return left
     }
 }
 

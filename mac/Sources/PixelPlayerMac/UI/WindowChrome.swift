@@ -87,6 +87,36 @@ final class TrafficLights: NSObject {
     }
 }
 
+/// The empty part of the band at the top, behind back and forward, Home, the search field and the account. macOS only
+/// treats the top of it as the title bar, so a double click there zoomed the window and one lower down did nothing (Mark,
+/// 2026-12-05). This view takes the whole band: a double click does what System Settings › Desktop & Dock says for a title
+/// bar, and a press drags the window.
+struct WindowBand: NSViewRepresentable {
+    final class Band: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            // A scripted click has no real button to let go of, so the drag would wait for ever.
+            guard event.clickCount == 2 else { if !Debug.active { window.performDrag(with: event) }; return }
+            Self.titleBarDoubleClick(window)
+        }
+
+        /// What a double click on a title bar does by System Settings › Desktop & Dock: zoom (fill the screen, the
+        /// default), minimise, or nothing.
+        static func titleBarDoubleClick(_ window: NSWindow) {
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+            case "Minimize": window.performMiniaturize(nil)
+            case "None", "Do Nothing": break
+            default: window.performZoom(nil)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Band { Band() }
+    func updateNSView(_ nsView: Band, context: Context) {}
+}
+
 /// Hands the window a view lives in to `TrafficLights`, once.
 struct TrafficLightsPlacer: NSViewRepresentable {
     final class Holder: NSView {
