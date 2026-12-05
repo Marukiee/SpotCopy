@@ -53,7 +53,7 @@ object Lyrics {
         known[item.key] = State.Looking
         scope.launch {
             val text = withContext(Dispatchers.IO) { runCatching { find(item) }.getOrNull() }
-            known[item.key] = text?.let(::parse)?.takeIf { it.lines.isNotEmpty() }?.let(State::Found) ?: State.None
+            known[item.key] = text?.let(::parse)?.let(::mendingLostBreaks)?.takeIf { it.lines.isNotEmpty() }?.let(State::Found) ?: State.None
         }
         return State.Looking
     }
@@ -96,6 +96,39 @@ object Lyrics {
         }
         return if (synced.isNotEmpty()) Words(synced.sortedBy { it.ms }, true) else Words(plain.dropWhile { it.text.isEmpty() }.dropLastWhile { it.text.isEmpty() }, false)
     }
+
+    /**
+     * Lines whose break got lost in the source put apart again (two lines glued as "...on the harbour wallNeon fading...",
+     * as in the lyrics inside one of Mark's files; Mark, 2026-12-05). A small letter right before a capital splits a line
+     * only when one half is a line of its own elsewhere in the song, so a name such as McCartney stays whole. Compared
+     * without case, accents or punctuation. The second half is sung halfway to the next later line, 2 s later at the end.
+     * The same as the Mac (Lyrics.mendingLostBreaks).
+     */
+    fun mendingLostBreaks(words: Words): Words {
+        val lines = words.lines
+        val known = lines.map { fold(it.text) }.filter { it.isNotEmpty() }.toSet()
+        val out = ArrayList<Line>(lines.size + 2)
+        lines.forEachIndexed { i, line ->
+            val cut = lostBreak(line.text, known)
+            if (cut == null) { out += line; return@forEachIndexed }
+            out += Line(line.ms, line.text.substring(0, cut).trim())
+            val ms = if (!words.synced) 0L else lines.drop(i + 1).firstOrNull { it.ms > line.ms }?.let { (line.ms + it.ms) / 2 } ?: (line.ms + 2000)
+            out += Line(ms, line.text.substring(cut).trim())
+        }
+        // Stable, so a later line with the glued one's time doesn't come after the second half.
+        return if (out.size == lines.size) words else words.copy(lines = if (words.synced) out.sortedBy { it.ms } else out)
+    }
+
+    /** Where a lost line break is in a line, if it has one: see [mendingLostBreaks]. */
+    internal fun lostBreak(text: String, known: Set<String>): Int? {
+        for (k in 1 until text.length) {
+            if (text[k - 1].isLowerCase() && text[k].isUpperCase() &&
+                (fold(text.substring(0, k)) in known || fold(text.substring(k)) in known)) return k
+        }
+        return null
+    }
+
+    private fun fold(text: String) = foldWords(text).joinToString(" ")
 
     private fun embedded(context: Context, item: Item): String? =
         context.contentResolver.openInputStream(item.track.uri.toUri())?.use { input ->
