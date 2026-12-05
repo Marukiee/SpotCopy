@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.7.2",
+    "date": "2026-12-05",
+    "en": {
+      "title": "Covers that show up",
+      "new": [
+        "Covers from your phone's files first",
+        "Album covers from the songs themselves",
+        "No more Navidrome placeholder record"
+      ]
+    },
+    "nl": {
+      "title": "Hoezen die wel verschijnen",
+      "new": [
+        "Hoezen eerst uit je eigen bestanden",
+        "Albumhoezen uit de nummers zelf",
+        "Geen Navidrome-plaat meer als hoes"
+      ]
+    }
+  },
+  {
     "version": "0.7.1",
     "date": "2026-12-05",
     "en": {
