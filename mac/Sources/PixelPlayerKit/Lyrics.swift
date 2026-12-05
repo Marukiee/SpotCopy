@@ -23,6 +23,42 @@ public struct Lyrics: Equatable, Sendable {
     public var isSynced: Bool { lines.contains { $0.time != nil } }
     public var isEmpty: Bool { !lines.contains { !$0.text.isEmpty } }
 
+    /// The lines whose break got lost in the source put apart again: "Jag kommer dö när jag är ungDet är inte lätt att
+    /// leva" in the lyrics inside the file (Thomas Stenström, live in Uppsala; Mark, 2026-12-05). A small letter right
+    /// before a capital splits a line only when one half is a line of its own elsewhere in the song, so a name such as
+    /// McCartney stays whole. The second half is sung halfway to the next line.
+    public func mendingLostBreaks() -> Lyrics {
+        let known = Set(lines.map { Self.fold($0.text) }.filter { !$0.isEmpty })
+        var out: [Line] = []
+        for (i, line) in lines.enumerated() {
+            guard let cut = Self.lostBreak(in: line.text, known: known) else { out.append(line); continue }
+            out.append(Line(time: line.time, text: String(line.text[..<cut]).trimmingCharacters(in: .whitespaces)))
+            let next = line.time.flatMap { time in lines[(i + 1)...].lazy.compactMap(\.time).first { $0 > time } }
+            let time = line.time.map { start in next.map { (start + $0) / 2 } ?? start + 2 }
+            out.append(Line(time: time, text: String(line.text[cut...]).trimmingCharacters(in: .whitespaces)))
+        }
+        return out.count == lines.count ? self : Lyrics(lines: out)
+    }
+
+    /// Where a lost line break is in a line, if it has one: see `mendingLostBreaks`.
+    static func lostBreak(in text: String, known: Set<String>) -> String.Index? {
+        var previous: Character?
+        for index in text.indices {
+            let letter = text[index]
+            defer { previous = letter }
+            guard let before = previous, before.isLowercase, letter.isUppercase else { continue }
+            if known.contains(fold(String(text[..<index]))) || known.contains(fold(String(text[index...]))) { return index }
+        }
+        return nil
+    }
+
+    /// A line as compared: small letters, no accents, only letters, figures and single spaces.
+    static func fold(_ text: String) -> String {
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        let spaced = String(folded.map { (letter: Character) -> Character in letter.isLetter || letter.isNumber ? letter : " " })
+        return spaced.split(separator: " ").joined(separator: " ")
+    }
+
     /// The line sung at a moment: the last one that has started. Nil before the first line and for plain lyrics.
     public func index(at seconds: Double) -> Int? {
         var found: Int?
