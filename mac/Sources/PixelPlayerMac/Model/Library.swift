@@ -826,11 +826,23 @@ final class Library {
             if let first = firstSongs[albumID], (first.discNumber ?? 1, first.track ?? .max) <= (song.discNumber ?? 1, song.track ?? .max) { continue }
             firstSongs[albumID] = song
         }
+        serverKeys = serverSongs.map(Library.key(for:))
+        let index = FavoriteIndex(server: serverKeys)
+        // A music file on this Mac for each server album that has one there: the cover inside it comes first, before
+        // the server's (Mark, 2026-12-05).
+        let serverSongByID = Dictionary(serverSongs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var localFiles: [String: URL] = [:]
+        for track in localTracks {
+            let key = TrackKey(id: "local:" + track.relativePath, title: track.title, artist: track.artist, album: track.album,
+                               durationMs: track.durationMs)
+            guard let twin = index.serverID(for: key), let albumID = serverSongByID[twin]?.albumId, localFiles[albumID] == nil else { continue }
+            localFiles[albumID] = URL(fileURLWithPath: track.path)
+        }
         func makeAlbum(_ album: SubsonicAlbum) -> Album {
             let cover = album.coverArt ?? album.id
             let songCover = firstSongs[album.id]?.coverArt
             return Album(id: album.id, title: album.name, artist: album.artist ?? "Unknown artist", year: album.year ?? 0, genre: album.genre ?? "",
-                         coverArtID: cover, songCoverID: songCover == cover ? nil : songCover, tint: tint(album.id))
+                         coverArtID: cover, songCoverID: songCover == cover ? nil : songCover, localCover: localFiles[album.id], tint: tint(album.id))
         }
         let albumByID = Dictionary(serverAlbums.map { ($0.id, makeAlbum($0)) }, uniquingKeysWith: { first, _ in first })
         let relative = RelativeDateTimeFormatter()
@@ -849,8 +861,6 @@ final class Library {
                         lastPlayed: song.played.flatMap { iso.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }?.timeIntervalSince1970)
         }
         let server = serverSongs.map(makeSong)
-        serverKeys = serverSongs.map(Library.key(for:))
-        let index = FavoriteIndex(server: serverKeys)
         let serverByID = Dictionary(server.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         // Local files: albums by album name and artist, borrowing the server's album (and cover) when it is the same one.

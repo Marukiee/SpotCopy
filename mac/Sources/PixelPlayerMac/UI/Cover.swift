@@ -228,7 +228,8 @@ actor CoverCache {
     /// The covers in memory, also readable at once from a view (NSCache is safe from any thread).
     private nonisolated(unsafe) let quick = NSCache<NSString, NSImage>()
 
-    nonisolated static func key(for album: Album) -> String { album.coverArtID ?? album.localCover?.path ?? album.id }
+    /// The music file on this Mac first, then the server's cover: the one that is shown is the one it is kept by.
+    nonisolated static func key(for album: Album) -> String { album.localCover?.path ?? album.coverArtID ?? album.id }
 
     /// A cover that is already in memory, without waiting.
     nonisolated func cached(for album: Album) -> NSImage? { quick.object(forKey: Self.key(for: album) as NSString) }
@@ -263,16 +264,18 @@ actor CoverCache {
     private static func load(_ album: Album, file: URL) async -> NSImage? {
         // A placeholder kept from before counts as nothing: the song's cover is tried instead.
         if let data = try? Data(contentsOf: file), !isServerPlaceholder(data), let image = decoded(data) { return image }
-        // A local album uses the cover inside its music file, unless the server has one; without one inside,
-        // a picture in the album's folder (cover.jpg, folder.jpg and the like).
-        if album.coverArtID == nil, let local = album.localCover {
+        // An album with a music file on this Mac takes the cover inside it first, or a picture in its folder (cover.jpg,
+        // folder.jpg and the like), and only without those the server's (Mark, 2026-12-05: "eerst die pakt").
+        if let local = album.localCover {
             var data = await LocalScanner.artwork(of: local.path)
             if data.flatMap(decoded) == nil, let picture = LocalScanner.folderArtwork(near: local.path) {
                 data = try? Data(contentsOf: picture)
             }
-            guard let data, let image = decoded(data) else { return nil }
-            try? data.write(to: file, options: .atomic)
-            return image
+            if let data, let image = decoded(data) {
+                try? data.write(to: file, options: .atomic)
+                return image
+            }
+            if album.coverArtID == nil { return nil }
         }
         var url = album.coverURL
         if url == nil { url = await MainActor.run(body: { Library.shared.coverURL(for: album) }) }
