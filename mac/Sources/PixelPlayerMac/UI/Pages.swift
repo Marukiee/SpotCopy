@@ -2120,11 +2120,16 @@ struct ListSearch: View {
                     .frame(width: 170)
                     .focused($focused)
                     .onExitCommand { withAnimation(Motion.panel) { open = false }; text = "" }
-                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    // In from the right edge of the box as it grows to the left, out the same way: the words go along
+                    // with the magnifier, both ways the same. From the left they ran through the magnifier, the other
+                    // way than the box (Mark, 2026-12-05).
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .padding(.trailing, open ? 10 : 0)
         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(open ? 0.1 : 0)))
+        // The words only show inside the box, never over the sort menu beside it.
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }
 
