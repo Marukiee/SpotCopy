@@ -81,10 +81,11 @@ public struct ChordSheet: Equatable, Sendable {
         self.lines = lines
     }
 
-    /// Every chord once, in the order they first come.
+    /// Every chord once, in the order they first come. N.C. (no chord), a repeat or a bar put in brackets is no chord: it
+    /// stood among the chords under the song's title (Mark, 2026-12-05).
     public var chords: [String] {
         var seen = Set<String>()
-        return lines.flatMap(\.chords).filter { seen.insert($0).inserted }
+        return lines.flatMap(\.chords).filter { !UltimateGuitar.isNoise($0) && seen.insert($0).inserted }
     }
 
     /// No chords at all: nothing to show.

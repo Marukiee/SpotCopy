@@ -337,7 +337,7 @@ final class ChordsModel {
 
     func sheet(for song: Song) -> ChordSheet? {
         if Library.shared.isSample, song.title == "Blue Hour", entries.isEmpty {
-            return ChordPro.parse(samplePause ? sampleChordPro.replacingOccurrences(of: "{comment: Chorus}", with: "{comment: Instrumental}\n[C] [G] [Am] [F]\n\n{comment: Chorus}") : sampleChordPro)
+            return ChordPro.parse(samplePause ? sampleChordPro.replacingOccurrences(of: "{comment: Chorus}", with: "{comment: Instrumental}\n[C] [G] [Am] [F] [N.C.]\n\n{comment: Chorus}") : sampleChordPro)
         }
         return entry(for: song)?.sheet
     }

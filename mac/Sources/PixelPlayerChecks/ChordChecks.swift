@@ -54,6 +54,7 @@ func chordChecks() {
     check(sheet.lines.last?.kind == .tab && sheet.lines.last?.text == "e|-----0---|", "tab lines stay as they are")
     check(!sheet.lines.contains { $0.text.contains("remark") }, "remarks are left out")
     check(sheet.chords == ["G", "D", "Em", "C"], "every chord once, in order")
+    check(ChordPro.parse("[C]Een [N.C.]twee [Dm]drie [x2]").chords == ["C", "Dm"], "N.C. and a repeat in brackets are not among the chords")
     check(ChordPro.parse(ChordPro.format(sheet)) == sheet, "written out and read back, the sheet is the same")
 
     // Capo and transposing.
