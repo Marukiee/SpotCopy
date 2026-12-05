@@ -11,6 +11,12 @@ class App : Application(), ImageLoaderFactory {
         ImageLoader.Builder(this).crossfade(180).respectCacheHeaders(false)
             // Navidrome's placeholder record counts as no cover: the plain grey square shows instead.
             .okHttpClient { okhttp3.OkHttpClient.Builder().addInterceptor(CoverPlaceholder).build() }
+            // The cover inside the file on this phone first, Navidrome's only when it has none.
+            .components {
+                add(PhoneFirst.Map)
+                add(PhoneFirst.Key)
+                add(PhoneFirst.Fetch.Factory())
+            }
             .build()
     }
 

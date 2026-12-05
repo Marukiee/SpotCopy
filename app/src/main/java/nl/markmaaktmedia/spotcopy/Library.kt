@@ -29,6 +29,28 @@ object Lib {
     val albums: List<Album> by derivedStateOf { (if (Prefs.local) local else emptyList()) + if (!Navidrome.library || Prefs.offline) emptyList() else Navidrome.albums.filter { norm(it.title) + "|" + norm(it.artist) !in localAlbumKeys } }
     private val byKey: Map<String, Item> by derivedStateOf { (local + Navidrome.albums).flatMap(::items).associateBy { it.key } }
 
+    /**
+     * A cover the file on this phone has first, Navidrome's only when there is none (Mark, 2026-12-05, as on the Mac): a
+     * server album also on the phone shows the phone's cover, wherever it shows (playlists, search, the player); an album
+     * on the phone whose file has no cover shows the server's. Null when the album is only in one place. Used by the
+     * image loader ([PhoneFirst]), so every cover follows it.
+     */
+    fun phoneFirst(cover: Any): PhoneFirst? = when (cover) {
+        is String -> phoneCoverOf[cover]?.let { PhoneFirst(it, cover) }
+        is android.net.Uri -> serverCoverOf[cover.toString()]?.let { PhoneFirst(cover, it) }
+        else -> null
+    }
+    /** A server album's cover address, to the cover of its copy on the phone. */
+    private val phoneCoverOf: Map<String, android.net.Uri> by derivedStateOf {
+        val phone = local.mapNotNull { a -> (a.cover as? android.net.Uri)?.let { keyOf(a) to it } }.toMap()
+        Navidrome.albums.mapNotNull { a -> (a.cover as? String)?.let { c -> phone[keyOf(a)]?.let { c to it } } }.toMap()
+    }
+    /** A phone album's cover, to the cover address of the same album on the server. */
+    private val serverCoverOf: Map<String, String> by derivedStateOf {
+        val server = Navidrome.albums.mapNotNull { a -> (a.cover as? String)?.let { keyOf(a) to it } }.toMap()
+        local.mapNotNull { a -> (a.cover as? android.net.Uri)?.let { c -> server[keyOf(a)]?.let { c.toString() to it } } }.toMap()
+    }
+
     /** The phone's copy of a song when there is one (a server song you also have here), else the song itself. */
     fun here(item: Item): Item = if (item.album.local) item else localByName[norm(item.track.title) + "|" + norm(item.track.artist)] ?: item
 
