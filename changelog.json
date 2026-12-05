@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.7.1",
+    "date": "2026-12-05",
+    "en": {
+      "title": "Chords and lyrics, tidier",
+      "new": [
+        "Solos take the place of ♪",
+        "Glued lyric lines split again",
+        "N.C. no longer counts as chord"
+      ]
+    },
+    "nl": {
+      "title": "Akkoorden en songteksten netter",
+      "new": [
+        "Solo's staan op de plek van ♪",
+        "Aan elkaar geplakte regels weer gesplitst",
+        "N.C. telt niet meer als akkoord"
+      ]
+    }
+  },
+  {
     "version": "0.7.0",
     "date": "2026-12-02",
     "en": {
