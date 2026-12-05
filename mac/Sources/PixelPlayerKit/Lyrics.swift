@@ -23,8 +23,8 @@ public struct Lyrics: Equatable, Sendable {
     public var isSynced: Bool { lines.contains { $0.time != nil } }
     public var isEmpty: Bool { !lines.contains { !$0.text.isEmpty } }
 
-    /// The lines whose break got lost in the source put apart again: "Jag kommer dö när jag är ungDet är inte lätt att
-    /// leva" in the lyrics inside the file (Thomas Stenström, live in Uppsala; Mark, 2026-12-05). A small letter right
+    /// The lines whose break got lost in the source put apart again: two lines run together as "We walk along the
+    /// riverPaper lanterns in the rain", as in the lyrics inside one of Mark's files (2026-12-05). A small letter right
     /// before a capital splits a line only when one half is a line of its own elsewhere in the song, so a name such as
     /// McCartney stays whole. The second half is sung halfway to the next line.
     public func mendingLostBreaks() -> Lyrics {
