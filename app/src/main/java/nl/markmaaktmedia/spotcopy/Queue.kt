@@ -217,6 +217,17 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
             ) {
                 CompositionLocalProvider(LocalOverscrollFactory provides null) {
                     LazyColumn(Modifier.fillMaxSize().nestedScroll(nested), state = list, contentPadding = PaddingValues(bottom = 130.dp)) {
+                        // A taken-over speaker's own queue (Keep playing this): its songs after the one that plays. A tap
+                        // plays one there; nothing to drag, swipe or edit, as the queue belongs to the app that filled it.
+                        val theirs = if (Sonos.following) Sonos.followNext else emptyList()
+                        if (theirs.isNotEmpty()) {
+                            val songs = Sonos.followQueue
+                            itemsIndexed(theirs, key = { _, i -> "speaker#$i" }) { _, i ->
+                                val q = songs.getOrNull(i) ?: return@itemsIndexed
+                                QueueRow(q, false, false, handle = false, modifier = Modifier.animateItem(fadeInSpec = tween(120), placementSpec = tween(250, delayMillis = 120, easing = EaseInOut), fadeOutSpec = tween(120)), onClick = { Sonos.followJump(i) })
+                            }
+                            return@LazyColumn
+                        }
                         if (next.isEmpty()) item(key = "empty") {
                             Txt(Sonos.playsOn?.let { "$it." } ?: "Nothing after this song.", 14f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = C.sub)
                         }
@@ -275,9 +286,9 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                     Txt(if (e) "Edit queue" else "Queue", 20f, Modifier.padding(start = 16.dp, top = 23.6.dp), weight = Bold)
                 }
                 AnimatedVisibility(!editing, enter = fadeIn(tween(200)), exit = fadeOut(tween(150)), modifier = Modifier.padding(start = 16.dp, end = 120.dp, top = 50.dp)) {
-                    val from = Now.from?.let(Lib::find)?.title ?: item.album.title
+                    val from = if (Sonos.following) Sonos.followSource.label else Now.from?.let(Lib::find)?.title ?: item.album.title
                     Row {
-                        Txt("Playing ", 14f, color = C.sub)
+                        Txt(if (Sonos.following) "Playing from " else "Playing ", 14f, color = C.sub)
                         Txt(from, 14f, Modifier.weight(1f, fill = false))
                     }
                 }
@@ -290,7 +301,8 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                             }.padding(horizontal = 15.dp),
                             contentAlignment = Alignment.Center,
                         ) { Txt("Clear", 13.5f, weight = Bold) }
-                        Box(
+                        // A taken-over speaker's queue isn't this app's to edit.
+                        if (!Sonos.following) Box(
                             Modifier.height(34.dp).clip(CircleShape).background(Raised).label("Edit queue").press(0.94f) { editing = true }.padding(horizontal = 15.dp),
                             contentAlignment = Alignment.Center,
                         ) { Txt("Edit", 13.5f, weight = Bold) }
@@ -358,7 +370,7 @@ private fun CurrentRow(item: Item) {
 
 /** A song in the queue: a box to tick in Edit, the cover, title and artist, and the handle to drag it. */
 @Composable
-private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Modifier = Modifier, queued: Boolean = false, onClick: () -> Unit) {
+private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Modifier = Modifier, queued: Boolean = false, handle: Boolean = true, onClick: () -> Unit) {
     val shift by animateDpAsState(if (editing) 32.dp else 0.dp, tween(250, easing = FastOutSlowInEasing), label = "tick")
     Row(modifier.fillMaxWidth().height(64.dp).press(0.98f, onClick).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(shift).graphicsLayer { alpha = shift / 32.dp; clip = true }) {
@@ -376,7 +388,7 @@ private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Mo
                 Txt(item.track.artistLine(), 14f, color = C.sub)
             }
         }
-        Box(Modifier.size(48.dp).label("Move ${item.track.title}"), contentAlignment = Alignment.Center) { Icon(G.Handle, 9.1.dp, back = SheetColor) }
+        if (handle) Box(Modifier.size(48.dp).label("Move ${item.track.title}"), contentAlignment = Alignment.Center) { Icon(G.Handle, 9.1.dp, back = SheetColor) }
     }
 }
 

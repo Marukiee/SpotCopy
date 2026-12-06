@@ -156,6 +156,22 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
             // "sonoshost": only that speaker's household (the pretend speakers on the computer), so tests never reach real ones.
             intent.getStringExtra("sonoshost")?.let { Sonos.onlyHost = it; Sonos.discover() }
+            // "sonoskeep" or "sonosplay": Keep playing this, or your own music, on that pretend room (by its name) once it is
+            // found. Only with "sonoshost", so it never reaches a real speaker.
+            listOf("sonoskeep", "sonosplay").forEach { k ->
+                intent.getStringExtra(k)?.let { name ->
+                    lifecycleScope.launch {
+                        repeat(40) {
+                            val room = Sonos.speakers.firstOrNull { it.name == name }
+                            if (room != null && Sonos.onlyHost != null && !Sonos.searching) {
+                                if (k == "sonoskeep") Sonos.keepPlaying(room) else Sonos.playOnly(room)
+                                return@launch
+                            }
+                            kotlinx.coroutines.delay(500)
+                        }
+                    }
+                }
+            }
             // Chords for screenshots: "chords" = sample or tint (the made-up sheet of Night Signal, chords green or in the
             // words' colour), "playtitle" plays a song of this phone by its title, "chordsat" shows the chords at that
             // millisecond, "chordpaste" opens Add chords with a made-up page from Ultimate Guitar.

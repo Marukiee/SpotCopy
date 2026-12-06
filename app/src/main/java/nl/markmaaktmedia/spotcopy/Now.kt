@@ -102,8 +102,9 @@ object Now {
         }
         index = c.currentMediaItemIndex.coerceIn(0, (media.size - 1).coerceAtLeast(0))
         playing = if (Sonos.active != null) Sonos.playing else if (Remote.active != null) Remote.playing else c.playWhenReady && c.playbackState != Player.STATE_ENDED && c.playbackState != Player.STATE_IDLE
-        shuffle = c.shuffleModeEnabled
-        repeat = c.repeatMode
+        // Taken over, shuffle and repeat are the speaker's own (its PlayMode), not those of your queue that waits.
+        shuffle = if (Sonos.following) Sonos.followShuffle else c.shuffleModeEnabled
+        repeat = if (Sonos.following) Sonos.followRepeat else c.repeatMode
         // Taken over, the speaker's own queue plays next, not yours: yours waits, out of sight (as on the Mac).
         upNext = if (Sonos.following) emptyList() else order(c)
         prevIndex = c.previousMediaItemIndex
@@ -117,8 +118,10 @@ object Now {
         item?.album?.cover?.let(Tints::warm)
         item?.takeIf { it.album.id != "?" }?.let { Lyrics.of(it) }
         upNext.firstOrNull()?.let { queue.getOrNull(it) }?.album?.cover?.let(Tints::warm)
-        // What a taken-over speaker plays is counted by the app that put it there, not here.
+        // What a taken-over speaker plays is counted by the app that put it there, not here; a song of the library still
+        // shows in Recents, on its own (Mark, 2026-12-06).
         if (!Sonos.following) item?.let { now -> if (playing && now.key != counted && now.album.id != "?") { counted = now.key; Store.countPlay(now.key, now.album.artist) } }
+        else item?.takeIf { playing && !it.fromSpeaker && it.key != counted }?.let { now -> counted = now.key; Store.heardElsewhere(now.key) }
         // How long it has been heard, for the listening history on the server.
         if (!Sonos.following) Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, item?.track?.seconds?.times(1000L) ?: 0L)
         if (media.isNotEmpty()) Store.saveQueue(media.map { it.mediaId }, index, c.currentPosition)
@@ -208,6 +211,8 @@ object Now {
     fun next() { if (Sonos.following) Sonos.skip(true) else controller?.seekToNext() }
     fun previous() {
         if (Sonos.following) return Sonos.skip(false)
+        // The player here stands still too while a speaker plays: the speaker's position decides.
+        if (Sonos.active != null) { if (Sonos.positionMs > 3000) Sonos.seek(0) else controller?.seekToPreviousMediaItem(); return }
         // The player here stands still, so the other phone's position decides between the start of this song and the one before.
         if (Remote.active != null) { if (Remote.positionMs > 3000) Remote.seek(0) else controller?.seekToPreviousMediaItem(); return }
         controller?.seekToPrevious()
@@ -220,6 +225,17 @@ object Now {
         controller?.let { if (it.duration > 0) it.seekTo((share * it.duration).toLong()) }
     }
     fun seekMs(ms: Long) { if (Remote.active != null) Remote.seek(ms) else if (Sonos.active != null) Sonos.seek(ms) else controller?.seekTo(ms) }
+    /**
+     * The speaker went on to another song of its queue by itself: the paused player here goes to that song too (the
+     * first time it comes next, else the nearest), so the screens and Back to phone are right. False when it isn't here.
+     */
+    fun moveTo(key: String): Boolean {
+        val c = controller ?: return false
+        val i = upNext.firstOrNull { queue.getOrNull(it)?.key == key }
+            ?: queue.indices.filter { queue[it].key == key }.minByOrNull { kotlin.math.abs(it - index) } ?: return false
+        c.seekTo(i, 0)
+        return true
+    }
     fun jump(i: Int) { if (Sonos.following) return; controller?.let { it.seekTo(i, 0); if (Remote.active != null) Remote.startPlaying() else if (Sonos.active == null) it.play() } }
     /** With Volume normalisation on: find the loudness of the song playing and the next two before they play. */
     fun measureAhead() {
@@ -246,7 +262,7 @@ object Now {
         if (c.shuffleModeEnabled) c.sendCustomCommand(SessionCommand(PlaybackService.FRONT, Bundle.EMPTY), Bundle().apply { putInt("start", start); putInt("count", more.size) })
     }
 
-    fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled; if (it.shuffleModeEnabled) reshuffle() } }
+    fun toggleShuffle() { if (Sonos.following) return Sonos.followToggleShuffle(); controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled; if (it.shuffleModeEnabled) reshuffle() } }
 
     /**
      * A new shuffled order in the chosen Shuffle style, the song playing now first and songs added to the queue right
@@ -277,6 +293,7 @@ object Now {
 
     /** Off, then the whole list, then this one song, as Spotify's repeat button goes round. */
     fun cycleRepeat() {
+        if (Sonos.following) return Sonos.followCycleRepeat()
         controller?.let {
             it.repeatMode = when (it.repeatMode) {
                 Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL

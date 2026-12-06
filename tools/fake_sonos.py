@@ -5,64 +5,122 @@
 
 advertise-host is how the phone reaches this computer (10.0.2.2 from an emulator, the default). FAKE_SONOS_DELAY=<s>
 makes Play and Pause answer that much later, as a slow speaker, to try what the app shows meanwhile. Every UPnP call is
-printed (stream tokens hidden). A song "plays" for 40 seconds, then the speaker stops, as at the end of a track.
-When a song's address points at the phone (an emulator's 10.0.2.x), the test fetch goes through an
-"adb forward tcp:<port> tcp:<port>" on 127.0.0.1 instead.
+printed (stream tokens hidden). When a song's address points at the phone (an emulator's 10.0.2.x), the test fetch goes
+through an "adb forward tcp:<port> tcp:<port>" on 127.0.0.1 instead.
+
+Each room has a Sonos queue, as a real speaker: AddURIToQueue, RemoveAllTracksFromQueue, RemoveTrackRangeFromQueue,
+SetAVTransportURI x-rincon-queue:<uuid>#0, Seek TRACK_NR, Browse of Q:0, GetTransportSettings and SetPlayMode. The
+song metadata sent with AddURIToQueue is read with a real XML parser, so an escaping mistake fails loudly. The queue
+plays on by itself, also when the phone is gone. A song lasts as long as its res duration says (40 s without one);
+FAKE_SONOS_LENGTH=<s> makes every song that long, for quick tests. A single stream (SetAVTransportURI with an http
+address) plays once and stops.
 
 FAKE_SONOS_OTHERS=1 adds speakers that play something else, as another app or the Sonos app would (for Keep playing
-this): Bedroom and Study (ports 1402 and 1403, one group) play a Sonos queue of made-up songs, each three minutes, and
-Kitchen has a made-up Spotify song paused. Next and Previous move through that queue; covers are plain coloured squares.
+this): Bedroom and Study (ports 1402 and 1403, one group) play a Sonos queue of five songs, each three minutes, looping.
+The first two are streams from the pretend Navidrome (FAKE_SONOS_ND, default http://10.0.2.2:4544) with the library's
+song ids, the fourth has a library song's title and artist but a file address, the others are made up. Kitchen has a
+made-up Spotify song paused. Covers are plain coloured squares.
 """
-import html, os, re, struct, sys, threading, time, urllib.request, zlib
+import html, os, random, re, struct, sys, threading, time, urllib.request, zlib
+import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ADV = sys.argv[1] if len(sys.argv) > 1 else "10.0.2.2"
 OTHERS = os.environ.get("FAKE_SONOS_OTHERS") == "1"
+ND = os.environ.get("FAKE_SONOS_ND", "http://10.0.2.2:4544")
+FIXED = float(os.environ["FAKE_SONOS_LENGTH"]) if os.environ.get("FAKE_SONOS_LENGTH") else None
+LENGTH = 40.0
+LOCK = threading.RLock()
+
 ROOMS = {1400: dict(uuid="RINCON_FAKE0001", name="Living Room"), 1401: dict(uuid="RINCON_FAKE0002", name="Kitchen")}
 if OTHERS:
     ROOMS[1402] = dict(uuid="RINCON_FAKE0003", name="Bedroom")
     ROOMS[1403] = dict(uuid="RINCON_FAKE0004", name="Study")
 for r in ROOMS.values():
-    r.update(coordinator=r["uuid"], uri="", meta="", media="", state="STOPPED", started=0.0, offset=0.0, volume=30, queue=None, track=0)
-LENGTH = 40.0
+    r.update(coordinator=r["uuid"], media="", stream=None, state="STOPPED", started=0.0, offset=0.0, volume=30, queue=[], track=0,
+             mode="NORMAL", loop=False)
+BY_UUID = {r["uuid"]: r for r in ROOMS.values()}
+COLOURS = [(38, 92, 140), (150, 70, 60), (60, 130, 90), (120, 80, 150), (170, 120, 40)]
 
-# Made-up songs (title, artist, album, seconds, cover colour).
-QUEUE = [
-    ("Night Signal", "Kestrel Bay", "Harbour Lights", 180, (38, 92, 140)),
-    ("Paper Moons", "The Lantern Club", "Slow Fires", 180, (150, 70, 60)),
-    ("Northbound", "Kestrel Bay", "Harbour Lights", 180, (38, 92, 140)),
-    ("Glass Rivers", "Ada Vale", "Open Water", 180, (60, 130, 90)),
-]
-SPOTIFY = [("Copper Moon", "Ruby Ash", "Copper Moon", 200, (170, 120, 40))]
+
+def nd(song_id):
+    return f"{ND}/rest/stream?u=mark&t=fake&s=fake&v=1.16.1&c=PixelPlayer&id={song_id}&format=raw"
+
+
+def song(title, artist, album, seconds, uri, art):
+    return dict(title=title, artist=artist, album=album, seconds=seconds, uri=uri, art=art)
+
 
 if OTHERS:
+    # Another app's queue: two Navidrome streams of library songs, one library song by title and artist only, two made up.
     bed = ROOMS[1402]
-    bed.update(queue=QUEUE, track=0, media="x-rincon-queue:RINCON_FAKE0003#0", state="PLAYING", started=time.time(), offset=52.0)
+    bed.update(media="x-rincon-queue:RINCON_FAKE0003#0", state="PLAYING", started=time.time(), offset=52.0, loop=True, queue=[
+        song("Night Signal", "Kestrel Bay", "Midnight Arcade", 180, nd("kestrel_bay_midnight_arcade_0"), "/art/0.png"),
+        song("Late Train to Lisbon", "Odile Brandt Trio", "Blue Hour Sessions", 180, nd("odile_brandt_trio_blue_hour_sessions_0"), "/art/1.png"),
+        song("Paper Moons", "The Lantern Club", "Slow Fires", 180, "x-file-cifs://nas/music/paper-moons.flac", "/art/2.png"),
+        song("Golden Static", "The Paper Comets", "Sunday Static", 180, "x-file-cifs://nas/music/golden-static.flac", "/art/3.png"),
+        song("Glass Rivers", "Ada Vale", "Open Water", 180, "x-file-cifs://nas/music/glass-rivers.flac", "/art/4.png"),
+    ])
     ROOMS[1403]["coordinator"] = bed["uuid"]
     kitchen = ROOMS[1401]
-    kitchen.update(queue=SPOTIFY, track=0, media="x-sonos-vli:RINCON_FAKE0002:2,spotify:fake", state="PAUSED_PLAYBACK", offset=71.0)
+    kitchen.update(media="x-sonos-vli:RINCON_FAKE0002:2,spotify:fake", state="PAUSED_PLAYBACK", offset=71.0,
+                   stream=song("Copper Moon", "Ruby Ash", "Copper Moon", 200, "x-sonos-spotify:spotify%3atrack%3afake?sid=9", "/art/9.png"))
+
+
+class Fault(Exception):
+    def __init__(self, code):
+        self.code = code
 
 
 def log(port, text):
     print(f"[{ROOMS[port]['name']}] " + re.sub(r"([?&](t|s|u)=)[^&\s<]+", r"\1***", text), flush=True)
 
 
+def on_queue(r):
+    return r["media"].startswith("x-rincon-queue:")
+
+
+def current(r):
+    if on_queue(r):
+        return r["queue"][r["track"]] if 0 <= r["track"] < len(r["queue"]) else None
+    return r["stream"]
+
+
 def length(r):
-    return float(r["queue"][r["track"]][3]) if r["queue"] else LENGTH
+    c = current(r)
+    if c is None:
+        return LENGTH
+    return FIXED or float(c["seconds"] or LENGTH)
 
 
 def position(r):
-    if r["state"] == "PLAYING":
-        p = r["offset"] + time.time() - r["started"]
-        if p >= length(r):
-            if r["queue"]:
-                # A queue goes on to its next song, as a speaker's own queue does.
-                r.update(track=(r["track"] + 1) % len(r["queue"]), offset=0.0, started=time.time())
-                return 0.0
+    """Where the room is in its song; a finished song moves the queue on, as a speaker does on its own."""
+    with LOCK:
+        while r["state"] == "PLAYING":
+            p = r["offset"] + time.time() - r["started"]
+            if p < length(r):
+                return p
+            over = p - length(r)
+            n = len(r["queue"])
+            if on_queue(r) and n:
+                if r["mode"] in ("REPEAT_ONE", "SHUFFLE_REPEAT_ONE"):
+                    nxt = r["track"]
+                elif r["mode"].startswith("SHUFFLE") and n > 1:
+                    nxt = random.choice([i for i in range(n) if i != r["track"]])
+                elif r["track"] + 1 < n:
+                    nxt = r["track"] + 1
+                elif r["loop"] or r["mode"] in ("REPEAT_ALL", "SHUFFLE"):
+                    nxt = 0
+                else:
+                    r.update(state="STOPPED", offset=0.0)
+                    print(f"[{r['name']}] end of the queue", flush=True)
+                    return 0.0
+                r.update(track=nxt, offset=0.0, started=time.time() - over)
+                print(f"[{r['name']}] on to track {nxt + 1}: {r['queue'][nxt]['title']}", flush=True)
+                continue
             r.update(state="STOPPED", offset=0.0)
             return 0.0
-        return p
-    return r["offset"]
+        return r["offset"]
 
 
 def hms(s):
@@ -70,14 +128,41 @@ def hms(s):
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
 
 
-def queue_meta(r):
-    title, artist, album, _, _ = r["queue"][r["track"]]
+def parse_hms(v):
+    h, m, s = (v or "0:00:00").split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+DIDL = ('<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
+        'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">')
+
+
+def item_xml(s, item_id="-1", parent="-1"):
     e = html.escape
-    return ('<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
-            'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
-            f'<item id="-1" parentID="-1" restricted="true"><res protocolInfo="sonos.com-http:*:audio/mpeg:*">x-sonos-http:fake{r["track"]}.mp3</res>'
-            f'<upnp:albumArtURI>/art/{r["track"] if r["queue"] is QUEUE else 9}.png</upnp:albumArtURI><upnp:class>object.item.audioItem.musicTrack</upnp:class>'
-            f'<dc:title>{e(title)}</dc:title><dc:creator>{e(artist)}</dc:creator><upnp:album>{e(album)}</upnp:album></item></DIDL-Lite>')
+    return (f'<item id="{item_id}" parentID="{parent}" restricted="true"><res protocolInfo="http-get:*:audio/mpeg:*" '
+            f'duration="{hms(FIXED or s["seconds"] or LENGTH)}">{e(s["uri"])}</res>'
+            + (f'<upnp:albumArtURI>{e(s["art"])}</upnp:albumArtURI>' if s.get("art") else "")
+            + f'<upnp:class>object.item.audioItem.musicTrack</upnp:class><dc:title>{e(s["title"])}</dc:title>'
+            f'<dc:creator>{e(s["artist"])}</dc:creator><upnp:album>{e(s["album"])}</upnp:album></item>')
+
+
+def from_didl(uri, meta):
+    """A song as an app sends it with AddURIToQueue or SetAVTransportURI. A parse error or a res that doesn't match the
+    address is a fault, as on a real speaker."""
+    try:
+        root = ET.fromstring(meta)
+    except ET.ParseError:
+        raise Fault(402)
+    ns = {"d": "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/", "dc": "http://purl.org/dc/elements/1.1/",
+          "upnp": "urn:schemas-upnp-org:metadata-1-0/upnp/"}
+    res = root.find(".//d:res", ns)
+    if res is None or res.text != uri:
+        raise Fault(402)
+    def text(path):
+        el = root.find(path, ns)
+        return el.text if el is not None and el.text else ""
+    secs = parse_hms(res.get("duration")) if res.get("duration") else LENGTH
+    return song(text(".//dc:title"), text(".//dc:creator"), text(".//upnp:album"), secs, uri, text(".//upnp:albumArtURI"))
 
 
 def png(rgb, size=300):
@@ -94,6 +179,8 @@ def png(rgb, size=300):
 
 def probe(port, url):
     """Fetch the first bytes of a song the way a speaker would, to show it can be reached."""
+    if not url.startswith("http"):
+        return
     real = re.sub(r"http://10\.0\.2\.\d+:", "http://127.0.0.1:", url)
     try:
         with urllib.request.urlopen(urllib.request.Request(real, headers={"Range": "bytes=0-1023"}), timeout=5) as r:
@@ -115,14 +202,124 @@ def topology():
     return out + "</ZoneGroups></ZoneGroupState>"
 
 
+def act(port, action, args):
+    r = ROOMS[port]
+    if action == "SetAVTransportURI":
+        uri = args.get("CurrentURI", "")
+        if uri.startswith("x-rincon:"):
+            r["coordinator"] = uri[9:]
+        elif uri.startswith("x-rincon-queue:"):
+            r.update(media=uri, stream=None, state="STOPPED", offset=0.0, track=0)
+        else:
+            r.update(media=uri, stream=from_didl(uri, args.get("CurrentURIMetaData", "")), state="STOPPED", offset=0.0)
+            threading.Thread(target=probe, args=(port, uri), daemon=True).start()
+        return {}
+    if action == "BecomeCoordinatorOfStandaloneGroup":
+        r["coordinator"] = r["uuid"]
+        return {}
+    if action == "AddURIToQueue":
+        s = from_didl(args.get("EnqueuedURI", ""), args.get("EnqueuedURIMetaData", ""))
+        at = int(args.get("DesiredFirstTrackNumberEnqueued") or 0)
+        if 1 <= at <= len(r["queue"]):
+            r["queue"].insert(at - 1, s)
+        else:
+            r["queue"].append(s)
+            at = len(r["queue"])
+        if len(r["queue"]) == 1:
+            threading.Thread(target=probe, args=(port, s["uri"]), daemon=True).start()
+        return dict(FirstTrackNumberEnqueued=str(at), NumTracksAdded="1", NewQueueLength=str(len(r["queue"])), NewUpdateID="1")
+    if action == "RemoveAllTracksFromQueue":
+        r.update(queue=[], track=0)
+        if on_queue(r):
+            r.update(state="STOPPED", offset=0.0)
+        return {}
+    if action == "RemoveTrackRangeFromQueue":
+        start, count = int(args["StartingIndex"]), int(args["NumberOfTracks"])
+        if start < 1 or count < 0 or start - 1 + count > len(r["queue"]):
+            raise Fault(402)
+        del r["queue"][start - 1:start - 1 + count]
+        return dict(NewUpdateID="1")
+    if action == "Play":
+        time.sleep(float(os.environ.get("FAKE_SONOS_DELAY", "0")))
+        if current(r) is None:
+            raise Fault(701)
+        if r["state"] != "PLAYING":
+            r.update(state="PLAYING", started=time.time())
+        return {}
+    if action == "Pause":
+        time.sleep(float(os.environ.get("FAKE_SONOS_DELAY", "0")))
+        r.update(offset=position(r), state="PAUSED_PLAYBACK")
+        return {}
+    if action == "Stop":
+        r.update(offset=0.0, state="STOPPED")
+        return {}
+    if action in ("Next", "Previous"):
+        n = len(r["queue"])
+        if not on_queue(r) or not n:
+            raise Fault(701)
+        t = r["track"] + (1 if action == "Next" else -1)
+        if not 0 <= t < n:
+            if not (r["loop"] or r["mode"] != "NORMAL"):
+                raise Fault(711)
+            t %= n
+        r.update(track=t, offset=0.0, started=time.time())
+        return {}
+    if action == "Seek":
+        if args.get("Unit") == "TRACK_NR":
+            n = int(args.get("Target", "0"))
+            if not 1 <= n <= len(r["queue"]):
+                raise Fault(711)
+            r.update(track=n - 1, offset=0.0, started=time.time())
+        else:
+            r.update(offset=parse_hms(args.get("Target")), started=time.time())
+        return {}
+    if action == "GetPositionInfo":
+        p = position(r)
+        c = current(r)
+        if c is None:
+            return dict(Track="0", TrackDuration="0:00:00", RelTime="0:00:00", TrackURI="", TrackMetaData="")
+        return dict(Track=str(r["track"] + 1 if on_queue(r) else 1), TrackDuration=hms(length(r)), RelTime=hms(p),
+                    TrackURI=c["uri"], TrackMetaData=DIDL + item_xml(c) + "</DIDL-Lite>")
+    if action == "GetMediaInfo":
+        return dict(NrTracks=str(len(r["queue"]) if on_queue(r) else 1), CurrentURI=r["media"])
+    if action == "GetTransportInfo":
+        position(r)
+        return dict(CurrentTransportState=r["state"], CurrentTransportStatus="OK", CurrentSpeed="1")
+    if action == "GetTransportSettings":
+        return dict(PlayMode=r["mode"], RecQualityMode="NOT_IMPLEMENTED")
+    if action == "SetPlayMode":
+        mode = args.get("NewPlayMode", "")
+        if mode not in ("NORMAL", "REPEAT_ALL", "REPEAT_ONE", "SHUFFLE_NOREPEAT", "SHUFFLE", "SHUFFLE_REPEAT_ONE"):
+            raise Fault(712)
+        r["mode"] = mode
+        return {}
+    if action == "GetVolume":
+        return dict(CurrentVolume=str(r["volume"]))
+    if action == "SetVolume":
+        r["volume"] = int(args.get("DesiredVolume", r["volume"]))
+        return {}
+    if action == "GetZoneGroupState":
+        return dict(ZoneGroupState=topology())
+    if action == "Browse" and args.get("ObjectID") == "Q:0":
+        # The group's queue, as the Sonos app and a following app read it: one DIDL item per song, its address in res.
+        q = BY_UUID[r["coordinator"]]["queue"]
+        start, count = int(args.get("StartingIndex") or 0), int(args.get("RequestedCount") or 100) or 100
+        items = "".join(item_xml(s, f"Q:0/{n}", "Q:0") for n, s in enumerate(q[start:start + count], start + 1))
+        return dict(Result=DIDL + items + "</DIDL-Lite>", NumberReturned=str(len(q[start:start + count])), TotalMatches=str(len(q)), UpdateID="1")
+    raise Fault(401)
+
+
+URNS = {"ZoneGroup": "ZoneGroupTopology:1", "Volume": "RenderingControl:1", "Browse": "ContentDirectory:1"}
+
+
 def handler_for(port):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-        def send(self, body, kind="text/xml"):
+        def send(self, body, kind="text/xml", code=200):
             data = body if isinstance(body, bytes) else body.encode()
-            self.send_response(200)
+            self.send_response(code)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -134,64 +331,25 @@ def handler_for(port):
                 return self.send(f"<root><device><roomName>{r['name']}</roomName><modelName>Sonos One (pretend)</modelName><UDN>uuid:{r['uuid']}</UDN></device></root>")
             m = re.match(r"/art/(\d+)\.png", self.path)
             if m:
-                n = int(m.group(1))
-                rgb = SPOTIFY[0][4] if n == 9 else QUEUE[n % len(QUEUE)][4]
-                return self.send(png(rgb), "image/png")
+                return self.send(png(COLOURS[int(m.group(1)) % len(COLOURS)]), "image/png")
             self.send_response(404); self.end_headers()
 
         def do_POST(self):
-            r = ROOMS[port]
             body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
             action = (self.headers.get("SOAPACTION") or "").strip('"').split("#")[-1]
             args = {k: html.unescape(v) for k, v in re.findall(r"<(\w+)>(.*?)</\1>", body.split(action, 1)[-1], re.S)}
-            if not action.startswith("Get"):
+            if not action.startswith("Get") and action != "Browse":
                 log(port, action + " " + " ".join(f"{k}={v[:90]}" for k, v in args.items() if k != "InstanceID"))
-            out = {}
-            if action == "SetAVTransportURI":
-                uri = args.get("CurrentURI", "")
-                if uri.startswith("x-rincon:"):
-                    r["coordinator"] = uri[9:]
-                else:
-                    r.update(uri=uri, media=uri, meta=args.get("CurrentURIMetaData", ""), state="STOPPED", offset=0.0, queue=None, track=0)
-                    threading.Thread(target=probe, args=(port, uri), daemon=True).start()
-            elif action == "BecomeCoordinatorOfStandaloneGroup":
-                r["coordinator"] = r["uuid"]
-            elif action == "Play":
-                time.sleep(float(os.environ.get("FAKE_SONOS_DELAY", "0")))
-                r.update(state="PLAYING", started=time.time())
-            elif action == "Pause":
-                time.sleep(float(os.environ.get("FAKE_SONOS_DELAY", "0")))
-                r.update(offset=position(r), state="PAUSED_PLAYBACK")
-            elif action == "Stop":
-                r.update(offset=0.0, state="STOPPED")
-            elif action in ("Next", "Previous"):
-                if r["queue"]:
-                    step = 1 if action == "Next" else -1
-                    r.update(track=(r["track"] + step) % len(r["queue"]), offset=0.0, started=time.time())
-            elif action == "Seek":
-                h, m, s = (int(x) for x in args.get("Target", "0:00:00").split(":"))
-                r.update(offset=float(h * 3600 + m * 60 + s), started=time.time())
-            elif action == "GetPositionInfo":
-                p = position(r)
-                if r["queue"]:
-                    out = dict(Track=str(r["track"] + 1), TrackDuration=hms(length(r)), RelTime=hms(p), TrackURI=html.escape(f"x-sonos-http:fake{r['track']}.mp3"),
-                               TrackMetaData=html.escape(queue_meta(r)))
-                else:
-                    out = dict(Track="1", TrackDuration=hms(LENGTH) if r["uri"] else "0:00:00", RelTime=hms(p), TrackURI=html.escape(r["uri"]),
-                               TrackMetaData=html.escape(r["meta"]))
-            elif action == "GetMediaInfo":
-                out = dict(NrTracks=str(len(r["queue"] or [1])), CurrentURI=html.escape(r["media"]))
-            elif action == "GetTransportInfo":
-                position(r)
-                out = dict(CurrentTransportState=r["state"], CurrentTransportStatus="OK", CurrentSpeed="1")
-            elif action == "GetVolume":
-                out = dict(CurrentVolume=str(r["volume"]))
-            elif action == "SetVolume":
-                r["volume"] = int(args.get("DesiredVolume", r["volume"]))
-            elif action == "GetZoneGroupState":
-                out = dict(ZoneGroupState=html.escape(topology()))
-            urn = "urn:schemas-upnp-org:service:" + ("ZoneGroupTopology:1" if "ZoneGroup" in action else "RenderingControl:1" if "Volume" in action else "AVTransport:1")
-            fields = "".join(f"<{k}>{v}</{k}>" for k, v in out.items())
+            urn = "urn:schemas-upnp-org:service:" + next((u for k, u in URNS.items() if k in action), "AVTransport:1")
+            try:
+                with LOCK:
+                    out = act(port, action, args)
+            except Fault as f:
+                log(port, f"  fault {f.code} for {action}")
+                return self.send(f'<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>'
+                                 f'<faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0">'
+                                 f'<errorCode>{f.code}</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>', code=500)
+            fields = "".join(f"<{k}>{html.escape(v, quote=False)}</{k}>" for k, v in out.items())
             self.send(f'<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'
                       f'<u:{action}Response xmlns:u="{urn}">{fields}</u:{action}Response></s:Body></s:Envelope>')
     return H

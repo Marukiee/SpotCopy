@@ -13,11 +13,14 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -44,7 +47,9 @@ data class Speaker(val uuid: String, val name: String, val host: String, val coo
 /**
  * Sonos, the way PixelPlayer does it: found with SSDP (and any address added by hand), rooms and groups from the
  * zone group topology, played with UPnP AVTransport. Navidrome songs go to the speaker as their stream url; songs on
- * this phone through a small web server here. The phone's own player keeps the queue and stays paused meanwhile.
+ * this phone through a small web server here. The phone's own player keeps the queue and stays paused meanwhile; the
+ * song and the ones after it go into the speaker's own Sonos queue (Mark, 2026-12-06, as PixelPlayer and the Mac), so the
+ * music goes on when the phone sleeps or leaves the house, and an app that follows the speaker sees what comes next.
  */
 object Sonos {
     val speakers = mutableStateListOf<Speaker>()
@@ -124,8 +129,45 @@ object Sonos {
     /** Where the taken-over group's music comes from (the Sonos queue, Spotify, the radio, the TV), for the player's heading. */
     var followSource by mutableStateOf(SpeakerNow.Source.Queue)
         private set
-    /** What comes after the song on a taken-over speaker, which this app doesn't see: its own queue (or source) plays on. */
-    val playsOn: String? get() = if (!following) null else if (followSource == SpeakerNow.Source.Queue) "The Sonos queue plays on" else "${followSource.label} plays on"
+    /**
+     * What comes after the song on a taken-over speaker when it isn't a queue this app can read: Spotify, the radio or
+     * the TV plays on (or the Sonos queue, while it hasn't told its songs yet).
+     */
+    val playsOn: String? get() = if (!following) null else if (followSource != SpeakerNow.Source.Queue) "${followSource.label} plays on" else if (followQueue.isEmpty()) "The Sonos queue plays on" else null
+
+    /**
+     * The taken-over group's own queue, when it plays one (Mark, 2026-12-06: Keep playing this showed only the song):
+     * read from the speaker (a Browse of "Q:0", reads only) when it moves to another song and every five seconds, as the
+     * app that filled it adds the rest of its songs in the background. Each song as the library's copy where it has one.
+     * The queue belongs to that app: a tap plays a song of it, nothing is removed or moved.
+     */
+    var followQueue by mutableStateOf<List<Item>>(emptyList())
+        private set
+    /** Where the taken-over group is in [followQueue], from 0; -1 when not known. */
+    var followAt by mutableIntStateOf(-1)
+        private set
+    /** The taken-over group's own shuffle and repeat (its PlayMode); repeat as Media3 counts it (0 off, 1 one, 2 all). */
+    var followShuffle by mutableStateOf(false)
+        private set
+    var followRepeat by mutableIntStateOf(0)
+        private set
+    /**
+     * The songs that come next on the taken-over group, as positions in [followQueue]. Shuffled, any other song can come
+     * next and Sonos doesn't tell which, so all of them show in the queue's order; on repeat the start follows the end.
+     */
+    val followNext: List<Int>
+        get() {
+            val at = followAt
+            if (at !in followQueue.indices) return emptyList()
+            val after = (at + 1 until followQueue.size).toList()
+            return if (followShuffle || followRepeat == 2) after + (0 until at) else after
+        }
+    /** The songs as the speaker told them last: only a change maps them to the library again. */
+    private var queueRead: List<QueueSong> = emptyList()
+    private var queueReadAt: Pair<Int, SpeakerNow.Source>? = null
+    private var followTick = 0
+    /** Right after a tap on shuffle or repeat the speaker can still report the old mode: its answers wait a moment. */
+    private var modeQuietUntil = 0L
     /** The song shown, so a reading of the same song only moves the position line. */
     private var shownKey = ""
 
@@ -315,11 +357,13 @@ object Sonos {
         val before = active
         if (before != null && !following && before.uuid != group.uuid) stopHere()
         poll?.cancel()
+        dropQueue()
         Now.localPause()
         following = true
         active = group
         sentKey = null; awaiting = null; wanted = null; pendingSeekMs = 0L; heard = false
         shownKey = ""
+        forgetFollowQueue()
         others.remove(group.uuid)?.let { n -> showRead(n.copy(positionMs = guessedPosition(group.uuid, n))) }
         poll = scope.launch { while (isActive) { refresh(); delay(1000) } }
         readVolumes()
@@ -332,6 +376,7 @@ object Sonos {
         if (!following) return
         following = false
         followItem = null
+        forgetFollowQueue()
         poll?.cancel(); active = null; playing = false; durationMs = 0L
         Now.sync()
     }
@@ -341,7 +386,84 @@ object Sonos {
         if (!following) return
         following = false
         followItem = null
+        forgetFollowQueue()
         sentKey = null
+    }
+
+    private fun forgetFollowQueue() {
+        followQueue = emptyList(); followAt = -1; queueRead = emptyList(); queueReadAt = null; followTick = 0
+        followShuffle = false; followRepeat = 0
+    }
+
+    /** A song in the taken-over group's queue was tapped: the speaker plays it (to its number, then Play). */
+    fun followJump(i: Int) {
+        val s = active ?: return
+        if (!following || i !in followQueue.indices || i == followAt) return
+        quietUntil = android.os.SystemClock.elapsedRealtime() + 1800
+        scope.launch {
+            runCatching {
+                call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "TRACK_NR", "Target" to (i + 1).toString())
+                call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
+            }.onFailure { fail("${s.name} can't skip here") }
+        }
+    }
+
+    /** Shuffle on the taken-over group itself (its PlayMode), as the Sonos app sets it. */
+    fun followToggleShuffle() = setFollowMode(!followShuffle, followRepeat)
+    /** Repeat on the taken-over group: off, the whole queue, this song, as Spotify's button goes round. */
+    fun followCycleRepeat() = setFollowMode(followShuffle, when (followRepeat) { 0 -> 2; 2 -> 1; else -> 0 })
+
+    private fun setFollowMode(shuffle: Boolean, repeat: Int) {
+        val s = active ?: return
+        if (!following) return
+        // Spotify, the radio and the TV have no Sonos queue to shuffle or repeat.
+        if (followSource != SpeakerNow.Source.Queue) { Toast.show("Shuffle and repeat for ${followSource.label} are set there"); return }
+        val before = followShuffle to followRepeat
+        followShuffle = shuffle; followRepeat = repeat
+        modeQuietUntil = android.os.SystemClock.elapsedRealtime() + 4000
+        Now.sync()
+        scope.launch {
+            runCatching { call(s.host, AVT, "SetPlayMode", "InstanceID" to "0", "NewPlayMode" to SpeakerNow.playMode(shuffle, repeat)) }.onFailure {
+                if (following && followShuffle == shuffle && followRepeat == repeat) { followShuffle = before.first; followRepeat = before.second; Now.sync() }
+                fail("${s.name} didn't respond")
+            }
+        }
+    }
+
+    /** The taken-over group's queue and its shuffle and repeat, read again (reads only). */
+    private suspend fun readFollowQueue(s: Speaker, now: SpeakerNow) {
+        runCatching { call(s.host, AVT, "GetTransportSettings", "InstanceID" to "0")["PlayMode"] }.getOrNull()?.let { mode ->
+            if (following && android.os.SystemClock.elapsedRealtime() >= modeQuietUntil &&
+                (SpeakerNow.shuffleOf(mode) != followShuffle || SpeakerNow.repeatOf(mode) != followRepeat)) {
+                followShuffle = SpeakerNow.shuffleOf(mode); followRepeat = SpeakerNow.repeatOf(mode)
+                Now.sync()
+            }
+        }
+        if (now.source != SpeakerNow.Source.Queue) {
+            if (followQueue.isNotEmpty()) { followQueue = emptyList(); queueRead = emptyList() }
+            followAt = -1
+            return
+        }
+        val songs = ArrayList<QueueSong>()
+        val ok = runCatching {
+            while (songs.size < FOLLOW_QUEUE_LIMIT) {
+                val out = call(s.host, CD, "Browse", "ObjectID" to "Q:0", "BrowseFlag" to "BrowseDirectChildren",
+                    "Filter" to "dc:title,res,dc:creator,upnp:album,upnp:albumArtURI", "StartingIndex" to songs.size.toString(),
+                    "RequestedCount" to "100", "SortCriteria" to "")
+                val page = SpeakerNow.queueItems(out["Result"].orEmpty(), s.host)
+                songs += page
+                val total = out["TotalMatches"]?.toIntOrNull() ?: songs.size
+                if (page.isEmpty() || songs.size >= total) break
+            }
+        }.isSuccess
+        // A speaker that doesn't answer keeps the queue it showed.
+        if (!ok || !following || active?.uuid != s.uuid) return
+        if (songs != queueRead) {
+            queueRead = songs
+            val byTitle = Lib.all.groupBy { loose(it.track.title) }
+            followQueue = songs.map { q -> songFor(q.title, q.artist, q.album, q.art, q.uri, q.durationMs, byTitle) }
+        }
+        followAt = (now.track - 1).takeIf { it in followQueue.indices } ?: -1
     }
 
     /** The next song on a taken-over group, or the one before (back to the start when it has played a few seconds). */
@@ -377,20 +499,24 @@ object Sonos {
      * along), found by the Navidrome stream another app sent or by title and artist; else the song as the speaker names it,
      * with the speaker's cover. Such a song isn't liked, saved or sent to Navidrome.
      */
-    private fun itemFor(now: SpeakerNow): Item {
+    private fun itemFor(now: SpeakerNow): Item = songFor(now.title.ifEmpty { now.source.label }, now.artist, now.album, now.art, now.trackUri, now.durationMs)
+
+    /** A song as a speaker names it, as the player shows it: see [itemFor]. [byTitle]: the library by [loose] title, for many at once. */
+    private fun songFor(title: String, artist: String, album: String, art: String?, uri: String, durationMs: Long, byTitle: Map<String, List<Item>>? = null): Item {
         // The library's copy with the length the speaker gives, so the times under the line match what plays.
-        fun own(it: Item) = if (now.durationMs > 0) it.copy(track = it.track.copy(seconds = (now.durationMs / 1000).toInt())) else it
-        Regex("/rest/stream(?:\\.view)?\\?(?:[^#]*&)?id=([^&]+)").find(now.trackUri)?.groupValues?.get(1)?.let { id -> Lib.item("nd:$id")?.let { return own(it) } }
-        fun loose(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
-        val title = loose(now.title)
-        val artist = loose(now.artist)
-        if (title.isNotEmpty()) Lib.all.firstOrNull { loose(it.track.title) == title && (artist.isEmpty() || loose(it.track.artist).let { a -> a.contains(artist) || artist.contains(a) }) }?.let { return own(it) }
-        val name = now.title.ifEmpty { now.source.label }
+        fun own(it: Item) = if (durationMs > 0) it.copy(track = it.track.copy(seconds = (durationMs / 1000).toInt())) else it
+        SpeakerNow.streamId(uri)?.let { id -> Lib.item("nd:$id")?.let { return own(it) } }
+        val t = loose(title)
+        val a = loose(artist)
+        if (t.isNotEmpty()) (byTitle?.get(t) ?: Lib.all.filter { loose(it.track.title) == t })
+            .firstOrNull { a.isEmpty() || loose(it.track.artist).let { x -> x.contains(a) || a.contains(x) } }?.let { return own(it) }
         return Item(
-            Track("$SPEAKER_SONG$shownKey", name, (now.durationMs / 1000).toInt(), now.artist, 0, ""),
-            Album("sonos-album:${now.album}|${now.artist}", now.album, now.artist, "", now.art, emptyList(), local = false),
+            Track("$SPEAKER_SONG$title|$artist|$album", title, (durationMs / 1000).toInt(), artist, 0, ""),
+            Album("sonos-album:$album|$artist", album, artist, "", art, emptyList(), local = false),
         )
     }
+
+    private fun loose(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
     /** Play here: the song continues on the speaker from where it was, playing if it played and paused if it was paused. */
     fun choose(s: Speaker?, play: Boolean = playsNow()) {
@@ -400,11 +526,12 @@ object Sonos {
         active = s?.let(::coordinatorOf)
         sentKey = null
         poll?.cancel()
+        dropQueue()
         if (s == null) { playing = false; return }
         reallyPlaying = false
         Now.localPause()
         val item = Now.item
-        if (item == null) fail("Nothing to play yet") else send(item, Now.millis, play = play)
+        if (item == null) fail("Nothing to play yet") else start(item, Now.millis, play = play, reset = true)
         poll = scope.launch { while (isActive) { refresh(); delay(1130) } }
         readVolumes()
         scope.launch { runCatching { volume = call(active!!.host, RC, "GetVolume", "InstanceID" to "0", "Channel" to "Master")["CurrentVolume"]?.toInt() ?: volume } }
@@ -455,45 +582,216 @@ object Sonos {
         if (following) { letGo(); return }
         val s = active ?: return
         poll?.cancel(); active = null; playing = false; sentKey = null
+        dropQueue()
         scope.launch { runCatching { call(s.host, AVT, "Pause", "InstanceID" to "0") } }
     }
 
-    /** Called when the queue moves on: the new song goes to the speaker. */
+    /**
+     * Called whenever the phone's queue changes (another song, songs added, moved or taken out, shuffle, repeat): the
+     * speaker's queue follows. A song that is in it already is played there by its number; else the queue starts anew.
+     */
     fun follow(item: Item?) {
-        if (active == null || following || item == null || item.key == sentKey) return
-        send(item, 0, play = true)
+        if (active == null || following || item == null) return
+        val upcoming = upcomingKeys()
+        val mode = wantedMode()
+        if (item.key == sentKey && upcoming == sentUpcoming && mode == sentMode) return
+        sentUpcoming = upcoming
+        if (item.key != sentKey) start(item, 0, play = true, reset = false) else scheduleSync()
     }
 
-    private fun send(item: Item, fromMs: Long, play: Boolean) {
-        val s = active ?: return
+    /** A song chosen for the speaker: the line goes to where it starts at once and waits there for the speaker. */
+    private fun start(item: Item, fromMs: Long, play: Boolean, reset: Boolean) {
         sentKey = item.key
         heard = false
-        // The line goes to where the song starts at once and waits there for the speaker.
         awaiting = ""; awaitingSince = android.os.SystemClock.elapsedRealtime()
         mark(fromMs)
         durationMs = item.track.seconds * 1000L
-        scope.launch {
-            runCatching {
-                val stream = streamFor(item) ?: run { awaiting = null; fail("This song isn't on your server, so ${s.name} can't play it"); return@runCatching }
-                if (sentKey == item.key) awaiting = stream.url
-                // Just out of a group, a speaker can turn the song down for a moment: tried again a few times, briefly.
-                var tries = 0
-                while (true) {
-                    val ok = runCatching { call(s.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to stream.url, "CurrentURIMetaData" to didl(item, stream.url, stream.mime)) }
-                    if (ok.isSuccess) break
-                    if (++tries >= 4 || active?.uuid != s.uuid) throw ok.exceptionOrNull() ?: Exception()
-                    delay(350)
+        if (reset) pendingReset = fromMs to play else pendingJump = true
+        scheduleSync(if (reset) 0 else SYNC_WAIT_MS)
+    }
+
+    // The speaker's queue as SpotCopy put it there: the song playing and the ones after it, in the phone's order (its
+    // shuffle included), capped; more are added as the phone gets further. Changed only under [queueLock], so a song
+    // added in the background never lands between the commands of a new start.
+    private class Queued(val key: String, val url: String)
+    private val mirror = ArrayList<Queued>()
+    /** Songs the speaker can't get (not on the server, not on this phone): left out of its queue, so the ones after still play. */
+    private val leftOut = HashSet<String>()
+    private val queueLock = Mutex()
+    private var syncJob: Job? = null
+    private var appendJob: Job? = null
+    private var generation = 0
+    private var pendingJump = false
+    private var pendingReset: Pair<Long, Boolean>? = null
+    private var sentUpcoming: List<String> = emptyList()
+    private var sentMode = "NORMAL"
+    /** When the speaker was last told to go to another song: its answers about which song it plays wait a moment. */
+    private var trackCommandAt = 0L
+    private var resetAt = 0L
+    private var strange = 0
+    private var ticks = 0
+
+    private fun queueUri(s: Speaker) = "x-rincon-queue:${s.uuid}#0"
+    private fun upcomingKeys() = Now.upNext.take(MAX_UPCOMING).mapNotNull { Now.queue.getOrNull(it)?.key }
+    /** Repeat one plays the song again on the speaker itself; shuffle and repeat all are the phone's order and its end. */
+    private fun wantedMode() = if (Now.repeat == androidx.media3.common.Player.REPEAT_MODE_ONE) "REPEAT_ONE" else "NORMAL"
+
+    /** The speaker's queue is no longer ours to follow (another speaker, the phone, a takeover). */
+    private fun dropQueue() {
+        generation++
+        syncJob?.cancel(); appendJob?.cancel()
+        pendingJump = false; pendingReset = null
+        mirror.clear(); leftOut.clear(); sentUpcoming = emptyList(); strange = 0
+    }
+
+    private fun scheduleSync(wait: Long = SYNC_WAIT_MS) {
+        syncJob?.cancel()
+        val gen = ++generation
+        syncJob = scope.launch {
+            delay(wait)
+            withContext(NonCancellable) {
+                queueLock.withLock {
+                    val s = active ?: return@withLock
+                    if (gen != generation || following) return@withLock
+                    val item = Now.item ?: return@withLock
+                    // The phone hasn't caught up with the song chosen yet: the change it reports next starts this again.
+                    if (item.key != sentKey) return@withLock
+                    val reset = pendingReset
+                    val jump = pendingJump
+                    pendingReset = null; pendingJump = false
+                    runCatching {
+                        if (reset != null) fullReset(s, item, reset.first, reset.second) else syncNow(s, item, jump)
+                    }.onFailure { if (active?.uuid == s.uuid) { awaiting = null; fail("${s.name} didn't take the song") } }
                 }
-                // Paused, the song waits at the right moment; a speaker that won't seek before it plays gets it on Play.
-                pendingSeekMs = 0L
-                if (fromMs > 2000) {
-                    val sought = runCatching { call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(fromMs)) }
-                    if (sought.isFailure) { if (play) sought.getOrThrow() else pendingSeekMs = fromMs }
-                }
-                if (play) call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
-                playing = play
-            }.onFailure { awaiting = null; fail("${s.name} didn't take the song") }
+            }
         }
+    }
+
+    /**
+     * Makes the speaker's queue match the phone's: a song already in it plays by its number (a skip, a tap in the queue),
+     * the songs after it are put right without touching the one that plays; only a song that isn't in it starts anew.
+     */
+    private suspend fun syncNow(s: Speaker, item: Item, jump: Boolean) {
+        appendJob?.cancel()
+        if (mirror.isNotEmpty()) {
+            val pos = call(s.host, AVT, "GetPositionInfo", "InstanceID" to "0")
+            val media = call(s.host, AVT, "GetMediaInfo", "InstanceID" to "0")["CurrentURI"].orEmpty()
+            var index = (pos["Track"]?.toIntOrNull() ?: 0) - 1
+            if (media == queueUri(s) && index in mirror.indices && SpeakerNow.sameStream(mirror[index].url, pos["TrackURI"].orEmpty())) {
+                if (mirror[index].key != item.key) {
+                    val found = mirror.indices.filter { mirror[it].key == item.key }.minByOrNull { kotlin.math.abs(it - index) } ?: -1
+                    if (found >= 0) {
+                        trackCommandAt = android.os.SystemClock.elapsedRealtime()
+                        awaiting = mirror[found].url
+                        call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "TRACK_NR", "Target" to (found + 1).toString())
+                        if (jump || playing) call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
+                        if (jump) playing = true
+                        pendingSeekMs = 0L
+                    }
+                    index = found
+                }
+                if (index >= 0) {
+                    setMode(s)
+                    replaceUpcoming(s, index, upcomingItems())
+                    return
+                }
+            } else if (!jump) return  // Not our queue any more: the takeover check decides; only a song you chose takes it back.
+        }
+        fullReset(s, item, 0, play = jump || playing)
+    }
+
+    /** The phone's song first in a fresh speaker queue, the next two right after it, the rest in the background. */
+    private suspend fun fullReset(s: Speaker, item: Item, fromMs: Long, play: Boolean) {
+        appendJob?.cancel()
+        val now = android.os.SystemClock.elapsedRealtime()
+        trackCommandAt = now; resetAt = now; strange = 0
+        val stream = streamFor(item) ?: run { awaiting = null; fail("This song isn't on your server, so ${s.name} can't play it"); return }
+        if (sentKey == item.key) awaiting = stream.url
+        // Spotify takes a speaker back half a second after losing it, unless it was paused first (PixelPlayer measured it).
+        val media = runCatching { call(s.host, AVT, "GetMediaInfo", "InstanceID" to "0")["CurrentURI"].orEmpty() }.getOrDefault("")
+        if (media.isNotEmpty() && media != queueUri(s)) { runCatching { call(s.host, AVT, "Pause", "InstanceID" to "0") }; delay(300) }
+        // Just out of a group, a speaker can turn the song down for a moment: tried again a few times, briefly.
+        var tries = 0
+        while (true) {
+            val ok = runCatching {
+                call(s.host, AVT, "RemoveAllTracksFromQueue", "InstanceID" to "0")
+                mirror.clear()
+                addToQueue(s, item, stream)
+                call(s.host, AVT, "SetAVTransportURI", "InstanceID" to "0", "CurrentURI" to queueUri(s), "CurrentURIMetaData" to "")
+            }
+            if (ok.isSuccess) break
+            if (++tries >= 4 || active?.uuid != s.uuid) throw ok.exceptionOrNull() ?: Exception()
+            delay(350)
+        }
+        sentMode = ""
+        setMode(s)
+        // Paused, the song waits at the right moment; a speaker that won't seek before it plays gets it on Play.
+        pendingSeekMs = 0L
+        if (fromMs > 2000) {
+            val sought = runCatching { call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "REL_TIME", "Target" to hms(fromMs)) }
+            if (sought.isFailure) { if (play) sought.getOrThrow() else pendingSeekMs = fromMs }
+        }
+        if (play) call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
+        playing = play
+        appendTracks(s, upcomingItems())
+    }
+
+    /** The songs after the one that plays, in the phone's order, without those the speaker can't get. */
+    private fun upcomingItems() = Now.upNext.take(MAX_UPCOMING).mapNotNull { Now.queue.getOrNull(it) }.filter { it.key !in leftOut }
+
+    private suspend fun setMode(s: Speaker) {
+        val mode = wantedMode()
+        if (mode == sentMode) return
+        // Tried once: a speaker that won't take it plays on as it was, and isn't asked again for every change.
+        sentMode = mode
+        runCatching { call(s.host, AVT, "SetPlayMode", "InstanceID" to "0", "NewPlayMode" to mode) }
+    }
+
+    /** The songs after [index] made the same as [wanted]: what already matches stays, the rest goes and the new ones are added. */
+    private suspend fun replaceUpcoming(s: Speaker, index: Int, wanted: List<Item>) {
+        val have = mirror.subList(index + 1, mirror.size).map { it.key }
+        var same = 0
+        while (same < have.size && same < wanted.size && have[same] == wanted[same].key) same++
+        if (same == have.size && same == wanted.size) return
+        if (same < have.size) {
+            call(s.host, AVT, "RemoveTrackRangeFromQueue", "InstanceID" to "0", "UpdateID" to "0",
+                "StartingIndex" to (index + 2 + same).toString(), "NumberOfTracks" to (have.size - same).toString())
+            mirror.subList(index + 1 + same, mirror.size).clear()
+        }
+        appendTracks(s, wanted.drop(same))
+    }
+
+    /** The next two right away, the rest in the background, one at a time between other commands. */
+    private suspend fun appendTracks(s: Speaker, tracks: List<Item>) {
+        tracks.take(2).forEach { addOrLeaveOut(s, it) }
+        val rest = tracks.drop(2)
+        if (rest.isEmpty()) return
+        val gen = generation
+        appendJob = scope.launch {
+            for (t in rest) {
+                if (!isActive || gen != generation || active?.uuid != s.uuid) break
+                val stream = streamFor(t)
+                val ok = queueLock.withLock {
+                    withContext(NonCancellable) {
+                        if (gen != generation || active?.uuid != s.uuid) return@withContext false
+                        if (stream == null) { leftOut += t.key; true }
+                        else runCatching { addToQueue(s, t, stream) }.isSuccess
+                    }
+                }
+                if (!ok) break
+            }
+        }
+    }
+
+    private suspend fun addOrLeaveOut(s: Speaker, item: Item) {
+        val stream = streamFor(item) ?: run { leftOut += item.key; return }
+        addToQueue(s, item, stream)
+    }
+
+    private suspend fun addToQueue(s: Speaker, item: Item, stream: Stream) {
+        call(s.host, AVT, "AddURIToQueue", "InstanceID" to "0", "EnqueuedURI" to stream.url, "EnqueuedURIMetaData" to didl(item, stream.url, stream.mime),
+            "DesiredFirstTrackNumberEnqueued" to "0", "EnqueueAsNext" to "0")
+        mirror += Queued(item.key, stream.url)
     }
 
     /**
@@ -623,21 +921,48 @@ object Sonos {
         }
     }
 
-    /** Position and state from the speaker; at the end of a song the queue moves on. */
+    /**
+     * Position and state from the speaker. When it moved to another song of its queue by itself (the end of a song, its
+     * own buttons, the Sonos app), the phone's queue goes along; at the end of its queue the phone's queue goes on.
+     */
     private suspend fun refresh() {
         val s = active ?: return
-        if (following) { nowPlaying(s)?.let { if (following && active?.uuid == s.uuid) showRead(it) }; return }
+        if (following) {
+            val now = nowPlaying(s) ?: return
+            if (!following || active?.uuid != s.uuid) return
+            showRead(now)
+            // The queue again when the speaker moved to another song, and every five seconds.
+            val at = now.track to now.source
+            if (at != queueReadAt || ++followTick % 5 == 0) { queueReadAt = at; readFollowQueue(s, now) }
+            return
+        }
         runCatching {
             val pos = call(s.host, AVT, "GetPositionInfo", "InstanceID" to "0")
             val state = call(s.host, AVT, "GetTransportInfo", "InstanceID" to "0")["CurrentTransportState"]
             val rel = ms(pos["RelTime"])
+            val uri = pos["TrackURI"].orEmpty()
+            val index = (pos["Track"]?.toIntOrNull() ?: 0) - 1
             val now = android.os.SystemClock.elapsedRealtime()
+            val busy = syncJob?.isActive == true || now - trackCommandAt < 4000
+            ticks++
+            if (!busy && mirror.isNotEmpty()) {
+                val media = if (ticks % 2 == 0 || index !in mirror.indices) call(s.host, AVT, "GetMediaInfo", "InstanceID" to "0")["CurrentURI"].orEmpty() else null
+                val ours = (media == null || media == queueUri(s)) && index in mirror.indices && SpeakerNow.sameStream(mirror[index].url, uri)
+                if (!ours) {
+                    // Another app or the Sonos app put its own music on: this one lets go rather than steer someone else's queue.
+                    if (++strange >= 2 && now - resetAt > 6000) takenOver(s)
+                    // Someone else's song says nothing about where ours was.
+                    return@runCatching
+                } else {
+                    strange = 0
+                    if (mirror[index].key != sentKey && state != "STOPPED") moved(mirror[index].key, rel)
+                }
+            }
             // Still the song before (or its address not known yet): the line keeps waiting at the start, for at most 6 s.
             val wait = awaiting
             if (wait != null) {
-                val uri = pos["TrackURI"].orEmpty()
-                val old = wait.isEmpty() || (uri.isNotEmpty() && uri != wait)
-                if (old && now - awaitingSince < 6000) { heard(state == "PLAYING" || state == "TRANSITIONING"); return@runCatching }
+                val arrived = wait.isNotEmpty() && uri.isNotEmpty() && SpeakerNow.sameStream(wait, uri)
+                if (!arrived && now - awaitingSince < 6000) { heard(state == "PLAYING" || state == "TRANSITIONING"); return@runCatching }
                 awaiting = null
                 mark(rel)
             }
@@ -647,10 +972,30 @@ object Sonos {
             heard(state == "PLAYING" || state == "TRANSITIONING")
             // The speaker counts whole seconds: only a real difference (a seek elsewhere, a stall) moves the line.
             if (now >= quietUntil && kotlin.math.abs(positionNow() - rel) > 1500) mark(rel)
-            // The song ended on the speaker: the queue moves on, which sends the next one.
-            if (heard && state == "STOPPED") { heard = false; Now.next() }
+            // The speaker played the last song it had: the phone's queue goes on when it has more (repeat, or songs further
+            // than the speaker was given), which starts the speaker again.
+            if (heard && state == "STOPPED" && !busy) { heard = false; if (mirror.isEmpty() || mirror.last().key == sentKey) Now.next() }
         }
         settle()
+    }
+
+    /** The speaker went on to another song of its queue by itself: the phone's queue goes along, so nothing is sent back. */
+    private fun moved(key: String, rel: Long) {
+        if (!Now.moveTo(key)) return
+        sentKey = key
+        awaiting = null
+        Lib.item(key)?.let { durationMs = it.track.seconds * 1000L }
+        mark(rel)
+    }
+
+    /** Someone else's music plays there now: the phone lets go, its own song back where the speaker was, paused. */
+    private fun takenOver(s: Speaker) {
+        val at = positionNow()
+        poll?.cancel(); active = null; playing = false; sentKey = null
+        dropQueue()
+        Now.player?.seekTo(at)
+        Toast.show("${s.name} plays something else now")
+        Now.sync()
     }
 
     /** A song as the speaker fetches it, and its type for the speaker. */
@@ -696,10 +1041,18 @@ object Sonos {
             "<item id=\"${e(item.key)}\" parentID=\"spotcopy\" restricted=\"true\"><dc:title>${e(item.track.title)}</dc:title>" +
             "<dc:creator>${e(item.track.artistLine())}</dc:creator><upnp:album>${e(item.album.title)}</upnp:album>" +
             (art?.let { "<upnp:albumArtURI>${e(it)}</upnp:albumArtURI>" } ?: "") +
-            "<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:$mime:*\">${e(url)}</res></item></DIDL-Lite>"
+            "<upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:$mime:*\"" +
+            (if (item.track.seconds > 0) " duration=\"${hms(item.track.seconds * 1000L)}\"" else "") + ">${e(url)}</res></item></DIDL-Lite>"
     }
 
     private const val AVT = "/MediaRenderer/AVTransport/Control|urn:schemas-upnp-org:service:AVTransport:1"
+    private const val CD = "/MediaServer/ContentDirectory/Control|urn:schemas-upnp-org:service:ContentDirectory:1"
+    /** How long the phone's changes gather before the speaker's queue follows them. */
+    private const val SYNC_WAIT_MS = 250L
+    /** Songs after the one playing that go into the speaker's queue; more follow as the phone gets further. */
+    private const val MAX_UPCOMING = 50
+    /** Songs read from a taken-over group's queue at most. */
+    private const val FOLLOW_QUEUE_LIMIT = 500
     private const val RC = "/MediaRenderer/RenderingControl/Control|urn:schemas-upnp-org:service:RenderingControl:1"
     private const val ZGT = "/ZoneGroupTopology/Control|urn:schemas-upnp-org:service:ZoneGroupTopology:1"
 

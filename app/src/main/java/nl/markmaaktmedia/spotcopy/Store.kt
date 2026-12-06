@@ -127,6 +127,17 @@ object Store {
             .putString("lastPlayed", JSONObject(lastPlayed.toMap()).toString()).putString("playedFrom", JSONObject(playedFrom.toMap()).toString()).apply()
     }
 
+    /**
+     * A library song heard on a speaker this phone follows (Keep playing this): it shows in Recents, on its own, when it
+     * played. Not counted as a play here: the app that put it on the speaker counts it, on Navidrome too.
+     */
+    fun heardElsewhere(key: String) {
+        if (Prefs.privateOn) return
+        lastPlayed[key] = System.currentTimeMillis() / 1000
+        playedFrom.remove(key)
+        prefs.edit().putString("lastPlayed", JSONObject(lastPlayed.toMap()).toString()).putString("playedFrom", JSONObject(playedFrom.toMap()).toString()).apply()
+    }
+
     fun searched(code: String) { searches.remove(code); searches.add(0, code); while (searches.size > 30) searches.removeAt(searches.lastIndex); put("searches", searches) }
     fun forgetSearch(code: String) { searches.remove(code); put("searches", searches) }
     fun clearSearches() { searches.clear(); put("searches", searches) }

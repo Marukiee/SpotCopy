@@ -18,6 +18,8 @@ data class SpeakerNow(
     val positionMs: Long = 0,
     /** The address of the song that plays (a Navidrome stream from another app tells which song of yours it is). */
     val trackUri: String = "",
+    /** Where the song is in the speaker's queue, counted from 1 (0 when it plays no queue). */
+    val track: Int = 0,
 ) {
     enum class State { Playing, Paused, Stopped }
 
@@ -64,9 +66,53 @@ data class SpeakerNow(
             if (title == "NOT_IMPLEMENTED") title = ""
             return SpeakerNow(
                 state, source(media["CurrentURI"].orEmpty(), trackUri), title, artist, meta["album"].orEmpty(), art(meta["albumArtURI"], host),
-                ms(position["TrackDuration"]), ms(position["RelTime"]), trackUri,
+                ms(position["TrackDuration"]), ms(position["RelTime"]), trackUri, position["Track"]?.toIntOrNull() ?: 0,
             )
         }
+
+        /**
+         * The songs of a speaker's queue, from the Result of a ContentDirectory Browse of "Q:0" (unescaped once by the
+         * call, as every answer). One DIDL item per song; its address is in res, escaped once more inside the DIDL.
+         */
+        fun queueItems(result: String, host: String): List<QueueSong> =
+            Regex("<item[\\s>].*?</item>", RegexOption.DOT_MATCHES_ALL).findAll(result).map { m ->
+                val xml = m.value
+                val f = didl(xml)
+                val res = Regex("<res([^>]*)>(.*?)</res>", RegexOption.DOT_MATCHES_ALL).find(xml)
+                val length = res?.groupValues?.get(1)?.let { Regex("duration=\"([^\"]*)\"").find(it)?.groupValues?.get(1) }
+                QueueSong(unescape(res?.groupValues?.get(2).orEmpty()).trim(), f["title"].orEmpty(), f["creator"].orEmpty(), f["album"].orEmpty(), art(f["albumArtURI"], host), ms(length))
+            }.toList()
+
+        /** The Navidrome song id in a stream address another app (or this one) gave a speaker, or null. */
+        fun streamId(uri: String): String? =
+            Regex("/rest/stream(?:\\.view)?\\?(?:[^#]*&)?id=([^&#]+)").find(unescape(uri))?.groupValues?.get(1)
+                ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+
+        /**
+         * Whether the speaker plays the address sent: by the Navidrome song id when both have one (a speaker can hand an
+         * address back with other escaping or another order), else by the path on its server. An empty one counts as the same.
+         */
+        fun sameStream(sent: String, reported: String): Boolean {
+            if (sent.isBlank() || reported.isBlank()) return true
+            val a = streamId(sent)
+            val b = streamId(reported)
+            if (a != null || b != null) return a == b
+            fun path(u: String) = unescape(u).substringAfter("://").substringAfter("/")
+            return path(sent) == path(reported)
+        }
+
+        /** Shuffle and repeat as Sonos names them together (repeat as Media3 counts: 0 off, 1 one, 2 all). */
+        fun playMode(shuffle: Boolean, repeat: Int): String = when {
+            shuffle && repeat == 1 -> "SHUFFLE_REPEAT_ONE"
+            shuffle && repeat == 2 -> "SHUFFLE"
+            shuffle -> "SHUFFLE_NOREPEAT"
+            repeat == 1 -> "REPEAT_ONE"
+            repeat == 2 -> "REPEAT_ALL"
+            else -> "NORMAL"
+        }
+
+        fun shuffleOf(mode: String) = mode.startsWith("SHUFFLE")
+        fun repeatOf(mode: String) = when (mode) { "REPEAT_ONE", "SHUFFLE_REPEAT_ONE" -> 1; "REPEAT_ALL", "SHUFFLE" -> 2; else -> 0 }
 
         fun source(media: String, track: String): Source {
             val a = media.ifEmpty { track }
@@ -105,6 +151,9 @@ data class SpeakerNow(
             ?.let { (h, m, s) -> (h * 3600 + m * 60 + s) * 1000 } ?: 0
     }
 }
+
+/** One song in a speaker's own queue, as Sonos tells it. */
+data class QueueSong(val uri: String, val title: String, val artist: String, val album: String, val art: String?, val durationMs: Long)
 
 /** The key of a song a taken-over speaker plays that isn't in the library. */
 const val SPEAKER_SONG = "sonos:"

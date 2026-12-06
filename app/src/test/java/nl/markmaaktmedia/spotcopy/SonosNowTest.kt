@@ -61,4 +61,53 @@ class SonosNowTest {
         assertEquals("Salt & Smoke", now.title)
         assertNull(now.art)
     }
+
+    /** A speaker's queue as a Browse of Q:0 gives it, after the call unescaped it once: res still escaped inside the DIDL. */
+    @Test fun theSpeakersOwnQueue() {
+        val result = "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" " +
+            "xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">" +
+            "<item id=\"Q:0/1\" parentID=\"Q:0\" restricted=\"true\"><res protocolInfo=\"http-get:*:audio/flac:*\" duration=\"0:03:21\">" +
+            "http://nd.local:4533/rest/stream?u=x&amp;t=y&amp;s=z&amp;id=abc_1&amp;format=raw</res>" +
+            "<upnp:albumArtURI>/getaa?s=1&amp;u=x</upnp:albumArtURI><dc:title>Night Signal</dc:title><dc:creator>Kestrel Bay</dc:creator>" +
+            "<upnp:album>Harbour Lights</upnp:album></item>" +
+            "<item id=\"Q:0/2\" parentID=\"Q:0\"><res>x-file-cifs://nas/b.flac</res><dc:title>Salt &amp; Smoke</dc:title></item></DIDL-Lite>"
+        val songs = SpeakerNow.queueItems(result, "10.0.0.5:1400")
+        assertEquals(2, songs.size)
+        assertEquals("http://nd.local:4533/rest/stream?u=x&t=y&s=z&id=abc_1&format=raw", songs[0].uri)
+        assertEquals("Night Signal", songs[0].title)
+        assertEquals("Kestrel Bay", songs[0].artist)
+        assertEquals("Harbour Lights", songs[0].album)
+        assertEquals("http://10.0.0.5:1400/getaa?s=1&u=x", songs[0].art)
+        assertEquals(201_000L, songs[0].durationMs)
+        assertEquals("Salt & Smoke", songs[1].title)
+        assertEquals(0L, songs[1].durationMs)
+        assertEquals("abc_1", SpeakerNow.streamId(songs[0].uri))
+        assertNull(SpeakerNow.streamId(songs[1].uri))
+    }
+
+    @Test fun whereInTheQueue() {
+        val now = SpeakerNow.parse(mapOf("CurrentTransportState" to "PLAYING"), mapOf("Track" to "3", "TrackMetaData" to meta("Orbit")), mapOf("CurrentURI" to "x-rincon-queue:R#0"), "h")!!
+        assertEquals(3, now.track)
+    }
+
+    /** A speaker may hand a stream back escaped or in another order: the song id decides, else the path. */
+    @Test fun theSameStreamAsSent() {
+        val sent = "http://nd:4533/rest/stream?u=x&t=y&id=abc_1&format=raw"
+        assertTrue(SpeakerNow.sameStream(sent, "http://nd:4533/rest/stream?id=abc_1&amp;u=x&amp;t=y&amp;format=raw"))
+        assertFalse(SpeakerNow.sameStream(sent, "http://nd:4533/rest/stream?u=x&t=y&id=abc_2&format=raw"))
+        assertFalse(SpeakerNow.sameStream(sent, "x-file-cifs://nas/a.flac"))
+        assertTrue(SpeakerNow.sameStream("http://10.0.0.9:48765/song/42", "http://10.0.0.9:48765/song/42"))
+        assertFalse(SpeakerNow.sameStream("http://10.0.0.9:48765/song/42", "http://10.0.0.9:48765/song/43"))
+        assertTrue(SpeakerNow.sameStream(sent, ""))
+    }
+
+    @Test fun shuffleAndRepeatAsSonosNamesThem() {
+        for (shuffle in listOf(false, true)) for (repeat in 0..2) {
+            val mode = SpeakerNow.playMode(shuffle, repeat)
+            assertEquals(shuffle, SpeakerNow.shuffleOf(mode))
+            assertEquals(repeat, SpeakerNow.repeatOf(mode))
+        }
+        assertEquals("NORMAL", SpeakerNow.playMode(false, 0))
+        assertEquals("SHUFFLE", SpeakerNow.playMode(true, 2))
+    }
 }
