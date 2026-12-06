@@ -746,7 +746,7 @@ object Sonos {
             val pos = call(s.host, AVT, "GetPositionInfo", "InstanceID" to "0")
             val media = call(s.host, AVT, "GetMediaInfo", "InstanceID" to "0")["CurrentURI"].orEmpty()
             var index = (pos["Track"]?.toIntOrNull() ?: 0) - 1
-            if (media == queueUri(s) && index in mirror.indices && SpeakerNow.sameStream(mirror[index].url, pos["TrackURI"].orEmpty())) {
+            if (order != Order.Foreign && media == queueUri(s) && index in mirror.indices && SpeakerNow.sameStream(mirror[index].url, pos["TrackURI"].orEmpty())) {
                 if (mirror[index].key != item.key) {
                     val found = mirror.indices.filter { mirror[it].key == item.key }.minByOrNull { kotlin.math.abs(it - index) } ?: -1
                     if (found >= 0) {
@@ -1019,8 +1019,9 @@ object Sonos {
                 fun ours() = (media == null || media == queueUri(s)) && index in mirror.indices && SpeakerNow.sameStream(mirror[index].url, uri)
                 // Another app that follows this speaker (or the Sonos app) may have moved or taken out songs: taken over
                 // here, every few seconds and before anything counts as someone else's music.
-                if (now - resetAt > 6000 && (!ours() || ticks % 4 == 0)) adoptSpeakerQueue(s, index)
-                val ours = ours()
+                val read = if (now - resetAt > 6000 && (!ours() || strange > 0 || ticks % 4 == 0)) adoptSpeakerQueue(s, index) else null
+                // A queue with songs this app never sent is someone else's, also when it plays the same song at this number.
+                val ours = ours() && read != Order.Foreign
                 if (!ours) {
                     // Another app or the Sonos app put its own music on: this one lets go rather than steer someone else's queue.
                     if (++strange >= 2 && now - resetAt > 6000) takenOver(s)
@@ -1058,10 +1059,10 @@ object Sonos {
      * taken over, on the phone too, and what was taken out leaves the phone's queue. A song this app never sent changes
      * nothing here: that is someone else's music, for the check that lets go. So it never sends anything back.
      */
-    private suspend fun adoptSpeakerQueue(s: Speaker, index: Int) {
+    private suspend fun adoptSpeakerQueue(s: Speaker, index: Int): Order? {
         // Not while songs are still being added: those would look like someone else's.
-        if (!queueLock.tryLock()) return
-        try { takeSpeakerOrder(s, index) } finally { queueLock.unlock() }
+        if (!queueLock.tryLock()) return null
+        return try { takeSpeakerOrder(s, index) } finally { queueLock.unlock() }
     }
 
     private enum class Order { Same, Taken, Foreign }

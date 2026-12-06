@@ -121,4 +121,12 @@ class SonosNowTest {
         assertTrue(SpeakerNow.sameTrack("http://10.0.0.9:48765/song/42", "http://10.0.0.9:48765/song/42"))
         assertFalse(SpeakerNow.sameTrack("http://10.0.0.9:48765/song/42", "http://10.0.0.9:48765/song/43"))
     }
+
+    /** The same library song put there by another app on the same Navidrome is someone else's music. */
+    @Test fun theSameSongFromAnotherApp() {
+        val mine = "http://nd:4533/rest/stream.view?u=mark&t=aa&s=salt1&v=1.16.1&c=SpotCopy&f=json&id=abc_1&format=raw"
+        assertFalse(SpeakerNow.sameTrack(mine, "http://nd:4533/rest/stream?u=mark&t=bb&s=salt2&v=1.16.1&c=PixelPlayer&id=abc_1&format=raw"))
+        assertFalse(SpeakerNow.sameTrack(mine, "http://nd:4533/rest/stream.view?u=mark&t=cc&s=salt3&v=1.16.1&c=SpotCopy&f=json&id=abc_1&format=raw"))
+        assertTrue(SpeakerNow.sameTrack(mine, "http://nd:4533/rest/stream.view?id=abc_1&amp;format=raw&amp;u=mark&amp;t=aa&amp;s=salt1&amp;v=1.16.1&amp;c=SpotCopy&amp;f=json"))
+    }
 }

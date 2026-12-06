@@ -105,10 +105,17 @@ data class SpeakerNow(
          * Whether a song in a speaker's queue is one this app sent there, for taking over a change someone else made in
          * that queue: the same address, the same Navidrome song, the same path on its server, or one address inside the
          * other (a speaker can wrap an address in its own prefix and options). Unlike [sameStream], nothing matches nothing.
+         * Another app on the same Navidrome (PixelPlayer, the Mac) sends the same song ids, but under its own client name
+         * and salt: that is someone else's music, not a move.
          */
         fun sameTrack(sent: String, reported: String): Boolean {
             if (sent.isBlank() || reported.isBlank()) return false
             if (sent == reported) return true
+            for (name in listOf("c", "s")) {
+                val x = param(sent, name)
+                val y = param(reported, name)
+                if (x != null && y != null && x != y) return false
+            }
             val a = streamId(sent)
             val b = streamId(reported)
             if (a != null || b != null) return a == b
@@ -117,6 +124,10 @@ data class SpeakerNow(
             val core = sent.substringBefore('?')
             return core.length > 8 && reported.contains(core)
         }
+
+        /** A query value of an address, unescaped, or null. */
+        private fun param(uri: String, name: String): String? =
+            Regex("[?&]$name=([^&#]*)").find(unescape(uri))?.groupValues?.get(1)?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
 
         /** Shuffle and repeat as Sonos names them together (repeat as Media3 counts: 0 off, 1 one, 2 all). */
         fun playMode(shuffle: Boolean, repeat: Int): String = when {
