@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.7.3",
+    "date": "2026-12-06",
+    "en": {
+      "title": "Sonos plays on without your phone",
+      "new": [
+        "Music keeps playing when your phone sleeps",
+        "See a followed speaker's own queue",
+        "Move and remove songs there too",
+        "Shuffle and repeat on the speaker",
+        "Keeps up with other apps' changes"
+      ]
+    },
+    "nl": {
+      "title": "Sonos speelt door zonder telefoon",
+      "new": [
+        "Muziek speelt door als je telefoon slaapt",
+        "Wachtrij van een gevolgde speaker zichtbaar",
+        "Ook daar nummers verplaatsen en weghalen",
+        "Shuffle en herhalen op de speaker",
+        "Loopt mee met wijzigingen van andere apps"
+      ]
+    }
+  },
+  {
     "version": "0.7.2",
     "date": "2026-12-05",
     "en": {
