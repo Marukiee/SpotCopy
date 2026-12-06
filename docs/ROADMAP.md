@@ -16,6 +16,13 @@
 - [ ] Navidrome: stars and play counts back to the server (only after a test on a pretend server)
 - [x] Sonos: find speakers, play, group, volume (tried on pretend speakers only)
 - [ ] Sonos: try on the real speakers (with Mark), group volume
+- [x] Sonos: your music goes into the speaker's own queue, so it plays on without the phone; Keep playing this shows the speaker's queue, shuffle and repeat (2026-12-06, pretend speakers only)
+- [ ] Sonos on the real speakers: a song only on this phone stays connected for minutes; the app closed mid-song while the music goes on; PixelPlayer following the speaker sees SpotCopy's queue
+- [ ] Sonos: after the app was closed, pick the speaker up again (it plays on, but the phone shows itself as not connected)
+- [ ] Sonos: songs the speaker plays while the phone sleeps or is away are not counted or sent to Navidrome
+- [ ] Sonos: Autoplay doesn't add songs while a speaker plays (the phone's player is paused then)
+- [ ] Sonos: a song swiped out of the queue at the moment the speaker moves into it makes the speaker go back one song
+- [ ] Keep playing this with the speaker on shuffle: the queue shows in its own order, not what comes next (Sonos doesn't tell)
 - [x] PixelPlayer's remote player: another phone plays the queue over Bluetooth (tried on a pretend phone only)
 - [ ] Remote player: try with the Xperia (with Mark); keep the link with the screen off (foreground service); pick the session up again after the app was closed
 - [x] Settings, account, recents, listening stats
