@@ -493,10 +493,12 @@ struct QueueInspector: View {
                 Spacer()
                 BarMenu(symbol: "ellipsis", label: "More") {
                     [
-                        .item("Shuffle Up Next", icon: .svg("shuffle"), disabled: model.upNext.count < 2) {
+                        // A speaker taken over keeps its queue as the app that filled it left it.
+                        .item("Shuffle Up Next", icon: .svg("shuffle"), disabled: model.upNext.count < 2 || SonosFollower.shared.active) {
                             withAnimation(Motion.panel) { model.upNext.shuffle() }
                         },
-                        .item("Clear queue", icon: .svg("trash"), disabled: model.userQueue.isEmpty && model.upNext.isEmpty) {
+                        .item("Clear queue", icon: .svg("trash"),
+                              disabled: (model.userQueue.isEmpty && model.upNext.isEmpty) || SonosFollower.shared.active) {
                             withAnimation(Motion.panel) { model.userQueue = []; model.upNext = [] }
                         },
                     ]
@@ -536,11 +538,14 @@ struct QueueInspector: View {
                     dropEnd("user:end", list: \.userQueue)
                 }
                 if !model.upNext.isEmpty {
-                    // Autoplay's songs come under Next up, as in Spotify, not under the list that ended.
-                    QueueHeading(text: model.playingFrom.isEmpty || model.autoplaying ? "Next up" : "Next from: \(model.playingFrom)")
+                    // Autoplay's songs come under Next up, as in Spotify, not under the list that ended; so does the queue
+                    // of a speaker taken over, whose list has no name here.
+                    let following = SonosFollower.shared.active
+                    QueueHeading(text: following || model.playingFrom.isEmpty || model.autoplaying ? "Next up" : "Next from: \(model.playingFrom)")
                     ForEach(model.upNext) { song in
-                        QueueRow(song: song, remove: { remove(song, from: \.upNext) })
-                            .draggable("next:" + song.id) { QueueDragPreview(song: song) }
+                        // A speaker's queue is the other app's: no removing or moving its songs, a click plays one there.
+                        QueueRow(song: song, remove: following ? nil : { remove(song, from: \.upNext) })
+                            .queueDrag("next:" + song.id, song: song, enabled: !following)
                             .dropDestination(for: String.self) { items, _ in move(items.first, before: song, in: \.upNext) }
                                 isTargeted: { target("next:" + song.id, $0) }
                             .overlay(alignment: .top) { DropLine(visible: dropTarget == "next:" + song.id) }
@@ -548,8 +553,12 @@ struct QueueInspector: View {
                     dropEnd("next:end", list: \.upNext)
                 }
                 if model.userQueue.isEmpty && model.upNext.isEmpty {
-                    QueueEmpty(symbol: "queue", title: "Add to your queue",
-                               text: "Tap \u{2018}Add to queue\u{2019} from a track\u{2019}s menu to see it here", findButton: true)
+                    if SonosFollower.shared.active {
+                        followedEmpty
+                    } else {
+                        QueueEmpty(symbol: "queue", title: "Add to your queue",
+                                   text: "Tap \u{2018}Add to queue\u{2019} from a track\u{2019}s menu to see it here", findButton: true)
+                    }
                 }
             }
             .padding(.horizontal, 12)
@@ -565,6 +574,20 @@ struct QueueInspector: View {
         }
         .animation(Motion.panel, value: model.userQueue)
         .animation(Motion.panel, value: model.upNext)
+    }
+
+    /// Nothing to come on a speaker taken over: said by what it plays, since Add to queue can't fill it from here.
+    @ViewBuilder private var followedEmpty: some View {
+        let room = SonosOutput.shared.followedName ?? "The speaker"
+        switch SonosFollower.shared.source {
+        case .spotify?:
+            QueueEmpty(symbol: "queue", title: "\(room) plays Spotify", text: "Spotify keeps its queue in the Spotify app.")
+        case .radio?, .tv?, .lineIn?, .other?:
+            QueueEmpty(symbol: "queue", title: "No queue on \(room)",
+                       text: "\(SonosFollower.shared.source?.name ?? "This") plays here without a queue.")
+        case .queue?, nil:
+            QueueEmpty(symbol: "queue", title: "Nothing next on \(room)", text: "The app that plays here has no more songs in its queue.")
+        }
     }
 
     /// A dragged song lands before the song it was dropped on, in that part of the queue, or at its end.
@@ -666,6 +689,11 @@ struct QueueInspector: View {
 }
 
 private extension View {
+    /// A row of the queue that can be dragged to another place, or not (a speaker's queue taken over).
+    @ViewBuilder func queueDrag(_ payload: String, song: Song, enabled: Bool) -> some View {
+        if enabled { draggable(payload) { QueueDragPreview(song: song) } } else { self }
+    }
+
     /// The queue's lists: no separators, no backgrounds of their own, rows close to the edges of the column.
     func queueListStyle() -> some View {
         self.listStyle(.plain)
@@ -1003,7 +1031,7 @@ enum SongMenu {
         // A Spotify song has no album, artist or likes here, and never goes to Navidrome: only the queue and Share.
         if song.isSpotify {
             var entries: [MenuEntry] = [
-                .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.userQueue.append(song) },
+                .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.addToQueue([song]) },
                 .item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) },
                 SleepTimerMenu.entry,
             ]
@@ -1017,7 +1045,7 @@ enum SongMenu {
                      help: song.source.serverID == nil ? "This song is only on this Mac, so it can't go into a Navidrome playlist." : nil) {
                 playlists(for: song)
             },
-            .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.userQueue.append(song) },
+            .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.addToQueue([song]) },
             .item("Go to album", icon: .svg("album"), shortcut: "A") { model.go(.album(song.album.id)) },
             .item("Go to artist", icon: .svg("artist"), shortcut: "⌥A") { model.go(.artist(song.artist)) },
             // As SpotCopy's: a radio made from this song, from your own library.

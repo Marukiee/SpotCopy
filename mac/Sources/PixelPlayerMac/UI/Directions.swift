@@ -1333,7 +1333,7 @@ enum LibraryItemMenu {
         var entries: [MenuEntry] = [
             .item("Play", icon: .svg("play")) { model.play(songs(), from: item.title) },
             .item("Shuffle", icon: .svg("shuffle")) { model.play(songs(), shuffled: true, from: item.title) },
-            .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.userQueue.append(contentsOf: songs()) },
+            .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.addToQueue(songs()) },
             // As Spotify's: all of it into a playlist, and Share.
             .submenu("Add to playlist", icon: .svg("add"), shortcut: "P", disabled: !onServer,
                      help: onServer ? nil : "Playlists are made on your Navidrome server.") {

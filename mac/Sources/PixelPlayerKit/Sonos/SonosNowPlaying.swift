@@ -25,9 +25,13 @@ public struct SonosNowPlaying: Sendable, Equatable {
     public var artURL: URL?
     public var durationMs: Int
     public var positionMs: Int
+    /// Where the speaker is in its queue, counted from 1 (GetPositionInfo Track); 0 when it plays no queue.
+    public var track: Int
+    /// The address of the song that plays: a Navidrome stream of a song in your library carries its id.
+    public var trackURI: String
 
     public init(state: State, source: Source, title: String, artist: String = "", album: String = "", artURL: URL? = nil,
-                durationMs: Int = 0, positionMs: Int = 0) {
+                durationMs: Int = 0, positionMs: Int = 0, track: Int = 0, trackURI: String = "") {
         self.state = state
         self.source = source
         self.title = title
@@ -36,6 +40,8 @@ public struct SonosNowPlaying: Sendable, Equatable {
         self.artURL = artURL
         self.durationMs = durationMs
         self.positionMs = positionMs
+        self.track = track
+        self.trackURI = trackURI
     }
 
     /// Something to show: a song or a source, playing or paused. A stopped speaker with nothing on it is idle.
@@ -76,7 +82,8 @@ public struct SonosNowPlaying: Sendable, Equatable {
         return SonosNowPlaying(state: state, source: source(media: uri, track: trackURI), title: title, artist: artist,
                                album: meta["album"] ?? "", artURL: art(meta["albumArtURI"], host: host),
                                durationMs: SonosSoapClient.hmsToMs(position["TrackDuration"]),
-                               positionMs: SonosSoapClient.hmsToMs(position["RelTime"]))
+                               positionMs: SonosSoapClient.hmsToMs(position["RelTime"]),
+                               track: max(0, SonosSoapClient.trackIndex(position["Track"]) + 1), trackURI: trackURI)
     }
 
     static func source(media: String, track: String) -> Source {

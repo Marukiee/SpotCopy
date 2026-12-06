@@ -251,6 +251,8 @@ final class Playback {
 
     /// The listener picked a song further on in the queue: it plays now, and the songs before it count as passed.
     func jump(to id: String) {
+        // A speaker taken over: it plays that song of its own queue.
+        if SonosFollower.shared.active { SonosFollower.shared.playQueued(id); return }
         endListen()
         follow(to: id)
         start(model.current)

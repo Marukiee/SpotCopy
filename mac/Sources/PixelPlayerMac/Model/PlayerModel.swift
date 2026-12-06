@@ -228,7 +228,35 @@ final class PlayerModel {
     }
     /// One click on repeat: off, the list, the song, off.
     func cycleRepeat() {
+        if followedNotice({ "Shuffle and repeat stay with the app that plays on \($0)." }) { return }
         repeatMode = switch repeatMode { case .off: .all; case .all: .one; case .one: .off }
+    }
+
+    /// The shuffle button and the Controls menu.
+    func pressShuffle() {
+        if followedNotice({ "Shuffle and repeat stay with the app that plays on \($0)." }) { return }
+        shuffle.toggle()
+    }
+
+    /// Shuffle and repeat as the buttons show them: a speaker taken over shows its own.
+    var shownShuffle: Bool { SonosFollower.shared.active ? SonosFollower.shared.playMode?.shuffle == true : shuffle }
+    var shownRepeat: RepeatMode {
+        guard SonosFollower.shared.active else { return repeatMode }
+        return switch SonosFollower.shared.playMode?.repeatMode { case .all?: .all; case .one?: .one; default: .off }
+    }
+
+    /// Add to queue. While a speaker is taken over its queue is the other app's, and the speaker would never play songs
+    /// put here: they are not added, and a notice says why.
+    func addToQueue(_ songs: [Song]) {
+        if followedNotice({ "\($0) plays another app\u{2019}s queue. Play your own music there to add songs." }) { return }
+        userQueue.append(contentsOf: songs)
+    }
+
+    /// While a speaker is taken over: shows the notice made with the speaker's name and says so, else false.
+    private func followedNotice(_ text: (String) -> String) -> Bool {
+        guard SonosFollower.shared.active else { return false }
+        notice = text(SonosOutput.shared.followedName ?? "The speaker")
+        return true
     }
 
     // MARK: Autoplay
@@ -269,8 +297,9 @@ final class PlayerModel {
         guard autoplay, repeatMode == .off, !current.id.isEmpty, userQueue.isEmpty, upNext.isEmpty, !queueToRestore,
               !SonosFollower.shared.active else { return false }
         let played = Library.shared.isSample ? [] : Playback.shared.history.suffix(300).map(\.id)
+        // Never the song that plays now, also not in a library so small that everything else played already.
         let songs = Library.shared.autoplay(seeds: autoplaySeeds.isEmpty ? [current.id] : autoplaySeeds,
-                                            recent: Set(played + [current.id]))
+                                            recent: Set(played + [current.id])).filter { $0.id != current.id }
         guard !songs.isEmpty else { return false }
         autoplayIDs = Set(songs.map(\.id))
         upNext = songs

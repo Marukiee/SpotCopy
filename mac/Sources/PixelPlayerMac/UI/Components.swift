@@ -183,7 +183,7 @@ struct TransportButtons: View {
         // dot under them while on.
         let size: CGFloat = large ? 22 : 15
         HStack(spacing: large ? 30 : 22) {
-            if modes { TransportIcon(glyph: .shuffle, label: "Shuffle", size: size, on: model.shuffle) { model.shuffle.toggle() } }
+            if modes { TransportIcon(glyph: .shuffle, label: "Shuffle", size: size, on: model.shownShuffle) { model.pressShuffle() } }
             TransportIcon(glyph: .back, label: "Previous", size: size) { Playback.shared.previous() }
             Button { model.setPlaying(!model.isPlaying) } label: {
                 if roundPlay {
@@ -210,9 +210,9 @@ struct TransportButtons: View {
             .help(model.isPlaying ? "Pause" : "Play")
             TransportIcon(glyph: .forward, label: "Next", size: size) { Playback.shared.next() }
             if modes {
-                TransportIcon(glyph: model.repeatMode == .one ? .loopOne : .loop,
-                              label: model.repeatMode == .off ? "Enable repeat" : model.repeatMode == .all ? "Enable repeat one" : "Disable repeat",
-                              size: size, on: model.repeatMode != .off) { model.cycleRepeat() }
+                TransportIcon(glyph: model.shownRepeat == .one ? .loopOne : .loop,
+                              label: model.shownRepeat == .off ? "Enable repeat" : model.shownRepeat == .all ? "Enable repeat one" : "Disable repeat",
+                              size: size, on: model.shownRepeat != .off) { model.cycleRepeat() }
             }
         }
     }

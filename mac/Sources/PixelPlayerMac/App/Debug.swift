@@ -108,7 +108,11 @@ enum Debug {
             withAnimation(Motion.panel) { model.showQueue = value == "1" }
         case "keepplaying":
             // `keepplaying:<group's title>` takes that sample group over, as Keep playing this in its choice does.
-            if let block = SonosOutput.shared.blocks.first(where: { $0.title == value }) { SonosOutput.shared.keepPlaying(block) }
+            // With PP_SONOS_HOSTS the speakers are found first, as Connect does when it opens.
+            let sonos = SonosOutput.shared
+            sonos.connectShown(true)
+            for _ in 0..<40 where !sonos.blocks.contains(where: { $0.title == value }) { try? await Task.sleep(for: .milliseconds(250)) }
+            if let block = sonos.blocks.first(where: { $0.title == value }) { sonos.keepPlaying(block) }
         case "devices":
             model.showDevices = value == "1"
         case "full":
@@ -150,6 +154,16 @@ enum Debug {
             }
         case "autoplay":
             model.autoplay = value == "1"
+        case "jump":
+            // `jump:<title>` plays that song of the queue, as a click on it does.
+            if let song = model.upNext.first(where: { $0.title == value }) { Playback.shared.jump(to: song.id) }
+        case "followstate":
+            // `followstate:<name>` writes what a speaker taken over plays, its queue and its play mode.
+            let follower = SonosFollower.shared
+            let line = "active=\(follower.active) source=\(String(describing: follower.source)) track=\(follower.track) queue=\(follower.queue.count) "
+                + "current=\(model.current.title) currentID=\(model.current.id) next=\(model.upNext.map { $0.title + "#" + $0.id }.joined(separator: " | ")) "
+                + "shuffle=\(model.shownShuffle) repeat=\(model.shownRepeat.rawValue) userQueue=\(model.userQueue.count) notice=\(model.notice ?? "")"
+            try? line.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "clearqueue":
             model.userQueue = []
             model.upNext = []
@@ -229,7 +243,7 @@ enum Debug {
             model.repeatMode = value == "1" ? .all : value == "one" ? .one : .off
         case "addqueue", "playnext":
             if let song = Library.shared.songs.first(where: { $0.title == value }) {
-                if parts[0] == "playnext" { model.userQueue.insert(song, at: 0) } else { model.userQueue.append(song) }
+                if parts[0] == "playnext" { model.userQueue.insert(song, at: 0) } else { model.addToQueue([song]) }
             }
         case "sonos", "sonosoff":
             // `sonos:<room>` adds a room (PP_SONOS_HOSTS lists the speakers), `sonosoff:<room>` takes it out.

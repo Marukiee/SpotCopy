@@ -168,7 +168,7 @@ struct PlaybackCommands: Commands {
             Button("Volume Down") { model.groupVolume = max(0, model.groupVolume - 10) }
                 .keyboardShortcut(.downArrow, modifiers: .command)
             Divider()
-            Button("Shuffle On or Off") { model.shuffle.toggle() }
+            Button("Shuffle On or Off") { model.pressShuffle() }
                 .keyboardShortcut("s", modifiers: .command)
             Button("Repeat") { model.cycleRepeat() }
                 .keyboardShortcut("r", modifiers: .command)

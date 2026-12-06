@@ -300,6 +300,27 @@ func sonosNowPlayingChecks() {
     check(idle?.hasContent == false, "now playing: a stopped speaker with nothing on it is idle")
     check(SonosNowPlaying.parse(transport: [:], position: [:], media: [:], host: "h:1400") == nil, "now playing: no answer, nothing shown")
     check(SonosNowPlaying.art("javascript:alert(1)", host: "h:1400") == nil, "now playing: only http and https covers")
+    check(queue?.track == 0 && queue?.trackURI == "x-file-cifs://a.flac", "now playing: no track number given, none read")
+    let third = SonosNowPlaying.parse(transport: ["CurrentTransportState": "PLAYING"], position: ["Track": "3", "TrackURI": "http://nd/rest/stream?id=s3"],
+                                      media: ["CurrentURI": "x-rincon-queue:RINCON_X#0"], host: "h:1400")
+    check(third?.track == 3, "now playing: where the speaker is in its queue, counted from 1")
+
+    // Keep playing this: the speaker's own queue, as another app filled it (Mark, 2026-12-06).
+    let page = #"<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="Q:0/1" parentID="Q:0" restricted="true"><res protocolInfo="http-get:*:audio/flac:*" duration="0:03:20">http://navidrome.example:4533/rest/stream?id=abc123&amp;u=me&amp;t=x&amp;s=y</res><dc:title>Rock &amp; Roll Lantern</dc:title><dc:creator>Kestrel Bay</dc:creator><upnp:album>Midnight Arcade</upnp:album><upnp:albumArtURI>/getaa?s=1&amp;u=x</upnp:albumArtURI></item><item id="Q:0/2" parentID="Q:0" restricted="true"><res protocolInfo="x-file-cifs:*:audio/flac:*" duration="0:04:05">x-file-cifs://nas/music/2.flac</res><dc:title>Paper Lanterns</dc:title><dc:creator>Odile Brandt Trio</dc:creator></item></DIDL-Lite>"#
+    let items = SonosQueue.parse(page, host: "192.168.1.20:1400")
+    check(items.count == 2 && items[0].title == "Rock & Roll Lantern" && items[0].artist == "Kestrel Bay" && items[0].album == "Midnight Arcade",
+          "speaker queue: each item's title, artist and album, escaping read")
+    check(items[0].durationMs == 200_000 && items[1].durationMs == 245_000, "speaker queue: each song's length from res")
+    check(items[0].artURL?.absoluteString == "http://192.168.1.20:1400/getaa?s=1&u=x" && items[1].artURL == nil, "speaker queue: covers on the speaker made absolute")
+    check(items[0].streamID == "abc123" && items[1].streamID == nil, "speaker queue: a Navidrome stream names its song, a file does not")
+    check(SonosQueue.parse("", host: "h") == [] && SonosQueue.parse("NOT_IMPLEMENTED", host: "h") == [], "speaker queue: nothing to read, no songs")
+    let args = SonosQueue.browseArgs(start: 100)
+    check(args.map(\.0) == ["ObjectID", "BrowseFlag", "Filter", "StartingIndex", "RequestedCount", "SortCriteria"]
+          && args[0].1 == "Q:0" && args[3].1 == "100" && args[4].1 == "100", "speaker queue: Browse of Q:0 a page at a time")
+    check(SonosService.contentDirectory.controlPath == "/MediaServer/ContentDirectory/Control"
+          && SonosService.contentDirectory.soapAction("Browse") == "\"urn:schemas-upnp-org:service:ContentDirectory:1#Browse\"", "speaker queue: the ContentDirectory service")
+    check(SonosPlayMode("SHUFFLE") == SonosPlayMode(shuffle: true, repeatMode: .all) && SonosPlayMode("REPEAT_ONE") == SonosPlayMode(shuffle: false, repeatMode: .one)
+          && SonosPlayMode("NORMAL") == SonosPlayMode(shuffle: false, repeatMode: .off) && SonosPlayMode("X") == nil, "speaker play mode: shuffle and repeat read")
 
     // Keep playing this: SpotCopy's buttons on a group it took over.
     let play = SonosRemoteCommand.play.call

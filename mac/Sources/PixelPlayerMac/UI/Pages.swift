@@ -240,7 +240,7 @@ struct RoundMenu: View {
 
     private var entries: [MenuEntry] {
         var entries: [MenuEntry] = [
-            .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q", disabled: songs.isEmpty) { PlayerModel.shared.userQueue.append(contentsOf: songs) },
+            .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q", disabled: songs.isEmpty) { PlayerModel.shared.addToQueue(songs) },
         ]
         if let radioArtist, !Library.shared.isSample {
             entries.append(.item("Go to artist radio", icon: .svg("m_radio")) { Task { await Library.shared.openRadio(artist: radioArtist) } })

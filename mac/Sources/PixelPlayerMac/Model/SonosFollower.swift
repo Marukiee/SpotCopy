@@ -29,6 +29,20 @@ final class SonosFollower {
     /// The Mac's own volume from before, for a song that plays here after all.
     @ObservationIgnored private var lastVolume: Double?
 
+    /// What the speaker plays from: its own queue, the radio, Spotify, the TV. Nil until read.
+    private(set) var source: SonosNowPlaying.Source?
+    /// The speaker's own queue as the app that filled it left it (Mark, 2026-12-06: the queue here stayed empty while
+    /// PixelPlayer had its whole queue on the speaker), with the library's copies of your songs, and where the speaker is
+    /// in it, counted from 1. What comes after shows as the queue here; it is never changed from here.
+    private(set) var queue: [Song] = []
+    private(set) var track = 0
+    /// Shuffle and repeat as the speaker has them: the player's buttons show them while it is followed.
+    private(set) var playMode: SonosPlayMode?
+    @ObservationIgnored private var queueKey: [String] = []
+    @ObservationIgnored private var queueReadAt = Date.distantPast
+    @ObservationIgnored private var queueTrack = -1
+    @ObservationIgnored private var queueSource: SonosNowPlaying.Source?
+
     private var model: PlayerModel { .shared }
 
     func follows(_ block: SonosOutput.Block) -> Bool { active && (block.id == groupID || block.lead.id == leadID) }
@@ -40,6 +54,8 @@ final class SonosFollower {
         groupID = block.id
         leadID = block.lead.id
         shown = ""
+        forgetQueue()
+        source = now?.source
         // The queue here is not what plays next on the speaker: it waits, empty, until you pick your own music.
         model.userQueue = []
         model.upNext = []
@@ -48,7 +64,14 @@ final class SonosFollower {
         reader = Task { [weak self] in
             if let volume = await SonosOutput.shared.followedVolume() { self?.showVolume(volume) }
             while !Task.isCancelled {
-                if let now = await SonosOutput.shared.followedNowPlaying(), self?.active == true { self?.apply(now) }
+                if let now = await SonosOutput.shared.followedNowPlaying(), self?.active == true {
+                    self?.apply(now)
+                    // The queue again when the speaker moved on or changed source, and every few seconds: the app that
+                    // filled it adds the rest of its songs in the background.
+                    if let self, now.source != queueSource || now.track != queueTrack || Date.now.timeIntervalSince(queueReadAt) > 5 {
+                        await readQueue(now)
+                    }
+                }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -64,6 +87,9 @@ final class SonosFollower {
         groupID = nil
         leadID = nil
         stopReading()
+        // What still shows of the speaker's queue, to take out below; a song picked with its list has replaced it already.
+        let speakerNext = track >= 1 && track <= queue.count ? queue[track...].map(\.id) : []
+        forgetQueue()
         guard let saved else { return }
         self.saved = nil
         lastVolume = saved.volume
@@ -75,8 +101,10 @@ final class SonosFollower {
             model.isPlaying = false
             // The speaker's volume was shown meanwhile: the Mac goes on at its own.
             model.volume = saved.volume
-        } else if model.userQueue.isEmpty {
-            model.userQueue = saved.userQueue
+        } else {
+            // What came next on the speaker is not yours: it doesn't follow a song you picked on its own.
+            if !speakerNext.isEmpty, model.upNext.map(\.id) == speakerNext { model.upNext = [] }
+            if model.userQueue.isEmpty { model.userQueue = saved.userQueue }
         }
     }
 
@@ -116,6 +144,14 @@ final class SonosFollower {
         if model.position > 3 { seek(toMs: 0); return }
         commandAt = .now
         SonosOutput.shared.followCommand(.previous)
+    }
+
+    /// A song of the speaker's queue clicked: the speaker plays it, its queue left as it is.
+    func playQueued(_ id: String) {
+        guard let offset = model.upNext.firstIndex(where: { $0.id == id }) else { return }
+        commandAt = .now
+        queueReadAt = .distantPast
+        SonosOutput.shared.followPlayTrack(track + offset + 1)
     }
 
     func setVolume(_ value: Double) {
@@ -158,6 +194,72 @@ final class SonosFollower {
         settingVolume = false
     }
 
+    // MARK: The speaker's queue
+
+    private func readQueue(_ now: SonosNowPlaying) async {
+        queueReadAt = .now
+        queueTrack = now.track
+        queueSource = now.source
+        source = now.source
+        if let mode = await SonosOutput.shared.followedPlayMode(), active { playMode = mode }
+        // Only a Sonos queue has songs to come: the radio, Spotify and the TV keep theirs elsewhere, or have none.
+        guard now.source == .queue else { showQueue([], track: 0); return }
+        guard let items = await SonosOutput.shared.followedQueue(), active else { return }
+        showQueue(items, track: now.track)
+    }
+
+    private func showQueue(_ items: [SonosQueueItem], track: Int) {
+        let key = items.map { $0.uri + "|" + $0.title }
+        if key != queueKey {
+            queueKey = key
+            let match = OwnSongs()
+            queue = items.enumerated().map { index, item in song(for: item, at: index, in: match) }
+        }
+        self.track = track
+        let next = track >= 1 && track <= queue.count ? Array(queue[track...]) : []
+        if model.upNext.map(\.id) != next.map(\.id) { model.upNext = next }
+    }
+
+    private func forgetQueue() {
+        queue = []
+        track = 0
+        playMode = nil
+        source = nil
+        queueKey = []
+        queueReadAt = .distantPast
+        queueTrack = -1
+        queueSource = nil
+    }
+
+    /// The library looked up once for a whole queue: by Navidrome id, and by title.
+    private struct OwnSongs {
+        let byServer: [String: Song]
+        let byTitle: [String: [Song]]
+
+        @MainActor init() {
+            let songs = Library.shared.songs
+            var server: [String: Song] = [:]
+            for song in songs { if let id = song.source.serverID, server[id] == nil { server[id] = song } }
+            byServer = server
+            byTitle = Dictionary(grouping: songs) { TextMatch.loose($0.title) }
+        }
+
+        func find(streamID: String?, title: String, artist: String) -> Song? {
+            if let streamID, let own = byServer[streamID] { return own }
+            return byTitle[TextMatch.loose(title)]?.first { artist.isEmpty || TextMatch.contains($0.artist, artist) }
+        }
+    }
+
+    /// A song of the speaker's queue: the library's copy when it has it, else the song as the speaker names it. Its place
+    /// is in the id, so the same song twice stays two rows.
+    private func song(for item: SonosQueueItem, at index: Int, in own: OwnSongs) -> Song {
+        if let mine = own.find(streamID: item.streamID, title: item.title, artist: item.artist) { return mine }
+        let album = Album(id: "sonos-album:" + item.album + "|" + item.artist, title: item.album, artist: item.artist, year: 0, genre: "",
+                          coverURL: item.artURL, tint: 0x1F1F1F)
+        return Song(id: "sonos:q\(index)|" + item.title + "|" + item.artist, title: item.title, album: album, seconds: item.durationMs / 1000,
+                    artistName: item.artist.isEmpty ? nil : item.artist)
+    }
+
     private func stopReading() {
         reader?.cancel()
         reader = nil
@@ -168,6 +270,10 @@ final class SonosFollower {
     /// The library's own copy when it has the song, so its cover, lyrics and chords come along; else the song as the
     /// speaker names it, with the speaker's cover.
     private func song(for now: SonosNowPlaying) -> Song {
+        // A Navidrome stream names the song exactly, as PixelPlayer and SpotCopy put them on the queue.
+        if let id = SonosQueue.streamID(in: now.trackURI), let own = Library.shared.songs.first(where: { $0.source.serverID == id }) {
+            return own
+        }
         let title = TextMatch.loose(now.title)
         if let own = Library.shared.songs.first(where: {
             TextMatch.loose($0.title) == title && (now.artist.isEmpty || TextMatch.contains($0.artist, now.artist))

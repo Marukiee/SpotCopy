@@ -257,6 +257,38 @@ public actor SonosController {
         _ = try? await soap.callQuick(group.coordinator.host, call.service, call.action, call.args)
     }
 
+    /// Keep playing this: the Sonos queue of a group another app filled, read in pages, 500 songs at most. Nil when the
+    /// speaker does not answer. Only reads.
+    public func queue(_ group: SonosGroup) async -> [SonosQueueItem]? {
+        let host = group.coordinator.host
+        var items: [SonosQueueItem] = []
+        while items.count < SonosQueue.most {
+            guard let reply = try? await soap.callQuick(host, .contentDirectory, "Browse", SonosQueue.browseArgs(start: items.count)) else {
+                return items.isEmpty ? nil : items
+            }
+            let page = SonosQueue.parse(reply["Result"] ?? "", host: host)
+            items += page
+            if page.isEmpty || items.count >= Int(reply["TotalMatches"] ?? "") ?? items.count { break }
+        }
+        return Array(items.prefix(SonosQueue.most))
+    }
+
+    /// Shuffle and repeat as a group has them. Nil when the speaker does not answer.
+    public func playMode(_ group: SonosGroup) async -> SonosPlayMode? {
+        let reply = try? await soap.callQuick(group.coordinator.host, .avTransport, "GetTransportSettings", [("InstanceID", "0")])
+        return SonosPlayMode(reply?["PlayMode"])
+    }
+
+    /// Keep playing this: a song of the group's own queue picked, by its place counted from 1. The speaker goes there and
+    /// plays; the queue stays as it was.
+    public func playTrack(_ group: SonosGroup, number: Int) async {
+        let host = group.coordinator.host
+        let instance = [("InstanceID", "0")]
+        guard number >= 1 else { return }
+        _ = try? await soap.callQuick(host, .avTransport, "Seek", instance + [("Unit", "TRACK_NR"), ("Target", String(number))])
+        _ = try? await soap.callQuick(host, .avTransport, "Play", instance + [("Speed", "1")])
+    }
+
     /// A group's volume, 0 to 100, as the Sonos app shows it.
     public func groupVolume(_ group: SonosGroup) async -> Int? {
         let reply = try? await soap.callQuick(group.coordinator.host, .groupRenderingControl, "GetGroupVolume", [("InstanceID", "0")])

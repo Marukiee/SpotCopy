@@ -1,11 +1,12 @@
 import Foundation
 
-/// The four UPnP services PixelPlayer talks to on a speaker (spec 5.2).
+/// The UPnP services PixelPlayer talks to on a speaker (spec 5.2), and ContentDirectory for reading a group's queue.
 public enum SonosService: String, Sendable, CaseIterable {
     case avTransport
     case renderingControl
     case groupRenderingControl
     case zoneGroupTopology
+    case contentDirectory
 
     public var controlPath: String {
         switch self {
@@ -13,6 +14,7 @@ public enum SonosService: String, Sendable, CaseIterable {
         case .renderingControl: "/MediaRenderer/RenderingControl/Control"
         case .groupRenderingControl: "/MediaRenderer/GroupRenderingControl/Control"
         case .zoneGroupTopology: "/ZoneGroupTopology/Control"
+        case .contentDirectory: "/MediaServer/ContentDirectory/Control"
         }
     }
 
@@ -22,6 +24,7 @@ public enum SonosService: String, Sendable, CaseIterable {
         case .renderingControl: "urn:schemas-upnp-org:service:RenderingControl:1"
         case .groupRenderingControl: "urn:schemas-upnp-org:service:GroupRenderingControl:1"
         case .zoneGroupTopology: "urn:schemas-upnp-org:service:ZoneGroupTopology:1"
+        case .contentDirectory: "urn:schemas-upnp-org:service:ContentDirectory:1"
         }
     }
 

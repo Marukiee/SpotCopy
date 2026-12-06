@@ -205,6 +205,26 @@ final class SonosOutput {
         Task { await controller.remote(group, command) }
     }
 
+    /// The followed group's own Sonos queue, as the app that filled it left it.
+    func followedQueue() async -> [SonosQueueItem]? {
+        guard let controller = ensureController(), let group = followedGroup else { return nil }
+        return await controller.queue(group)
+    }
+
+    func followedPlayMode() async -> SonosPlayMode? {
+        guard let controller = ensureController(), let group = followedGroup else { return nil }
+        return await controller.playMode(group)
+    }
+
+    /// A song of the followed group's queue picked: the speaker plays it, by its place counted from 1.
+    func followPlayTrack(_ number: Int) {
+        guard let controller = ensureController(), let group = followedGroup else { return }
+        Task { await controller.playTrack(group, number: number) }
+    }
+
+    /// The name of the group taken over, for the queue's headings and notices.
+    var followedName: String? { followedGroup?.displayName ?? blocks.first { SonosFollower.shared.follows($0) }?.title }
+
     /// You picked a song while a group was taken over: it plays there, as Play my music here would.
     func playMine(on block: Block) { tap(block) }
 
