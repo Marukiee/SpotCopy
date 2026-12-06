@@ -9,7 +9,7 @@ printed (stream tokens hidden). When a song's address points at the phone (an em
 through an "adb forward tcp:<port> tcp:<port>" on 127.0.0.1 instead.
 
 Each room has a Sonos queue, as a real speaker: AddURIToQueue, RemoveAllTracksFromQueue, RemoveTrackRangeFromQueue,
-SetAVTransportURI x-rincon-queue:<uuid>#0, Seek TRACK_NR, Browse of Q:0, GetTransportSettings and SetPlayMode. The
+RemoveTrackFromQueue, ReorderTracksInQueue (numbers as before the change, the song that plays keeps playing), SetAVTransportURI x-rincon-queue:<uuid>#0, Seek TRACK_NR, Browse of Q:0, GetTransportSettings and SetPlayMode. The
 song metadata sent with AddURIToQueue is read with a real XML parser, so an escaping mistake fails loudly. The queue
 plays on by itself, also when the phone is gone. A song lasts as long as its res duration says (40 s without one);
 FAKE_SONOS_LENGTH=<s> makes every song that long, for quick tests. A single stream (SetAVTransportURI with an http
@@ -202,6 +202,21 @@ def topology():
     return out + "</ZoneGroups></ZoneGroupState>"
 
 
+def keep(r, change):
+    """Changes the queue; the song that plays keeps playing, at its new number. When it was taken out, the one now in its
+    place plays from the start."""
+    playing = current(r) if on_queue(r) else None
+    r["queue"] = change(r["queue"])
+    if playing is not None:
+        at = next((i for i, s in enumerate(r["queue"]) if s is playing), None)
+        if at is None:
+            r.update(track=min(r["track"], max(0, len(r["queue"]) - 1)), offset=0.0, started=time.time())
+            if not r["queue"]:
+                r.update(state="STOPPED")
+        else:
+            r["track"] = at
+
+
 def act(port, action, args):
     r = ROOMS[port]
     if action == "SetAVTransportURI":
@@ -237,7 +252,26 @@ def act(port, action, args):
         start, count = int(args["StartingIndex"]), int(args["NumberOfTracks"])
         if start < 1 or count < 0 or start - 1 + count > len(r["queue"]):
             raise Fault(402)
-        del r["queue"][start - 1:start - 1 + count]
+        keep(r, lambda q: q[:start - 1] + q[start - 1 + count:])
+        return dict(NewUpdateID="1")
+    if action == "RemoveTrackFromQueue":
+        m = re.fullmatch(r"Q:0/(\d+)", args.get("ObjectID", ""))
+        if not m or not 1 <= int(m.group(1)) <= len(r["queue"]):
+            raise Fault(402)
+        n = int(m.group(1))
+        keep(r, lambda q: q[:n - 1] + q[n:])
+        return dict(NewUpdateID="1")
+    if action == "ReorderTracksInQueue":
+        start, count, before = int(args["StartingIndex"]), int(args["NumberOfTracks"]), int(args["InsertBefore"])
+        n = len(r["queue"])
+        if start < 1 or count < 1 or start - 1 + count > n or not 1 <= before <= n + 1:
+            raise Fault(402)
+        def move(q):
+            moved = q[start - 1:start - 1 + count]
+            rest = q[:start - 1] + q[start - 1 + count:]
+            at = before - 1 - (count if before - 1 >= start - 1 + count else 0)
+            return rest[:max(0, at)] + moved + rest[max(0, at):]
+        keep(r, move)
         return dict(NewUpdateID="1")
     if action == "Play":
         time.sleep(float(os.environ.get("FAKE_SONOS_DELAY", "0")))

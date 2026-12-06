@@ -110,4 +110,15 @@ class SonosNowTest {
         assertEquals("NORMAL", SpeakerNow.playMode(false, 0))
         assertEquals("SHUFFLE", SpeakerNow.playMode(true, 2))
     }
+
+    /** Taking over a change in the speaker's queue: each of its songs must be one this app sent. */
+    @Test fun aSongThisAppSent() {
+        val sent = "http://nd:4533/rest/stream?u=x&t=y&id=abc_1&format=raw"
+        assertTrue(SpeakerNow.sameTrack(sent, "http://nd:4533/rest/stream?id=abc_1&amp;u=x"))
+        assertFalse(SpeakerNow.sameTrack(sent, "http://nd:4533/rest/stream?id=abc_2&u=x"))
+        assertFalse(SpeakerNow.sameTrack(sent, ""))
+        assertFalse(SpeakerNow.sameTrack(sent, "x-file-cifs://nas/other.flac"))
+        assertTrue(SpeakerNow.sameTrack("http://10.0.0.9:48765/song/42", "http://10.0.0.9:48765/song/42"))
+        assertFalse(SpeakerNow.sameTrack("http://10.0.0.9:48765/song/42", "http://10.0.0.9:48765/song/43"))
+    }
 }

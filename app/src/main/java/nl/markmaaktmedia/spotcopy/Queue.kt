@@ -178,16 +178,28 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
         val headDrag = rememberDraggableState { d -> job?.cancel(); y = (y + d).coerceIn(full, h) }
         val listTop by animateDpAsState(if (editing) 120.4.dp else 140.2.dp, tween(250), label = "listTop")
 
+        // A taken-over speaker's own queue (Keep playing this) shows as yours does: its songs after the one that plays,
+        // to tap, drag, swipe away or play next, which changes the speaker's queue (Mark, 2026-12-06). On repeat or
+        // shuffle its start shows after them; those can only be tapped.
+        val theirs = Sonos.following && Sonos.followNext.isNotEmpty()
+        val queue = if (theirs) Sonos.followQueue else Now.queue
+        val next = if (theirs) Sonos.followNext else Now.upNext
         // Keys that stay with a song while the queue changes around it, so rows slide instead of blinking.
-        val queue = Now.queue
-        val next = Now.upNext
         val keys = remember(queue, next) {
             val seen = HashMap<String, Int>()
             val nth = queue.map { q -> seen.getOrDefault(q.key, 0).also { seen[q.key] = it + 1 } }
             next.map { i -> "${queue.getOrNull(i)?.key}#${nth.getOrElse(i) { 0 }}" }
         }
         val keysNow = rememberUpdatedState(keys)
+        val theirsNow = rememberUpdatedState(theirs)
+        /** The rows that can be dragged: the first ones of the list. */
+        val movable = if (theirs) keys.take(next.count { it > Sonos.followAt }) else keys
+        val movableNow = rememberUpdatedState(movable)
         val drag = remember { QueueDrag() }
+        drag.move = { p, q ->
+            if (theirsNow.value) Sonos.followNext.let { n -> if (p in n.indices && q in n.indices) Sonos.followMove(n[p], n[q]) }
+            else Now.upNext.toMutableList().let { n -> if (p in n.indices && q in n.indices) { n.add(q, n.removeAt(p)); Now.reorder(n) } }
+        }
         val feel = LocalHapticFeedback.current
 
         // The sheet: full height, moved down by y; its lower part is under the screen's edge until dragged up.
@@ -206,28 +218,17 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                         drag.y > seen - edge -> (drag.y - (seen - edge)) / edge * 22f
                         else -> 0f
                     }
-                    if (v != 0f) { list.scrollBy(v); drag.measure(list, keysNow.value) }
+                    if (v != 0f) { list.scrollBy(v); drag.measure(list, movableNow.value) }
                     withFrameNanos { }
                 }
             }
             Box(
-                Modifier.padding(top = listTop).fillMaxSize().queueDrag(list, keysNow, drag, with(density) { 56.dp.toPx() }, scope) {
+                Modifier.padding(top = listTop).fillMaxSize().queueDrag(list, movableNow, drag, with(density) { 56.dp.toPx() }, scope) {
                     feel.performHapticFeedback(HapticFeedbackType.LongPress)
                 },
             ) {
                 CompositionLocalProvider(LocalOverscrollFactory provides null) {
                     LazyColumn(Modifier.fillMaxSize().nestedScroll(nested), state = list, contentPadding = PaddingValues(bottom = 130.dp)) {
-                        // A taken-over speaker's own queue (Keep playing this): its songs after the one that plays. A tap
-                        // plays one there; nothing to drag, swipe or edit, as the queue belongs to the app that filled it.
-                        val theirs = if (Sonos.following) Sonos.followNext else emptyList()
-                        if (theirs.isNotEmpty()) {
-                            val songs = Sonos.followQueue
-                            itemsIndexed(theirs, key = { _, i -> "speaker#$i" }) { _, i ->
-                                val q = songs.getOrNull(i) ?: return@itemsIndexed
-                                QueueRow(q, false, false, handle = false, modifier = Modifier.animateItem(fadeInSpec = tween(120), placementSpec = tween(250, delayMillis = 120, easing = EaseInOut), fadeOutSpec = tween(120)), onClick = { Sonos.followJump(i) })
-                            }
-                            return@LazyColumn
-                        }
                         if (next.isEmpty()) item(key = "empty") {
                             Txt(Sonos.playsOn?.let { "$it." } ?: "Nothing after this song.", 14f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = C.sub)
                         }
@@ -255,14 +256,20 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                                     // moved into its place.
                                     .graphicsLayer { translationY = if (drag.from < 0) 0f else aside; alpha = if (drag.from == p && !landed) 0f else 1f },
                             ) {
-                                // Right adds the song to the queue (again), left takes it out, as in Spotify's queue.
+                                // Right adds the song to the queue (again), left takes it out, as in Spotify's queue. In a
+                                // speaker's queue right plays it next, as it can't hold a song twice for this app.
+                                val canEdit = !theirs || i > Sonos.followAt
+                                fun here() = keysNow.value.indexOf(k)
                                 Swipe(
-                                    back = SheetColor, enabled = !editing, right = queueSwipe(q),
-                                    left = SwipeAction(Remove, G.Trash, removes = true, reach = 0.4f, pixel = true) { Now.upNext.getOrNull(keysNow.value.indexOf(k))?.let(Now::remove) },
+                                    back = SheetColor, enabled = !editing && canEdit,
+                                    right = if (theirs) SwipeAction(C.green, G.SwipeQueue) { Sonos.followNext.getOrNull(here())?.let(Sonos::followPlayNext); Toast.show("Plays next") } else queueSwipe(q),
+                                    left = SwipeAction(Remove, G.Trash, removes = true, reach = 0.4f, pixel = true) {
+                                        if (theirsNow.value) Sonos.followNext.getOrNull(here())?.let(Sonos::followRemove) else Now.upNext.getOrNull(here())?.let(Now::remove)
+                                    },
                                 ) {
                                     QueueRow(
-                                        q, editing, k in selected, Modifier, queued = i in Now.queued,
-                                        onClick = { if (editing) selected = if (k in selected) selected - k else selected + k else Now.jump(i) },
+                                        q, editing, k in selected, Modifier, queued = !theirs && i in Now.queued, handle = canEdit,
+                                        onClick = { if (editing) selected = if (k in selected) selected - k else selected + k else if (theirs) Sonos.followJump(i) else Now.jump(i) },
                                     )
                                 }
                             }
@@ -270,7 +277,7 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                     }
                 }
                 // The song under your finger, lifted; on letting go it glides into its place.
-                Now.upNext.getOrNull(drag.from)?.let(Now.queue::getOrNull)?.let { q ->
+                next.getOrNull(drag.from)?.let(queue::getOrNull)?.let { q ->
                     QueueRow(q, editing, keys.getOrNull(drag.from) in selected, Modifier.offset { IntOffset(0, (drag.y - drag.grab).roundToInt()) }.background(androidx.compose.ui.graphics.lerp(SheetColor, C.lift, drag.lift)), onClick = {})
                 }
                 // The player has the new order (or it never came): back to the list as the player has it.
@@ -295,9 +302,10 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                 Crossfade(editing, Modifier.align(Alignment.TopEnd), animationSpec = tween(200), label = "edit") { e ->
                     if (!e) Row(Modifier.padding(top = 24.dp, end = 14.9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // With songs you added yourself, Spotify's Clear takes them all out again.
-                        if (Now.upNext.any { it in Now.queued }) Box(
+                        // In a speaker's queue Clear takes out every song after the one that plays.
+                        if (if (theirs) movable.isNotEmpty() else Now.upNext.any { it in Now.queued }) Box(
                             Modifier.height(34.dp).clip(CircleShape).background(Raised).label("Clear queue").press(0.94f) {
-                                Now.upNext.filter { it in Now.queued }.sortedDescending().forEach(Now::remove)
+                                if (theirs) Sonos.followClear() else Now.upNext.filter { it in Now.queued }.sortedDescending().forEach(Now::remove)
                             }.padding(horizontal = 15.dp),
                             contentAlignment = Alignment.Center,
                         ) { Txt("Clear", 13.5f, weight = Bold) }
@@ -455,6 +463,8 @@ private class QueueDrag {
     var lift by mutableFloatStateOf(0f)
     /** After letting go: the new order (row keys), shown at once until the player reports it. */
     var pending by mutableStateOf<List<String>?>(null)
+    /** Moves the song at that position of the list to the other (your queue, or a taken-over speaker's). */
+    var move: (Int, Int) -> Unit = { _, _ -> }
 
     fun measure(list: LazyListState, keys: List<String>) {
         val at = keys.withIndex().associate { (p, k) -> k to p }
@@ -474,13 +484,11 @@ private class QueueDrag {
             launch { animate(y, slot + grab, animationSpec = tween(200, easing = FastOutSlowInEasing)) { v, _ -> y = v } }
             launch { animate(lift, 0f, animationSpec = tween(250)) { v, _ -> lift = v } }
         }
-        val next = Now.upNext.toMutableList()
-        if (gap >= 0 && q != p && p in next.indices && q in next.indices && p in keys.indices) {
+        if (gap >= 0 && q != p && p in keys.indices && q in keys.indices) {
             // Show the new order right away (no hidden or shifted rows), then tell the player.
             pending = keys.toMutableList().apply { add(q, removeAt(p)) }
             from = -1; gap = -1
-            next.add(q, next.removeAt(p))
-            Now.reorder(next)
+            move(p, q)
         } else clear()
     }
 

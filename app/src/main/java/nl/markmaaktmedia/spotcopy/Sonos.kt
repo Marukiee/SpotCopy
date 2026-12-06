@@ -168,6 +168,10 @@ object Sonos {
     private var followTick = 0
     /** Right after a tap on shuffle or repeat the speaker can still report the old mode: its answers wait a moment. */
     private var modeQuietUntil = 0L
+    /** While a change you made in the taken-over group's queue is on its way, a reading can't undo it on the screen. */
+    private var queueQuietUntil = 0L
+    private var queueEdits = 0
+    private val editLock = Mutex()
     /** The song shown, so a reading of the same song only moves the position line. */
     private var shownKey = ""
 
@@ -391,7 +395,7 @@ object Sonos {
     }
 
     private fun forgetFollowQueue() {
-        followQueue = emptyList(); followAt = -1; queueRead = emptyList(); queueReadAt = null; followTick = 0
+        followQueue = emptyList(); followAt = -1; queueRead = emptyList(); queueReadAt = null; followTick = 0; queueQuietUntil = 0L
         followShuffle = false; followRepeat = 0
     }
 
@@ -405,6 +409,60 @@ object Sonos {
                 call(s.host, AVT, "Seek", "InstanceID" to "0", "Unit" to "TRACK_NR", "Target" to (i + 1).toString())
                 call(s.host, AVT, "Play", "InstanceID" to "0", "Speed" to "1")
             }.onFailure { fail("${s.name} can't skip here") }
+        }
+    }
+
+    /**
+     * A song of the taken-over group's queue moved, dragged in the queue (Mark, 2026-12-06): it moves in the speaker's own
+     * queue, so the app that filled it keeps up. Only songs after the one that plays; the queue shows it at once.
+     */
+    fun followMove(from: Int, to: Int) {
+        val at = followAt
+        if (!following || from == to || from !in followQueue.indices || to !in followQueue.indices || from <= at || to <= at) return
+        followQueue = followQueue.toMutableList().apply { add(to, removeAt(from)) }
+        queueRead = queueRead.toMutableList().apply { if (from in indices && to in indices) add(to, removeAt(from)) }
+        // Before which song, numbered as before the move, it goes: past its own place counts one further.
+        val before = if (to > from) to + 2 else to + 1
+        editFollowQueue { s -> call(s.host, AVT, "ReorderTracksInQueue", "InstanceID" to "0", "StartingIndex" to (from + 1).toString(), "NumberOfTracks" to "1", "InsertBefore" to before.toString(), "UpdateID" to "0") }
+    }
+
+    /** A song taken out of the taken-over group's queue (swiped away); never the one that plays. */
+    fun followRemove(i: Int) {
+        if (!following || i !in followQueue.indices || i <= followAt) return
+        followQueue = followQueue.toMutableList().apply { removeAt(i) }
+        queueRead = queueRead.toMutableList().apply { if (i in indices) removeAt(i) }
+        editFollowQueue { s -> call(s.host, AVT, "RemoveTrackFromQueue", "InstanceID" to "0", "ObjectID" to "Q:0/${i + 1}", "UpdateID" to "0") }
+    }
+
+    /** A song of the taken-over group's queue to right after the one that plays. */
+    fun followPlayNext(i: Int) { if (i > followAt + 1) followMove(i, followAt + 1) }
+
+    /** Everything after the song that plays out of the taken-over group's queue. */
+    fun followClear() {
+        val at = followAt
+        val after = followQueue.size - at - 1
+        if (!following || at < 0 || after <= 0) return
+        followQueue = followQueue.take(at + 1)
+        queueRead = queueRead.take(at + 1)
+        editFollowQueue { s -> call(s.host, AVT, "RemoveTrackRangeFromQueue", "InstanceID" to "0", "UpdateID" to "0", "StartingIndex" to (at + 2).toString(), "NumberOfTracks" to after.toString()) }
+    }
+
+    /**
+     * Sends a change of the taken-over group's queue, one at a time in the order they were made, then reads the queue
+     * again once the last one is through; a reading in between can't undo what shows.
+     */
+    private fun editFollowQueue(edit: suspend (Speaker) -> Unit) {
+        val s = active ?: return
+        queueEdits++
+        queueQuietUntil = android.os.SystemClock.elapsedRealtime() + 4000
+        scope.launch {
+            editLock.withLock {
+                runCatching { edit(s) }.onFailure { fail("${s.name} didn't change its queue") }
+                if (--queueEdits == 0 && following && active?.uuid == s.uuid) {
+                    queueQuietUntil = 0L
+                    nowPlaying(s)?.let { readFollowQueue(s, it, force = true) }
+                }
+            }
         }
     }
 
@@ -431,7 +489,7 @@ object Sonos {
     }
 
     /** The taken-over group's queue and its shuffle and repeat, read again (reads only). */
-    private suspend fun readFollowQueue(s: Speaker, now: SpeakerNow) {
+    private suspend fun readFollowQueue(s: Speaker, now: SpeakerNow, force: Boolean = false) {
         runCatching { call(s.host, AVT, "GetTransportSettings", "InstanceID" to "0")["PlayMode"] }.getOrNull()?.let { mode ->
             if (following && android.os.SystemClock.elapsedRealtime() >= modeQuietUntil &&
                 (SpeakerNow.shuffleOf(mode) != followShuffle || SpeakerNow.repeatOf(mode) != followRepeat)) {
@@ -444,20 +502,10 @@ object Sonos {
             followAt = -1
             return
         }
-        val songs = ArrayList<QueueSong>()
-        val ok = runCatching {
-            while (songs.size < FOLLOW_QUEUE_LIMIT) {
-                val out = call(s.host, CD, "Browse", "ObjectID" to "Q:0", "BrowseFlag" to "BrowseDirectChildren",
-                    "Filter" to "dc:title,res,dc:creator,upnp:album,upnp:albumArtURI", "StartingIndex" to songs.size.toString(),
-                    "RequestedCount" to "100", "SortCriteria" to "")
-                val page = SpeakerNow.queueItems(out["Result"].orEmpty(), s.host)
-                songs += page
-                val total = out["TotalMatches"]?.toIntOrNull() ?: songs.size
-                if (page.isEmpty() || songs.size >= total) break
-            }
-        }.isSuccess
+        if (!force && android.os.SystemClock.elapsedRealtime() < queueQuietUntil) return
         // A speaker that doesn't answer keeps the queue it showed.
-        if (!ok || !following || active?.uuid != s.uuid) return
+        val songs = readQueue(s) ?: return
+        if (!following || active?.uuid != s.uuid || (!force && android.os.SystemClock.elapsedRealtime() < queueQuietUntil)) return
         if (songs != queueRead) {
             queueRead = songs
             val byTitle = Lib.all.groupBy { loose(it.track.title) }
@@ -465,6 +513,21 @@ object Sonos {
         }
         followAt = (now.track - 1).takeIf { it in followQueue.indices } ?: -1
     }
+
+    /** A speaker's own queue (a Browse of "Q:0", page by page), or null when it doesn't answer. Reads only. */
+    private suspend fun readQueue(s: Speaker): List<QueueSong>? = runCatching {
+        val songs = ArrayList<QueueSong>()
+        while (songs.size < FOLLOW_QUEUE_LIMIT) {
+            val out = call(s.host, CD, "Browse", "ObjectID" to "Q:0", "BrowseFlag" to "BrowseDirectChildren",
+                "Filter" to "dc:title,res,dc:creator,upnp:album,upnp:albumArtURI", "StartingIndex" to songs.size.toString(),
+                "RequestedCount" to "100", "SortCriteria" to "")
+            val page = SpeakerNow.queueItems(out["Result"].orEmpty(), s.host)
+            songs += page
+            val total = out["TotalMatches"]?.toIntOrNull() ?: songs.size
+            if (page.isEmpty() || songs.size >= total) break
+        }
+        songs
+    }.getOrNull()
 
     /** The next song on a taken-over group, or the one before (back to the start when it has played a few seconds). */
     fun skip(forward: Boolean, always: Boolean = false) {
@@ -630,6 +693,7 @@ object Sonos {
     private var resetAt = 0L
     private var strange = 0
     private var ticks = 0
+    private var holdUntil = 0L
 
     private fun queueUri(s: Speaker) = "x-rincon-queue:${s.uuid}#0"
     private fun upcomingKeys() = Now.upNext.take(MAX_UPCOMING).mapNotNull { Now.queue.getOrNull(it)?.key }
@@ -649,6 +713,8 @@ object Sonos {
         val gen = ++generation
         syncJob = scope.launch {
             delay(wait)
+            // The phone is still taking over a change made on the speaker: what it reports meanwhile isn't sent back.
+            while (android.os.SystemClock.elapsedRealtime() < holdUntil) delay(100)
             withContext(NonCancellable) {
                 queueLock.withLock {
                     val s = active ?: return@withLock
@@ -674,6 +740,9 @@ object Sonos {
     private suspend fun syncNow(s: Speaker, item: Item, jump: Boolean) {
         appendJob?.cancel()
         if (mirror.isNotEmpty()) {
+            // Someone else may have just moved or taken out songs there: taken over first, so the right song plays. The
+            // phone's queue then follows that, and what it reports next is compared again; nothing goes back now.
+            val order = takeSpeakerOrder(s, -1)
             val pos = call(s.host, AVT, "GetPositionInfo", "InstanceID" to "0")
             val media = call(s.host, AVT, "GetMediaInfo", "InstanceID" to "0")["CurrentURI"].orEmpty()
             var index = (pos["Track"]?.toIntOrNull() ?: 0) - 1
@@ -692,7 +761,7 @@ object Sonos {
                 }
                 if (index >= 0) {
                     setMode(s)
-                    replaceUpcoming(s, index, upcomingItems())
+                    if (order != Order.Taken) replaceUpcoming(s, index, upcomingItems())
                     return
                 }
             } else if (!jump) return  // Not our queue any more: the takeover check decides; only a song you chose takes it back.
@@ -947,7 +1016,11 @@ object Sonos {
             ticks++
             if (!busy && mirror.isNotEmpty()) {
                 val media = if (ticks % 2 == 0 || index !in mirror.indices) call(s.host, AVT, "GetMediaInfo", "InstanceID" to "0")["CurrentURI"].orEmpty() else null
-                val ours = (media == null || media == queueUri(s)) && index in mirror.indices && SpeakerNow.sameStream(mirror[index].url, uri)
+                fun ours() = (media == null || media == queueUri(s)) && index in mirror.indices && SpeakerNow.sameStream(mirror[index].url, uri)
+                // Another app that follows this speaker (or the Sonos app) may have moved or taken out songs: taken over
+                // here, every few seconds and before anything counts as someone else's music.
+                if (now - resetAt > 6000 && (!ours() || ticks % 4 == 0)) adoptSpeakerQueue(s, index)
+                val ours = ours()
                 if (!ours) {
                     // Another app or the Sonos app put its own music on: this one lets go rather than steer someone else's queue.
                     if (++strange >= 2 && now - resetAt > 6000) takenOver(s)
@@ -977,6 +1050,44 @@ object Sonos {
             if (heard && state == "STOPPED" && !busy) { heard = false; if (mirror.isEmpty() || mirror.last().key == sentKey) Now.next() }
         }
         settle()
+    }
+
+    /**
+     * Someone else moved or took out songs in the speaker's queue: another app that follows the speaker (Keep playing
+     * this) or the Sonos app (Mark, 2026-12-06: moving songs in the other app, this one should keep up). The order is
+     * taken over, on the phone too, and what was taken out leaves the phone's queue. A song this app never sent changes
+     * nothing here: that is someone else's music, for the check that lets go. So it never sends anything back.
+     */
+    private suspend fun adoptSpeakerQueue(s: Speaker, index: Int) {
+        // Not while songs are still being added: those would look like someone else's.
+        if (!queueLock.tryLock()) return
+        try { takeSpeakerOrder(s, index) } finally { queueLock.unlock() }
+    }
+
+    private enum class Order { Same, Taken, Foreign }
+
+    /**
+     * The speaker's queue read and, when someone else moved or took out songs, taken over: see [adoptSpeakerQueue].
+     * [index]: where the speaker said it was, to pick the phone's song when it is in the queue twice. Under [queueLock].
+     */
+    private suspend fun takeSpeakerOrder(s: Speaker, index: Int): Order {
+        val urls = readQueue(s)?.map { it.uri } ?: return Order.Same
+        if (active?.uuid != s.uuid || following || mirror.isEmpty()) return Order.Same
+        if (urls.size == mirror.size && urls.indices.all { SpeakerNow.sameTrack(mirror[it].url, urls[it]) }) return Order.Same
+        val left = mirror.toMutableList()
+        val order = urls.map { u -> left.firstOrNull { SpeakerNow.sameTrack(it.url, u) }?.also { left.remove(it) } ?: return Order.Foreign }
+        mirror.clear(); mirror += order
+        // The phone's queue goes the same way; until it has, a change it reports doesn't go back to the speaker.
+        holdUntil = android.os.SystemClock.elapsedRealtime() + 1500
+        // Where the phone's song is now: a number read before the queue can be from before the change.
+        val at = mirror.indices.filter { mirror[it].key == sentKey }.minByOrNull { kotlin.math.abs(it - index) }
+            ?: ((runCatching { call(s.host, AVT, "GetPositionInfo", "InstanceID" to "0")["Track"]?.toIntOrNull() }.getOrNull() ?: 0) - 1)
+        if (at in mirror.indices) {
+            val after = mirror.drop(at + 1).map { it.key }
+            sentUpcoming = after
+            Now.takeOrder(after, left.map { it.key })
+        }
+        return Order.Taken
     }
 
     /** The speaker went on to another song of its queue by itself: the phone's queue goes along, so nothing is sent back. */

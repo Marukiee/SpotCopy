@@ -17,6 +17,8 @@
 - [x] Sonos: find speakers, play, group, volume (tried on pretend speakers only)
 - [ ] Sonos: try on the real speakers (with Mark), group volume
 - [x] Sonos: your music goes into the speaker's own queue, so it plays on without the phone; Keep playing this shows the speaker's queue, shuffle and repeat (2026-12-06, pretend speakers only)
+- [x] Keep playing this: drag, swipe away, play next and clear change the speaker's own queue; playing on a speaker, such changes made by another app are taken over (2026-12-06, pretend speakers only)
+- [ ] Sonos: a song moved by another app to before the one playing, while you skip on the phone at that moment, can end up in the speaker's queue twice
 - [ ] Sonos on the real speakers: a song only on this phone stays connected for minutes; the app closed mid-song while the music goes on; PixelPlayer following the speaker sees SpotCopy's queue
 - [ ] Sonos: after the app was closed, pick the speaker up again (it plays on, but the phone shows itself as not connected)
 - [ ] Sonos: songs the speaker plays while the phone sleeps or is away are not counted or sent to Navidrome

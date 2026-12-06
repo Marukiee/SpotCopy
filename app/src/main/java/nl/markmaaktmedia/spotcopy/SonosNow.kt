@@ -101,6 +101,23 @@ data class SpeakerNow(
             return path(sent) == path(reported)
         }
 
+        /**
+         * Whether a song in a speaker's queue is one this app sent there, for taking over a change someone else made in
+         * that queue: the same address, the same Navidrome song, the same path on its server, or one address inside the
+         * other (a speaker can wrap an address in its own prefix and options). Unlike [sameStream], nothing matches nothing.
+         */
+        fun sameTrack(sent: String, reported: String): Boolean {
+            if (sent.isBlank() || reported.isBlank()) return false
+            if (sent == reported) return true
+            val a = streamId(sent)
+            val b = streamId(reported)
+            if (a != null || b != null) return a == b
+            fun path(u: String) = unescape(u).substringAfter("://").substringAfter("/")
+            if (path(sent) == path(reported)) return true
+            val core = sent.substringBefore('?')
+            return core.length > 8 && reported.contains(core)
+        }
+
         /** Shuffle and repeat as Sonos names them together (repeat as Media3 counts: 0 off, 1 one, 2 all). */
         fun playMode(shuffle: Boolean, repeat: Int): String = when {
             shuffle && repeat == 1 -> "SHUFFLE_REPEAT_ONE"

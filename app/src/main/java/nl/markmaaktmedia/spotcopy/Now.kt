@@ -345,6 +345,21 @@ object Now {
             c.sendCustomCommand(SessionCommand(PlaybackService.ORDER, Bundle.EMPTY), Bundle().apply { putIntArray("order", all.toIntArray()) })
         }
     }
+    /**
+     * Someone else changed the speaker's queue this phone plays on (another app that follows it, the Sonos app): the
+     * songs after this one go in the speaker's order ([after], by key), and those taken out there ([gone]) leave the
+     * queue here. Songs the speaker doesn't have (further than it was given, or it can't get them) keep their order after.
+     */
+    fun takeOrder(after: List<String>, gone: List<String>) {
+        val c = controller ?: return
+        val drop = HashSet<Int>()
+        gone.forEach { k -> upNext.firstOrNull { it !in drop && queue.getOrNull(it)?.key == k }?.let(drop::add) }
+        drop.sortedDescending().forEach(c::removeMediaItem)
+        if (drop.isNotEmpty()) sync()
+        val used = HashSet<Int>()
+        val wanted = after.mapNotNull { k -> upNext.firstOrNull { it !in used && queue.getOrNull(it)?.key == k }?.also(used::add) }
+        reorder(wanted + upNext.filter { it !in used })
+    }
     fun remove(i: Int) { controller?.removeMediaItem(i) }
     fun move(from: Int, to: Int) { controller?.moveMediaItem(from, to) }
 
