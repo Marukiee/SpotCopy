@@ -33,7 +33,8 @@ final class SonosFollower {
     private(set) var source: SonosNowPlaying.Source?
     /// The speaker's own queue as the app that filled it left it (Mark, 2026-12-06: the queue here stayed empty while
     /// PixelPlayer had its whole queue on the speaker), with the library's copies of your songs, and where the speaker is
-    /// in it, counted from 1. What comes after shows as the queue here; it is never changed from here.
+    /// in it, counted from 1. What comes after shows as the queue here; songs moved or removed here change on the speaker,
+    /// and the app that filled it follows (it reads the queue back).
     private(set) var queue: [Song] = []
     private(set) var track = 0
     /// Shuffle and repeat as the speaker has them: the player's buttons show them while it is followed.
@@ -42,6 +43,9 @@ final class SonosFollower {
     @ObservationIgnored private var queueReadAt = Date.distantPast
     @ObservationIgnored private var queueTrack = -1
     @ObservationIgnored private var queueSource: SonosNowPlaying.Source?
+    /// When a song was last moved or removed here: a reading that may be from before it is not shown for a few seconds,
+    /// so the change doesn't flick back.
+    @ObservationIgnored private var editedAt = Date.distantPast
 
     private var model: PlayerModel { .shared }
 
@@ -146,6 +150,43 @@ final class SonosFollower {
         SonosOutput.shared.followCommand(.previous)
     }
 
+    // MARK: Changing the speaker's queue
+
+    /// A song dragged before another of the queue, or to its end (`before` nil). Only songs after the one that plays.
+    func move(_ id: String, before targetID: String?) {
+        guard let from = model.upNext.firstIndex(where: { $0.id == id }) else { return }
+        let before = targetID.flatMap { target in model.upNext.firstIndex { $0.id == target } }.map { track + $0 + 1 } ?? queue.count + 1
+        edit(.move(from: track + from + 1, before: before))
+    }
+
+    func remove(_ id: String) {
+        guard let offset = model.upNext.firstIndex(where: { $0.id == id }) else { return }
+        edit(.remove(track + offset + 1))
+    }
+
+    /// Clear queue: everything after the song that plays.
+    func clear() {
+        guard track >= 1, queue.count > track else { return }
+        edit(.removeRange(from: track + 1, count: queue.count - track))
+    }
+
+    /// The change shows at once, goes to the speaker, and the queue is read again right after.
+    private func edit(_ change: SonosQueueEdit) {
+        let changed = change.applied(to: queue)
+        guard changed.map(\.id) != queue.map(\.id) || changed.count != queue.count else { return }
+        editedAt = .now
+        queue = changed
+        // Read in full again next time: the songs' places, and so the ids of songs not in the library, have changed.
+        queueKey = []
+        let next = track >= 1 && track <= queue.count ? Array(queue[track...]) : []
+        model.upNext = next
+        Task { [weak self] in
+            _ = await SonosOutput.shared.followEdit(change)
+            guard let self, active, let now = await SonosOutput.shared.followedNowPlaying() else { return }
+            await readQueue(now, fresh: true)
+        }
+    }
+
     /// A song of the speaker's queue clicked: the speaker plays it, its queue left as it is.
     func playQueued(_ id: String) {
         guard let offset = model.upNext.firstIndex(where: { $0.id == id }) else { return }
@@ -196,7 +237,8 @@ final class SonosFollower {
 
     // MARK: The speaker's queue
 
-    private func readQueue(_ now: SonosNowPlaying) async {
+    private func readQueue(_ now: SonosNowPlaying, fresh: Bool = false) async {
+        let started = Date.now
         queueReadAt = .now
         queueTrack = now.track
         queueSource = now.source
@@ -205,6 +247,8 @@ final class SonosFollower {
         // Only a Sonos queue has songs to come: the radio, Spotify and the TV keep theirs elsewhere, or have none.
         guard now.source == .queue else { showQueue([], track: 0); return }
         guard let items = await SonosOutput.shared.followedQueue(), active else { return }
+        // A reading from before a change made here, or a few seconds after it, may not have it yet.
+        if !fresh, editedAt > started || Date.now.timeIntervalSince(editedAt) < 4 { return }
         showQueue(items, track: now.track)
     }
 

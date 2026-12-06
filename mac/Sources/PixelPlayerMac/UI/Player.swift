@@ -493,12 +493,12 @@ struct QueueInspector: View {
                 Spacer()
                 BarMenu(symbol: "ellipsis", label: "More") {
                     [
-                        // A speaker taken over keeps its queue as the app that filled it left it.
+                        // A speaker taken over: not shuffled from here; Clear queue takes what comes after on the speaker.
                         .item("Shuffle Up Next", icon: .svg("shuffle"), disabled: model.upNext.count < 2 || SonosFollower.shared.active) {
                             withAnimation(Motion.panel) { model.upNext.shuffle() }
                         },
-                        .item("Clear queue", icon: .svg("trash"),
-                              disabled: (model.userQueue.isEmpty && model.upNext.isEmpty) || SonosFollower.shared.active) {
+                        .item("Clear queue", icon: .svg("trash"), disabled: model.userQueue.isEmpty && model.upNext.isEmpty) {
+                            if SonosFollower.shared.active { SonosFollower.shared.clear(); return }
                             withAnimation(Motion.panel) { model.userQueue = []; model.upNext = [] }
                         },
                     ]
@@ -540,12 +540,11 @@ struct QueueInspector: View {
                 if !model.upNext.isEmpty {
                     // Autoplay's songs come under Next up, as in Spotify, not under the list that ended; so does the queue
                     // of a speaker taken over, whose list has no name here.
-                    let following = SonosFollower.shared.active
-                    QueueHeading(text: following || model.playingFrom.isEmpty || model.autoplaying ? "Next up" : "Next from: \(model.playingFrom)")
+                    QueueHeading(text: SonosFollower.shared.active || model.playingFrom.isEmpty || model.autoplaying ? "Next up" : "Next from: \(model.playingFrom)")
                     ForEach(model.upNext) { song in
-                        // A speaker's queue is the other app's: no removing or moving its songs, a click plays one there.
-                        QueueRow(song: song, remove: following ? nil : { remove(song, from: \.upNext) })
-                            .queueDrag("next:" + song.id, song: song, enabled: !following)
+                        // On a speaker taken over a move or removal goes to the speaker's own queue (SonosFollower).
+                        QueueRow(song: song, remove: { remove(song, from: \.upNext) })
+                            .draggable("next:" + song.id) { QueueDragPreview(song: song) }
                             .dropDestination(for: String.self) { items, _ in move(items.first, before: song, in: \.upNext) }
                                 isTargeted: { target("next:" + song.id, $0) }
                             .overlay(alignment: .top) { DropLine(visible: dropTarget == "next:" + song.id) }
@@ -598,6 +597,11 @@ struct QueueInspector: View {
         let id = String(payload[payload.index(after: colon)...])
         // Let go on itself: nothing moves, but the drop counts, so the label goes at once.
         if id == target?.id { return true }
+        // A speaker taken over: the speaker's queue changes, and the app that filled it follows.
+        if SonosFollower.shared.active {
+            SonosFollower.shared.move(id, before: target?.id)
+            return true
+        }
         guard let song = model[keyPath: from].first(where: { $0.id == id }) else { return false }
         // A short, firm move into place: a slow spring here made the drop feel sluggish.
         withAnimation(.easeOut(duration: 0.18)) {
@@ -623,6 +627,7 @@ struct QueueInspector: View {
     }
 
     private func remove(_ song: Song, from list: ReferenceWritableKeyPath<PlayerModel, [Song]>) {
+        if SonosFollower.shared.active, list == \PlayerModel.upNext { SonosFollower.shared.remove(song.id); return }
         withAnimation(Motion.panel) { model[keyPath: list].removeAll { $0.id == song.id } }
     }
 
@@ -689,11 +694,6 @@ struct QueueInspector: View {
 }
 
 private extension View {
-    /// A row of the queue that can be dragged to another place, or not (a speaker's queue taken over).
-    @ViewBuilder func queueDrag(_ payload: String, song: Song, enabled: Bool) -> some View {
-        if enabled { draggable(payload) { QueueDragPreview(song: song) } } else { self }
-    }
-
     /// The queue's lists: no separators, no backgrounds of their own, rows close to the edges of the column.
     func queueListStyle() -> some View {
         self.listStyle(.plain)

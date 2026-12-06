@@ -62,6 +62,80 @@ public enum SonosQueue {
     }
 }
 
+/// A change to a group's queue from Keep playing this (Mark, 2026-12-06: moving and removing songs there as well, as
+/// PixelPlayer does since mod.53). Track numbers count from 1, as numbered before the change; only songs after the one
+/// that plays are changed.
+public enum SonosQueueEdit: Sendable, Equatable {
+    /// The song at `from` goes before the song at `before` (one past the last: to the end).
+    case move(from: Int, before: Int)
+    case remove(Int)
+    /// `count` songs from `from` on: Clear queue takes everything after the song that plays.
+    case removeRange(from: Int, count: Int)
+
+    /// The AVTransport action and its arguments.
+    public var call: (action: String, args: [(String, String)]) {
+        let instance = [("InstanceID", "0")]
+        switch self {
+        case let .move(from, before):
+            return ("ReorderTracksInQueue", instance + [("StartingIndex", "\(from)"), ("NumberOfTracks", "1"), ("InsertBefore", "\(before)"), ("UpdateID", "0")])
+        case let .remove(number):
+            return ("RemoveTrackFromQueue", instance + [("ObjectID", "Q:0/\(number)"), ("UpdateID", "0")])
+        case let .removeRange(from, count):
+            return ("RemoveTrackRangeFromQueue", instance + [("UpdateID", "0"), ("StartingIndex", "\(from)"), ("NumberOfTracks", "\(count)")])
+        }
+    }
+
+    /// The same change on a list kept here, so it shows at once (indices from 0 in `list`, numbers from 1 in the edit).
+    public func applied<T>(to list: [T]) -> [T] {
+        var out = list
+        switch self {
+        case let .move(from, before):
+            guard out.indices.contains(from - 1), (1...(out.count + 1)).contains(before), before != from, before != from + 1 else { return list }
+            let item = out.remove(at: from - 1)
+            out.insert(item, at: before > from ? before - 2 : before - 1)
+        case let .remove(number):
+            guard out.indices.contains(number - 1) else { return list }
+            out.remove(at: number - 1)
+        case let .removeRange(from, count):
+            guard out.indices.contains(from - 1), count > 0 else { return list }
+            out.removeSubrange((from - 1)..<min(out.count, from - 1 + count))
+        }
+        return out
+    }
+}
+
+extension SonosQueue {
+    /// Whether a song on the speaker's queue is one we sent: the same address, the same Navidrome song, or one address
+    /// inside the other (a Spotify song comes back wrapped in Sonos's own prefix).
+    public static func sameSong(_ speaker: String, _ ours: String) -> Bool {
+        if speaker == ours { return true }
+        if let a = SonosTracks.subsonicID(speaker), let b = SonosTracks.subsonicID(ours) { return a == b }
+        guard !speaker.isEmpty, !ours.isEmpty else { return false }
+        return speaker.contains(ours) || ours.contains(speaker) || speaker.removingPercentEncoding?.contains(ours) == true
+    }
+
+    /// Our own songs in the order the speaker has them now, after another app moved or removed songs there. Nil when the
+    /// speaker has a song we never sent: then it is left to the check that rebuilds the queue, so it never goes round.
+    public static func adopt<T>(speaker: [String], ours: [T], address: (T) -> String) -> [T]? {
+        var left = Array(ours.indices)
+        var out: [T] = []
+        for uri in speaker {
+            guard let at = left.firstIndex(where: { sameSong(uri, address(ours[$0])) }) else { return nil }
+            out.append(ours[left.remove(at: at)])
+        }
+        return out
+    }
+
+    /// The upcoming songs here after the speaker's order is taken over: `local` the ids in play order, `sent` those that
+    /// are on the speaker, `speaker` those of them in the speaker's new order. The sent songs take the speaker's order in
+    /// the places they had, removed ones leave their place, the rest (beyond what was sent) stays. Per place in `local`,
+    /// the id that goes there, nil for a place that goes.
+    public static func adoptOrder(local: [String], sent: Set<String>, speaker: [String]) -> [String?] {
+        var next = speaker.makeIterator()
+        return local.map { sent.contains($0) ? next.next() : $0 }
+    }
+}
+
 /// Shuffle and repeat as a speaker has them (GetTransportSettings, PlayMode).
 public struct SonosPlayMode: Sendable, Equatable {
     public enum Repeat: Sendable, Equatable { case off, all, one }

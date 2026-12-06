@@ -51,6 +51,8 @@ public enum SonosTiming {
     /// Wait after grouping before the topology is read again.
     public static let groupSettle = 700
     public static let maxUpcoming = 100
+    /// Every this many polls the speaker's queue is compared with ours, for songs another app moved or removed.
+    public static let adoptPollTicks = 4
     public static let maxSkipStreak = 25
     public static let maxPollFailures = 8
     /// SOAP transport (5.2). URLSession has no separate connect timeout, so the read timeout covers both.

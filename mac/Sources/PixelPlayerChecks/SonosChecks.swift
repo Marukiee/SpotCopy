@@ -322,6 +322,36 @@ func sonosNowPlayingChecks() {
     check(SonosPlayMode("SHUFFLE") == SonosPlayMode(shuffle: true, repeatMode: .all) && SonosPlayMode("REPEAT_ONE") == SonosPlayMode(shuffle: false, repeatMode: .one)
           && SonosPlayMode("NORMAL") == SonosPlayMode(shuffle: false, repeatMode: .off) && SonosPlayMode("X") == nil, "speaker play mode: shuffle and repeat read")
 
+    // Moving and removing on a speaker taken over, numbered from 1 as before the change (Mark, 2026-12-06).
+    let move = SonosQueueEdit.move(from: 5, before: 3).call
+    check(move.action == "ReorderTracksInQueue" && move.args.map(\.0) == ["InstanceID", "StartingIndex", "NumberOfTracks", "InsertBefore", "UpdateID"]
+          && move.args[1].1 == "5" && move.args[3].1 == "3", "queue edit: a move is ReorderTracksInQueue from before")
+    let removal = SonosQueueEdit.remove(4).call
+    check(removal.action == "RemoveTrackFromQueue" && removal.args[1].1 == "Q:0/4", "queue edit: a removal names Q:0/n")
+    let clear = SonosQueueEdit.removeRange(from: 3, count: 5).call
+    check(clear.action == "RemoveTrackRangeFromQueue" && clear.args[2].1 == "3" && clear.args[3].1 == "5", "queue edit: clear takes the range after the song")
+    let abcd = ["a", "b", "c", "d"]
+    check(SonosQueueEdit.move(from: 1, before: 3).applied(to: abcd) == ["b", "a", "c", "d"], "queue edit: moved down, before the song named")
+    check(SonosQueueEdit.move(from: 4, before: 2).applied(to: abcd) == ["a", "d", "b", "c"], "queue edit: moved up")
+    check(SonosQueueEdit.move(from: 2, before: 5).applied(to: abcd) == ["a", "c", "d", "b"], "queue edit: moved to the end")
+    check(SonosQueueEdit.move(from: 2, before: 3).applied(to: abcd) == abcd, "queue edit: put back where it was, nothing changes")
+    check(SonosQueueEdit.remove(2).applied(to: abcd) == ["a", "c", "d"] && SonosQueueEdit.removeRange(from: 3, count: 9).applied(to: abcd) == ["a", "b"],
+          "queue edit: removed one, and all after one")
+
+    // Taking over what another app changed on the speaker while the Mac plays there.
+    let own1 = "http://nd.example:4533/rest/stream?u=me&t=1&s=a&id=s1", own2 = "http://nd.example:4533/rest/stream?u=me&t=2&s=b&id=s2"
+    check(SonosQueue.sameSong("http://nd.example:4533/rest/stream?u=me&t=9&s=z&id=s1", own1), "adopt: the same Navidrome song with another salt")
+    check(!SonosQueue.sameSong(own2, own1), "adopt: another Navidrome song is not the same")
+    check(SonosQueue.sameSong("x-sonos-spotify:spotify%3atrack%3aabc?sid=9&flags=8232&sn=7", "spotify%3atrack%3aabc"), "adopt: a Spotify song wrapped in Sonos's prefix")
+    let ours = ["a1", "b2", "c3", "d4"]
+    let back = SonosQueue.adopt(speaker: ["a9", "c9", "b9"], ours: ours) { "x" + String($0.last!) + "?id=" + String($0.last!) }
+    check(back == nil, "adopt: a song we never sent leaves it to the rebuild")
+    let urls = ["u?id=1", "u?id=2", "u?id=3", "u?id=4"]
+    check(SonosQueue.adopt(speaker: ["u?id=1", "u?id=3", "u?id=2"], ours: urls) { $0 } == ["u?id=1", "u?id=3", "u?id=2"], "adopt: our songs in the speaker's order, one removed")
+    check(SonosQueue.adopt(speaker: ["u?id=1", "u?id=9"], ours: urls) { $0 } == nil, "adopt: an unknown song, nothing taken over")
+    check(SonosQueue.adoptOrder(local: ["b", "x", "c", "d", "e"], sent: ["b", "c", "d"], speaker: ["d", "b"]) == ["d", "x", "b", nil, "e"],
+          "adopt: the sent songs take the speaker's order in their places, a removed one leaves, the rest stays")
+
     // Keep playing this: SpotCopy's buttons on a group it took over.
     let play = SonosRemoteCommand.play.call
     check(play.service == .avTransport && play.action == "Play" && play.args.contains { $0 == ("Speed", "1") }, "keep playing: play at normal speed")

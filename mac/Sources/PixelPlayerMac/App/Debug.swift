@@ -152,6 +152,12 @@ enum Debug {
                 let songs = Library.shared.songs(for: .album(album.id))
                 if let last = songs.last { model.play(last, in: songs) }
             }
+        case "playfirst":
+            // `playfirst:<album title>` starts the album from its first song, the rest after it.
+            if let album = Library.shared.albums.first(where: { $0.title == value }) {
+                let songs = Library.shared.songs(for: .album(album.id))
+                if let first = songs.first { model.play(first, in: songs) }
+            }
         case "autoplay":
             model.autoplay = value == "1"
         case "jump":
@@ -164,6 +170,17 @@ enum Debug {
                 + "current=\(model.current.title) currentID=\(model.current.id) next=\(model.upNext.map { $0.title + "#" + $0.id }.joined(separator: " | ")) "
                 + "shuffle=\(model.shownShuffle) repeat=\(model.shownRepeat.rawValue) userQueue=\(model.userQueue.count) notice=\(model.notice ?? "")"
             try? line.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "qmove":
+            // `qmove:<title>:<title it goes before, or end>` drags a song of the queue, `qremove:<title>` removes one,
+            // `qclear` is Clear queue: on a speaker taken over they change the speaker's queue.
+            if let song = model.upNext.first(where: { $0.title == value }) {
+                let target = parts.count > 2 ? model.upNext.first(where: { $0.title == parts[2] }) : nil
+                if SonosFollower.shared.active { SonosFollower.shared.move(song.id, before: target?.id) }
+            }
+        case "qremove":
+            if let song = model.upNext.first(where: { $0.title == value }), SonosFollower.shared.active { SonosFollower.shared.remove(song.id) }
+        case "qclear":
+            if SonosFollower.shared.active { SonosFollower.shared.clear() }
         case "clearqueue":
             model.userQueue = []
             model.upNext = []

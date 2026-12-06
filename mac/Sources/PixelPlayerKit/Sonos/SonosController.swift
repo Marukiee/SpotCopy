@@ -16,6 +16,13 @@ public protocol SonosLocalPlayer: AnyObject, Sendable {
     /// True when it moved to another item, false when it restarted the current one.
     func sonosSkipToPrevious() async -> Bool
     func sonosReplaceQueue(_ tracks: [SonosTrackInput], startAt index: Int, positionMs: Int, playing: Bool) async
+    /// Another app moved or removed songs on the speaker's queue: `sent` the ids of the upcoming songs that were on it,
+    /// `order` those still there, in the speaker's order. The player puts its upcoming songs that way.
+    func sonosAdoptUpcoming(sent: [String], order: [String]) async
+}
+
+extension SonosLocalPlayer {
+    public func sonosAdoptUpcoming(sent: [String], order: [String]) async {}
 }
 
 public struct SonosLocalSnapshot: Sendable, Equatable {
@@ -173,6 +180,8 @@ public actor SonosController {
         var pollTask: Task<Void, Never>?
         var syncTask: Task<Void, Never>?
         var appendTask: Task<Void, Never>?
+        /// Songs still go onto the speaker one by one: its queue is not ours to compare yet.
+        var appending = false
 
         init(group: SonosGroup) { self.group = group }
     }
@@ -277,6 +286,12 @@ public actor SonosController {
     public func playMode(_ group: SonosGroup) async -> SonosPlayMode? {
         let reply = try? await soap.callQuick(group.coordinator.host, .avTransport, "GetTransportSettings", [("InstanceID", "0")])
         return SonosPlayMode(reply?["PlayMode"])
+    }
+
+    /// Keep playing this: moves or removes songs on the group's own queue. True when the speaker took it.
+    public func editQueue(_ group: SonosGroup, _ edit: SonosQueueEdit) async -> Bool {
+        let call = edit.call
+        return (try? await soap.call(group.coordinator.host, .avTransport, call.action, call.args)) != nil
     }
 
     /// Keep playing this: a song of the group's own queue picked, by its place counted from 1. The speaker goes there and
@@ -911,7 +926,9 @@ public actor SonosController {
         for track in tracks.prefix(2) { try await addOrLeaveOut(s, track) }
         let rest = Array(tracks.dropFirst(2))
         if rest.isEmpty { return }
+        s.appending = true
         s.appendTask = Task {
+            defer { s.appending = false }
             for track in rest {
                 if Task.isCancelled || active !== s { break }
                 let ok = await withLock { () -> Bool in
@@ -1058,6 +1075,12 @@ public actor SonosController {
             scheduleSync(s, jump: false)
             return
         }
+        // Another app that follows this speaker (PixelPlayer, SpotCopy on the phone) may move or remove songs on its queue:
+        // take that over, so the next sync doesn't put the speaker back in our order. Only while nothing of ours is going on.
+        if settled && !busy && !s.appending && tick % SonosTiming.adoptPollTicks == SonosTiming.adoptPollTicks - 1,
+           try await adoptSpeakerQueue(s, index: index) {
+            return
+        }
         guard let localState = await local.sonosSnapshot(), active === s else { return }
         let speakerID = s.queue[index].mediaID
         if localState.current.id != speakerID {
@@ -1095,6 +1118,25 @@ public actor SonosController {
             await local.sonosSeek(toMs: now + offset)
             s.speakerOffset.reset()
         }
+    }
+
+    /// Reads the speaker's queue and, when another app changed the order of our songs or took some out, puts our copy and
+    /// the player's upcoming songs the same way. A song on the speaker we never sent: nothing here, the rebuild check
+    /// sees to it. True when something was taken over.
+    private func adoptSpeakerQueue(_ s: ActiveSession, index: Int) async throws -> Bool {
+        guard let items = await queue(s.group), active === s else { return false }
+        let speaker = items.map(\.uri)
+        let ours = s.queue
+        if speaker.count == ours.count && zip(speaker, ours).allSatisfy({ SonosQueue.sameSong($0, $1.uri) }) { return false }
+        guard let adopted = SonosQueue.adopt(speaker: speaker, ours: ours, address: \.uri), adopted.indices.contains(index),
+              let localState = await local.sonosSnapshot(), active === s, adopted[index].mediaID == localState.current.id else { return false }
+        let was = Self.nearestIndex(of: localState.current.id, in: ours.map(\.mediaID), around: index)
+        guard was >= 0 else { return false }
+        let sent = ours[(was + 1)...].map(\.mediaID)
+        let order = adopted[(index + 1)...].map(\.mediaID)
+        s.queue = adopted
+        await local.sonosAdoptUpcoming(sent: sent, order: order)
+        return true
     }
 
     /// The speaker says it plays, but its time stands still: it cannot fetch the song, mostly because Navidrome is out

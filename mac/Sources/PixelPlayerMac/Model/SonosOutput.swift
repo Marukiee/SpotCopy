@@ -216,6 +216,12 @@ final class SonosOutput {
         return await controller.playMode(group)
     }
 
+    /// A song moved or removed on the followed group's queue. True when the speaker took it.
+    func followEdit(_ edit: SonosQueueEdit) async -> Bool {
+        guard let controller = ensureController(), let group = followedGroup else { return false }
+        return await controller.editQueue(group, edit)
+    }
+
     /// A song of the followed group's queue picked: the speaker plays it, by its place counted from 1.
     func followPlayTrack(_ number: Int) {
         guard let controller = ensureController(), let group = followedGroup else { return }
@@ -821,6 +827,28 @@ final class SonosOutput {
         }
     }
 
+    /// Another app that follows the speaker moved or removed songs on its queue (Mark, 2026-12-06): the queue here goes
+    /// the same way, so the speaker keeps what was done there. `sent`: the upcoming songs that were on the speaker, by the
+    /// id the controller knows them by; `order`: those still there, in the speaker's order.
+    fileprivate func applyAdopt(sent: [String], order: [String]) {
+        // The id a song goes to the speaker by (the library's newest copy; a Spotify song as it is).
+        func sentID(_ song: Song) -> String { song.source.spotifyURI != nil ? song.id : Library.shared.fresh(song).id }
+        let places = model.userQueue.map { ($0, true) } + model.upNext.map { ($0, false) }
+        var byID: [String: Song] = [:]
+        for (song, _) in places where byID[sentID(song)] == nil { byID[sentID(song)] = song }
+        let placed = SonosQueue.adoptOrder(local: places.map { sentID($0.0) }, sent: Set(sent), speaker: order)
+        var user: [Song] = [], next: [Song] = []
+        for (place, id) in zip(places, placed) {
+            guard let id, let song = byID[id] else { continue }
+            if place.1 { user.append(song) } else { next.append(song) }
+        }
+        SonosLog.write("speaker queue changed by another app: \(sent.count) upcoming songs became \(order.count), in its order")
+        applying = true
+        defer { applying = false }
+        if user.map(\.id) != model.userQueue.map(\.id) { model.userQueue = user }
+        if next.map(\.id) != model.upNext.map(\.id) { model.upNext = next }
+    }
+
     fileprivate func applyMove(to id: String, positionMs: Int) {
         SonosLog.write("speaker moved to \(Library.shared.song(id: id)?.title ?? id) at \(positionMs)")
         applying = true
@@ -867,6 +895,9 @@ final class SonosBridge: SonosLocalPlayer, @unchecked Sendable {
     func sonosSkipToPrevious() async -> Bool { await MainActor.run { SonosOutput.shared.applyPrevious() } }
     func sonosReplaceQueue(_ tracks: [SonosTrackInput], startAt index: Int, positionMs: Int, playing: Bool) async {
         await MainActor.run { SonosOutput.shared.applyReplace(tracks, startAt: index, positionMs: positionMs, playing: playing) }
+    }
+    func sonosAdoptUpcoming(sent: [String], order: [String]) async {
+        await MainActor.run { SonosOutput.shared.applyAdopt(sent: sent, order: order) }
     }
 }
 
