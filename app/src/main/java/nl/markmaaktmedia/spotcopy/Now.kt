@@ -279,14 +279,10 @@ object Now {
         val rest = (0 until c.mediaItemCount).filter { it != cur }
         val queued = rest.filter { c.getMediaItemAt(it).mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true }
         val others = rest - queued.toSet()
-        val drawn = if (Prefs.shuffleStyle == 1) others.shuffled() else others.sortedByDescending { i ->
+        val drawn = if (Prefs.shuffleStyle == 1) others.shuffled() else Shuffle.weighted(others, { i ->
             val key = c.getMediaItemAt(i).mediaId
-            val last = Store.lastPlayed[key]
-            val days = if (last == null) 99.0 else (now - last) / 86400.0
-            // Songs you play a lot count as heard recently too, so it works from the start.
-            val weight = (if (days < 1.0 / 24) 0.01 else 0.02 + 0.98 * (days / 14).coerceAtMost(1.0)) / (1 + 0.15 * (Store.songPlays[key] ?: 0))
-            Math.pow(Math.random(), 1 / weight)
-        }
+            Shuffle.weight(Store.lastPlayed[key], Store.songPlays[key] ?: 0, now)
+        })
         val order = (listOf(cur) + queued + drawn).toIntArray()
         c.sendCustomCommand(SessionCommand(PlaybackService.ORDER, Bundle.EMPTY), Bundle().apply { putIntArray("order", order) })
     }

@@ -221,7 +221,7 @@ fun PlayerScreen(
                         Spacer(Modifier.height(14.dp))
                         val next = Now.upNext.firstOrNull()?.let { Now.queue.getOrNull(it) }
                         if (next == null) Txt(Sonos.playsOn ?: "Nothing after this song", 14f, color = Color.White.copy(alpha = 0.7f))
-                        else Row(Modifier.fillMaxWidth().press(0.98f) { Now.jump(Now.upNext.first()) }, verticalAlignment = Alignment.CenterVertically) {
+                        else Row(Modifier.fillMaxWidth().press(0.98f) { Now.upNext.firstOrNull()?.let(Now::jump) }, verticalAlignment = Alignment.CenterVertically) {
                             Cover(next.album.cover, 56.dp, 4.dp)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Txt(next.track.title, 16f)
