@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.7.4",
+    "date": "2026-12-09",
+    "en": {
+      "title": "Shuffle without crashing",
+      "new": [
+        "Shuffle no longer crashes long lists",
+        "Tapping Up next can't crash anymore"
+      ]
+    },
+    "nl": {
+      "title": "Shuffle zonder crash",
+      "new": [
+        "Shuffle crasht niet meer bij lange lijsten",
+        "Tikken op Up next crasht niet meer"
+      ]
+    }
+  },
+  {
     "version": "0.7.3",
     "date": "2026-12-06",
     "en": {
