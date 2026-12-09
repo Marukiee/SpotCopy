@@ -185,12 +185,23 @@ object Store {
     fun forgetNavidrome() = prefs.edit().remove("nd.url").remove("nd.user").remove("nd.token").remove("nd.salt").apply()
 
     /** The queue as it was, so the app opens where you left off, as Spotify does. */
-    fun saveQueue(keys: List<String>, index: Int, ms: Long) =
-        prefs.edit().putString("queue", JSONArray(keys).toString()).putInt("queue.index", index).putLong("queue.ms", ms).apply()
+    /**
+     * The queue as it was, for the next start: its songs, where it was, and how it played (shuffle with its order, repeat,
+     * the songs you added yourself), so it comes back as you left it (Mark, 2026-12-09: after leaving the app, Shuffle
+     * was off again and the order gone).
+     */
+    class SavedQueue(val keys: List<String>, val index: Int, val ms: Long, val shuffle: Boolean, val order: List<Int>, val repeat: Int, val queued: Set<Int>)
 
-    fun savedQueue(): Triple<List<String>, Int, Long>? {
+    fun saveQueue(q: SavedQueue) =
+        prefs.edit().putString("queue", JSONArray(q.keys).toString()).putInt("queue.index", q.index).putLong("queue.ms", q.ms)
+            .putBoolean("queue.shuffle", q.shuffle).putString("queue.order", JSONArray(q.order).toString()).putInt("queue.repeat", q.repeat)
+            .putString("queue.queued", JSONArray(q.queued.toList()).toString()).apply()
+
+    fun savedQueue(): SavedQueue? {
         val keys = strings("queue").ifEmpty { return null }
-        return Triple(keys, prefs.getInt("queue.index", 0), prefs.getLong("queue.ms", 0))
+        fun ints(key: String) = runCatching { JSONArray(prefs.getString(key, "[]")).let { a -> List(a.length()) { a.getInt(it) } } }.getOrDefault(emptyList())
+        return SavedQueue(keys, prefs.getInt("queue.index", 0), prefs.getLong("queue.ms", 0), prefs.getBoolean("queue.shuffle", false),
+            ints("queue.order"), prefs.getInt("queue.repeat", 0), ints("queue.queued").toSet())
     }
 
     /** Sonos speakers added by address, for networks where they can't be found by themselves. */

@@ -196,6 +196,15 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
         val movable = if (theirs) keys.take(next.count { it > Sonos.followAt }) else keys
         val movableNow = rememberUpdatedState(movable)
         val drag = remember { QueueDrag() }
+        // A new order (Shuffle, another song playing) shows from the song that comes next. The list held on to the song
+        // that happened to be at the top, so after a reshuffle the songs now first were above it, out of sight, and the
+        // queue seemed to play something else than it showed (Mark, 2026-12-09). Not while you move songs yourself.
+        val firstKey = keys.firstOrNull()
+        var shownFirst by remember { mutableStateOf(firstKey) }
+        LaunchedEffect(firstKey) {
+            if (firstKey != shownFirst && drag.from < 0 && drag.pending == null) list.scrollToItem(0)
+            shownFirst = firstKey
+        }
         drag.move = { p, q ->
             if (theirsNow.value) Sonos.followNext.let { n -> if (p in n.indices && q in n.indices) Sonos.followMove(n[p], n[q]) }
             else Now.upNext.toMutableList().let { n -> if (p in n.indices && q in n.indices) { n.add(q, n.removeAt(p)); Now.reorder(n) } }

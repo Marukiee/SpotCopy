@@ -124,19 +124,46 @@ object Now {
         else item?.takeIf { playing && !it.fromSpeaker && it.key != counted }?.let { now -> counted = now.key; Store.heardElsewhere(now.key) }
         // How long it has been heard, for the listening history on the server.
         if (!Sonos.following) Listening.update(item?.takeIf { it.album.id != "?" }?.key, playing, item?.track?.seconds?.times(1000L) ?: 0L)
-        if (media.isNotEmpty()) Store.saveQueue(media.map { it.mediaId }, index, c.currentPosition)
+        if (media.isNotEmpty()) Store.saveQueue(Store.SavedQueue(media.map { it.mediaId }, index, c.currentPosition, c.shuffleModeEnabled,
+            if (c.shuffleModeEnabled) playOrder(c) else emptyList(), c.repeatMode,
+            media.indices.filter { media[it].mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true }.toSet()))
     }
 
     /** After the library has loaded: when the player is empty, put back the queue from last time (paused). */
     fun restore() {
         val c = controller ?: return
         if (c.mediaItemCount > 0) return
-        val (keys, at, ms) = Store.savedQueue() ?: return
-        val items = keys.mapNotNull(Lib::item)
-        if (items.isEmpty()) return
-        val start = items.indexOfFirst { it.key == keys.getOrNull(at) }.coerceAtLeast(0)
-        c.setMediaItems(items.map(::media), start, ms)
+        val saved = Store.savedQueue() ?: return
+        // Songs no longer in the library drop out; the rest keep where they were, by their place in the saved queue.
+        val kept = saved.keys.withIndex().mapNotNull { (i, k) -> Lib.item(k)?.let { i to it } }
+        if (kept.isEmpty()) return
+        val place = kept.withIndex().associate { (n, p) -> p.first to n }
+        val start = place[saved.index] ?: kept.indexOfFirst { it.first > saved.index }.coerceAtLeast(0)
+        c.setMediaItems(kept.map { (i, item) -> media(item, queued = i in saved.queued) }, start, if (place[saved.index] != null) saved.ms else 0)
+        c.repeatMode = saved.repeat
+        if (saved.shuffle) {
+            c.shuffleModeEnabled = true
+            // The same shuffled order as before; when songs dropped out, a new one.
+            val order = saved.order.mapNotNull(place::get)
+            if (order.size == kept.size && order.toSet().size == kept.size) shuffleCommand(c, PlaybackService.ORDER, Bundle().apply { putIntArray("order", order.toIntArray()) })
+            else reshuffle()
+        }
         c.prepare()
+    }
+
+    /** A change of the shuffled order, for the songs the player here has now (the service waits for them when needed). */
+    private fun shuffleCommand(c: MediaController, action: String, args: Bundle) {
+        args.putInt(PlaybackService.LIST, PlaybackService.fingerprint(List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }))
+        c.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
+    }
+
+    /** Every queue position in the order they play with shuffle on. */
+    private fun playOrder(c: Player): List<Int> {
+        val t = c.currentTimeline
+        val out = ArrayList<Int>(t.windowCount)
+        var i = t.getFirstWindowIndex(true)
+        while (i != C.INDEX_UNSET && out.size < t.windowCount) { out += i; i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true) }
+        return out
     }
 
     /** Called a few times a second while the player shows, for the position line. */
@@ -259,7 +286,7 @@ object Now {
         if (more.isEmpty()) return
         val start = c.mediaItemCount
         c.addMediaItems(more.map(::media))
-        if (c.shuffleModeEnabled) c.sendCustomCommand(SessionCommand(PlaybackService.FRONT, Bundle.EMPTY), Bundle().apply { putInt("start", start); putInt("count", more.size) })
+        if (c.shuffleModeEnabled) shuffleCommand(c, PlaybackService.FRONT, Bundle().apply { putInt("start", start); putInt("count", more.size) })
     }
 
     fun toggleShuffle() { if (Sonos.following) return Sonos.followToggleShuffle(); controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled; if (it.shuffleModeEnabled) reshuffle() } }
@@ -284,7 +311,7 @@ object Now {
             Shuffle.weight(Store.lastPlayed[key], Store.songPlays[key] ?: 0, now)
         })
         val order = (listOf(cur) + queued + drawn).toIntArray()
-        c.sendCustomCommand(SessionCommand(PlaybackService.ORDER, Bundle.EMPTY), Bundle().apply { putIntArray("order", order) })
+        shuffleCommand(c, PlaybackService.ORDER, Bundle().apply { putIntArray("order", order) })
     }
 
     /** Off, then the whole list, then this one song, as Spotify's repeat button goes round. */
@@ -311,7 +338,7 @@ object Now {
         var at = c.currentMediaItemIndex + 1
         while (at < c.mediaItemCount && c.getMediaItemAt(at).mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true) at++
         c.addMediaItems(at, items.map { media(it, queued = true) })
-        if (c.shuffleModeEnabled) c.sendCustomCommand(SessionCommand(PlaybackService.FRONT, Bundle.EMPTY), Bundle().apply { putInt("start", at); putInt("count", items.size) })
+        if (c.shuffleModeEnabled) shuffleCommand(c, PlaybackService.FRONT, Bundle().apply { putInt("start", at); putInt("count", items.size) })
     }
 
     /**
@@ -338,7 +365,7 @@ object Now {
             val at = all.indexOf(c.currentMediaItemIndex) + 1
             if (at <= 0 || at + next.size > all.size) return
             for (k in next.indices) all[at + k] = next[k]
-            c.sendCustomCommand(SessionCommand(PlaybackService.ORDER, Bundle.EMPTY), Bundle().apply { putIntArray("order", all.toIntArray()) })
+            shuffleCommand(c, PlaybackService.ORDER, Bundle().apply { putIntArray("order", all.toIntArray()) })
         }
     }
     /**

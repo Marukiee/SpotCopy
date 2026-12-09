@@ -47,6 +47,10 @@ class PlaybackService : MediaSessionService() {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = level(player)
+            // A shuffled order the app sent before its songs were here: done now that they are.
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) ready(player)
+            }
         })
         Loudness.ready = { key -> main.post { if (player.currentMediaItem?.mediaId == key) level(player) } }
         relevel = { main.post { level(player) } }
@@ -65,8 +69,8 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                     when (command.customAction) {
-                        ORDER -> args.getIntArray("order")?.let { order(player, it) }
-                        FRONT -> front(player, args.getInt("start"), args.getInt("count"))
+                        ORDER -> args.getIntArray("order")?.let { o -> whenReady(player, args.getInt(LIST)) { order(player, o) } }
+                        FRONT -> args.getInt("start").let { start -> val count = args.getInt("count"); whenReady(player, args.getInt(LIST)) { front(player, start, count) } }
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
@@ -87,6 +91,29 @@ class PlaybackService : MediaSessionService() {
     private var watch: Runnable? = null
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    /** A change of the shuffled order, waiting for the songs it is for: their [fingerprint], when it came, the change. */
+    private var waiting: Triple<Int, Long, () -> Unit>? = null
+
+    /**
+     * A change of the shuffled order is for one list of songs, [list] being its [fingerprint] as the app had it: done now
+     * when the player has that list, and again when it gets it. New songs reach the player a moment after the app
+     * hands them over, so an order sent right after them came too early and was dropped: after opening the app again
+     * its shuffled queue lost its order, a list started with Shuffle didn't get "Fewer repeats", and Add to queue with
+     * Shuffle on didn't put the song next (Mark, 2026-12-09). Given up after a few seconds.
+     */
+    private fun whenReady(player: ExoPlayer, list: Int, change: () -> Unit) {
+        if (fingerprint(player) == list) change()
+        waiting = Triple(list, android.os.SystemClock.uptimeMillis(), change)
+    }
+
+    private fun ready(player: ExoPlayer) {
+        val (list, at, change) = waiting ?: return
+        if (android.os.SystemClock.uptimeMillis() - at > 3000) { waiting = null; return }
+        if (fingerprint(player) == list) { waiting = null; change() }
+    }
+
+    private fun fingerprint(player: Player) = fingerprint(List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId })
 
     /** The play order with shuffle on, as the app wants it: every song once. */
     private fun order(player: ExoPlayer, order: IntArray) {
@@ -141,6 +168,10 @@ class PlaybackService : MediaSessionService() {
         @Volatile var session = 0
         const val ORDER = "spotcopy.order"
         const val FRONT = "spotcopy.front"
+        /** With [ORDER] and [FRONT]: the [fingerprint] of the songs the change is for. */
+        const val LIST = "list"
+        /** The songs of a queue in one number, to tell whether the player has the same ones in the same order. */
+        fun fingerprint(ids: List<String>) = ids.joinToString("\n").hashCode()
         /** Marks a song added with Add to queue; those play before the rest of the list. */
         const val QUEUED = "queued"
     }
