@@ -553,8 +553,10 @@ fun LoginScreen(onBack: () -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val scope = rememberCoroutineScope()
-    var address by remember { mutableStateOf(Navidrome.server ?: "") }
-    var user by remember { mutableStateOf(Navidrome.user) }
+    // After Use on a phone's server: its address and user in the fields; the password is yours to type.
+    var address by remember { mutableStateOf(Navidrome.server ?: ServerOffer.chosen?.url ?: "") }
+    var user by remember { mutableStateOf(Navidrome.user.ifEmpty { ServerOffer.chosen?.user ?: "" }) }
+    androidx.compose.runtime.DisposableEffect(Unit) { if (!Navidrome.connected) Remote.look(true); onDispose { if (!Navidrome.connected) Remote.look(false) } }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -569,6 +571,12 @@ fun LoginScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Txt("Log in to your own server to play its music here.", 14.5f, color = C.sub, lines = 3)
             Spacer(Modifier.height(28.dp))
+            // A PixelPlayer phone that has a server: one tap puts it in the fields.
+            ServerOffer.now?.takeIf { address.isEmpty() }?.let { o ->
+                Box(Modifier.padding(bottom = 18.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFF242424))) {
+                    OfferRow(o) { ServerOffer.use(o); address = o.url; user = o.user }
+                }
+            }
             Field("Server address", address, { address = it }, "192.168.1.10:4533 or music.example.com", KeyboardType.Uri, Modifier.focusRequester(first))
             Field("Username", user, { user = it }, "", KeyboardType.Text)
             Field("Password", password, { password = it }, "", KeyboardType.Password, secret = true)
@@ -582,7 +590,7 @@ fun LoginScreen(onBack: () -> Unit) {
                         scope.launch {
                             problem = Navidrome.login(address, user.trim(), password)
                             busy = false
-                            if (problem == null) { password = ""; Toast.show("Connected to Navidrome"); onBack() }
+                            if (problem == null) { password = ""; ServerOffer.loggedIn(); Toast.show("Connected to Navidrome"); onBack() }
                         }
                     },
                 contentAlignment = Alignment.Center,

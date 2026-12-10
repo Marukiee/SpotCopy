@@ -41,6 +41,8 @@ ap.add_argument("--own", type=int, default=0, help="play this many of its own so
 ap.add_argument("--hello-server", choices=["full", "basic", "none"], default="none",
                 help="the hello carries PixelPlayer's server field (SERVER-IN-HELLO.md), written as Android writes JSON (/ as \\/), "
                      "with pretend addresses: full has url, user, home and cover; basic only url and user")
+ap.add_argument("--hello-server-url", default="https://music.example.com", help="the url in that field (the pretend Navidrome to log in for real)")
+ap.add_argument("--hello-server-user", default="listener", help="the user in that field")
 args = ap.parse_args()
 
 lock = threading.RLock()
@@ -328,7 +330,7 @@ def handle(conn, m):
         if t == "hello":
             hello = {"t": "hello", "v": 1, "name": args.name, "role": "player", **({"caps": ["own"]} if args.own else {})}
             if args.hello_server != "none":
-                server = {"url": "https://music.example.com", "user": "listener"}
+                server = {"url": args.hello_server_url, "user": args.hello_server_user}
                 if args.hello_server == "full": server.update(home="http://192.168.1.10:4533", cover="https://covers.example.com")
                 hello["server"] = server
                 # Exactly as PixelPlayer sends it: no spaces, and Android's JSONObject writes "/" as "\/".

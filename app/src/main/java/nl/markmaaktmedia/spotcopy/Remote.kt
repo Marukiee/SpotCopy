@@ -883,6 +883,12 @@ object Remote {
             found
         }
         if (reply == null || reply.optInt("v") < 1) { line.close(); return null }
+        // The phone's Navidrome address, offered for logging in here while this app has none (SERVER-IN-HELLO.md). Only
+        // from a paired phone over Bluetooth: anyone on the Wi-Fi can send a hello, so the test hook's TCP only counts in
+        // a debug build. Nothing is kept: Settings shows it with Use.
+        if (!Navidrome.connected && (!phone.tcp || app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)) {
+            ServerOffer.from(reply, reply.optString("name").ifBlank { phone.name })?.let { o -> withContext(Dispatchers.Main) { if (!Navidrome.connected) ServerOffer.now = o } }
+        }
         return line to reply
     }
 

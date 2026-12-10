@@ -180,6 +180,9 @@ private fun AccountPage(onLogin: () -> Unit) {
     SettingRow("Name", Store.name.ifBlank { "Not set yet" } + "\nUsed in Made for you and on your playlists.", onClick = { Ask.open = Ask.Kind.Name })
     Group("Navidrome")
     if (!Navidrome.connected) {
+        // A PixelPlayer phone nearby that has a server: its address, to log in with in one go (it asks while this is open).
+        androidx.compose.runtime.DisposableEffect(Unit) { Remote.look(true); onDispose { Remote.look(false) } }
+        ServerOffer.now?.let { o -> OfferRow(o) { ServerOffer.use(o); onLogin() } }
         SettingRow("Log in", "Play the music on your own server.", onClick = onLogin)
         SettingRow("Save mixes to Navidrome", MIX_SYNC, toggle = false, dim = true) { Toast.show("Log in to Navidrome first") }
     } else {
@@ -717,6 +720,19 @@ fun SettingsSearch(onBack: () -> Unit, open: (Section?) -> Unit) {
 private fun Group(title: String) = Txt(title, 20f, Modifier.padding(start = 16.8.dp, top = 24.dp, bottom = 8.dp), weight = Bold)
 
 /** A row: the name, a grey explanation, and a switch when it has one. [dim] when it can't be used now (a tap says why). */
+/** The server a PixelPlayer phone uses, as the Mac shows it: the phone, the address, and Use. */
+@Composable
+fun OfferRow(o: ServerOffer, onUse: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.8.dp, end = 16.8.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt("Server from ${o.phone}", 16f)
+            Txt("${o.user} \u2022 ${o.url.substringAfter("://")}", 13.5f, color = C.sub, lines = 2)
+        }
+        Spacer(Modifier.width(12.dp))
+        OutlinePill("Use", onClick = onUse)
+    }
+}
+
 @Composable
 private fun SettingRow(title: String, sub: String? = null, toggle: Boolean? = null, dim: Boolean = false, onClick: (() -> Unit)? = null) {
     Row(
