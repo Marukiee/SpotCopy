@@ -24,10 +24,16 @@ let sampleLyrics = [
 enum LyricsLoader {
     private static var known: [String: Lyrics?] = [:]
 
+    /// Settings' "Look up lyrics online", on unless turned off, as on Android: off, LRCLIB is never asked.
+    static var online: Bool { UserDefaults.standard.object(forKey: "lyrics.online") as? Bool ?? true }
+
+    /// A change of the setting looks again for every song.
+    static func forget() { known = [:] }
+
     static func lyrics(for song: Song) async -> Lyrics? {
         if let lyrics = known[song.id] { return lyrics }
         var found: Lyrics?
-        let online = await LRCLib.lookup(title: song.title, artist: song.artist, seconds: Double(song.seconds))
+        let online = Self.online ? await LRCLib.lookup(title: song.title, artist: song.artist, seconds: Double(song.seconds)) : nil
         if let online, let lyrics = Lyrics(lrclib: online), lyrics.isSynced { found = lyrics }
         if found == nil, let file = song.source.localURL { found = await LocalLyrics.lyrics(for: file) }
         if found == nil, let id = song.source.serverID, let client = Library.shared.client {

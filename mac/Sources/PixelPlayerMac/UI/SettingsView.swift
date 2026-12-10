@@ -87,6 +87,7 @@ private struct SourcesPane: View {
     @LocalState private var sonosCover = UserDefaults.standard.string(forKey: "sonos.cover") ?? ""
     @LocalState private var remoteHosts = UserDefaults.standard.string(forKey: "remote.hosts") ?? ""
     @FocusState private var passwordFocused: Bool
+    @AppStorage("favorites.stars") private var likesAsStars = true
 
     private var library: Library { Library.shared }
 
@@ -140,6 +141,12 @@ private struct SourcesPane: View {
                     }
                 }
                 SaveMixesToggle()
+                Toggle(isOn: $likesAsStars) {
+                    Text("Likes as stars")
+                    Text("Your likes are stars on the server, and its stars show in Liked Songs.")
+                }
+                .onChange(of: likesAsStars) { if likesAsStars { Task { await FavoritesSync.shared.sync() } } }
+                .disabled(library.client == nil && !library.isSample)
             } header: {
                 Text("Navidrome")
             } footer: {
@@ -327,6 +334,7 @@ private struct PlaybackPane: View {
     @LocalState private var seconds = 4.0
     @LocalState private var normalize = false
     @LocalState private var preset = "Off"
+    @AppStorage("lyrics.online") private var lookOnline = true
 
     var body: some View {
         @Bindable var model = model
@@ -360,6 +368,13 @@ private struct PlaybackPane: View {
                 }
                 .disabled(true)
             }
+            Section("Lyrics") {
+                Toggle(isOn: $lookOnline) {
+                    Text("Look up lyrics online")
+                    Text("Asks LRCLIB for lyrics that aren\u{2019}t in the file or on your server. Sends the song\u{2019}s title and artist.")
+                }
+                .onChange(of: lookOnline) { LyricsLoader.forget() }
+            }
             Section {
                 Picker("Preset", selection: $preset) {
                     ForEach(["Off", "Acoustic", "Bass Booster", "Electronic", "Spoken Word"], id: \.self) { Text($0) }
@@ -372,7 +387,7 @@ private struct PlaybackPane: View {
             .disabled(true)
         }
         .formStyle(.grouped)
-        .frame(height: 410)
+        .frame(height: 500)
     }
 }
 

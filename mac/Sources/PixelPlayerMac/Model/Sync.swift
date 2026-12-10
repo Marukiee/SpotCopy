@@ -43,6 +43,10 @@ final class FavoritesSync {
     /// The likes stored on this Mac, for a library that has just been built.
     var storedLikes: Set<String> { state.liked }
 
+    /// Settings' "Likes as stars", on unless turned off, as on Android: off, likes stay on this Mac and nothing goes to or
+    /// comes from the server's stars. On again, the two are brought together once.
+    static var asStars: Bool { UserDefaults.standard.object(forKey: "favorites.stars") as? Bool ?? true }
+
     /// A different server or user starts from nothing, so likes of one account never reach another.
     func use(account: String) {
         guard state.account != account else { return }
@@ -54,6 +58,7 @@ final class FavoritesSync {
     /// A like or unlike made here: stored first, then pushed a second later (a burst becomes one push).
     func localChange(songID: String, liked: Bool) {
         if liked { state.liked.insert(songID) } else { state.liked.remove(songID) }
+        guard Self.asStars else { save(); return }
         state.pending[songID] = liked
         save()
         pushTask?.cancel()
@@ -76,7 +81,7 @@ final class FavoritesSync {
     /// Sends what is waiting. False when the network failed; what is left stays for the next run.
     @discardableResult
     func flushPending() async -> Bool {
-        guard let client = library.client, !library.isSample else { return true }
+        guard Self.asStars, let client = library.client, !library.isSample else { return true }
         let index = FavoriteIndex(server: library.serverKeys)
         // Unlikes first, so their star is not read back as a like.
         for (songID, liked) in state.pending.sorted(by: { !$0.value && $1.value }) {
@@ -119,7 +124,7 @@ final class FavoritesSync {
 
     /// The full two-way sync: pending first, then bring the stars and the likes together.
     func sync() async {
-        guard let client = library.client, !library.isSample else { return }
+        guard Self.asStars, let client = library.client, !library.isSample else { return }
         guard await flushPending() else { return }
         guard let starredSongs = try? await client.starred().song else { return }
         let starred = Set(starredSongs.map(\.id))
