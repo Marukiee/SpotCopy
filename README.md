@@ -44,6 +44,14 @@ You need JDK 21 and the Android SDK with platform 37.
 ./gradlew :app:assembleDebug
 ```
 
+Spotify songs play on the phone through the Spotify app, with Spotify's App Remote SDK. That file is Spotify's and stays out of this repository; fetch it once (checked against its checksum) before building:
+
+```bash
+sh tools/fetch_spotify_sdk.sh
+```
+
+Without it a debug build still works, only Spotify songs don't play on the phone; a release build stops and says so.
+
 The APK lands in `app/build/outputs/apk/debug/`. To try it on an emulator without real music, see [docs/SAMPLE.md](docs/SAMPLE.md). What comes next is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License

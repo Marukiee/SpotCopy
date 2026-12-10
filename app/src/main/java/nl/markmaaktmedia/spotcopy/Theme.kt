@@ -51,7 +51,7 @@ val Sans: FontFamily get() = OwnFont.family ?: Figtree
  */
 val narrow: TextGeometricTransform? get() = if (OwnFont.family != null) TextGeometricTransform(scaleX = 0.967f) else null
 
-private val tight get() = TextStyle(
+internal val tight get() = TextStyle(
     fontFamily = Sans,
     textGeometricTransform = narrow,
     platformStyle = PlatformTextStyle(includeFontPadding = false),

@@ -67,8 +67,10 @@ private suspend fun facts(context: Context, phone: Item?, server: Item?): FileFa
 fun SongInfoSheet(key: String) {
     val item = Lib.item(key) ?: Now.queue.firstOrNull { it.key == key } ?: return
     val context = LocalContext.current
-    val phone = Lib.here(item).takeIf { it.album.local }
-    val server = Lib.onServer(item)
+    // A Spotify song plays through the Spotify app: no file here or on the server to tell about.
+    val spotify = Spotify.isSpotify(item.key)
+    val phone = if (spotify) null else Lib.here(item).takeIf { it.album.local }
+    val server = if (spotify) null else Lib.onServer(item)
     val file by produceState<FileFacts?>(null, key) { value = withContext(Dispatchers.IO) { facts(context, phone, server) } }
     val album = item.album
     val plays = server?.track?.plays?.takeIf { it > 0 } ?: Store.songPlays[item.key] ?: 0
@@ -84,6 +86,7 @@ fun SongInfoSheet(key: String) {
         InfoHead("File")
         file?.format?.let { InfoRow("Format", it) }
         InfoRow("Source", when {
+            spotify -> "Spotify"
             phone != null && server != null -> "This phone and Navidrome"
             phone != null -> "This phone"
             else -> "Navidrome"

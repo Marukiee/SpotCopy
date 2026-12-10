@@ -41,13 +41,16 @@ class PlaybackService : MediaSessionService() {
             val to = Navidrome.reach(asked)
             if (to == asked) spec else spec.withUri(android.net.Uri.parse(to))
         }
+        val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         val player = ExoPlayer.Builder(this, renderers)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            .setAudioAttributes(attributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // Server songs keep their login address and go out where the server is reached now (home or Tailscale).
-            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(routed))
+            // A Spotify song is silence of its length here (SpotifySilence) while the Spotify app plays it (SpotifyBridge).
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(SpotifySilence.Factory(routed)))
             .build()
+        spotify = SpotifyBridge(this, player, attributes)
         // The equalizer in Settings opens Android's own for this player's audio.
         Companion.session = player.audioSessionId
         // Volume normalisation: each song's level is set when it starts, and again once its loudness is found.
@@ -98,6 +101,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private var watch: Runnable? = null
+    private var spotify: SpotifyBridge? = null
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
@@ -193,6 +197,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         watch?.let { android.os.Handler(android.os.Looper.getMainLooper()).removeCallbacks(it) }
         watch = null
+        spotify?.release()
+        spotify = null
         runCatching { enhancer?.release() }
         enhancer = null
         relevel = {}
