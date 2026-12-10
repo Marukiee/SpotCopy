@@ -61,6 +61,15 @@ struct OnboardingView: View {
             Text("Welcome to \(AppName.shown)").titleFont(32)
             Text("Your music from this Mac and from your Navidrome server in one place, on your speakers and your phone too. A few steps and you are listening.")
                 .font(.mix(16)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
+            // A friend without music of their own joins someone's Jam on this Wi-Fi straight away, as on the phone: the
+            // welcome closes and Connect shows the Jams nearby.
+            Button("Join a Jam nearby") {
+                finish()
+                withAnimation(Motion.panel) { model.showDevices = true }
+            }
+            .buttonStyle(PillButtonStyle(kind: .outline, height: 32))
+            .focusable(false)
+            .padding(.top, 8)
             Spacer(minLength: 0)
         }
         .padding(32)
