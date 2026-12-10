@@ -1,5 +1,35 @@
 [
   {
+    "version": "0.7.6",
+    "date": "2026-12-10",
+    "en": {
+      "title": "Jam with friends",
+      "new": [
+        "Start a Jam in Connect",
+        "Friends nearby add to your queue",
+        "See who added each song",
+        "Join a Jam, even without music",
+        "Filter search by songs or albums",
+        "Song info in the song menu",
+        "Your Navidrome photo, now playing there",
+        "Use the server from PixelPlayer"
+      ]
+    },
+    "nl": {
+      "title": "Jam met vrienden",
+      "new": [
+        "Start een Jam in Connect",
+        "Vrienden vullen je wachtrij aan",
+        "Zie wie welk nummer toevoegde",
+        "Doe mee, ook zonder muziek",
+        "Zoeken filteren op nummers of albums",
+        "Song info in het nummermenu",
+        "Je Navidrome-foto, en wat er speelt",
+        "Gebruik de server van PixelPlayer"
+      ]
+    }
+  },
+  {
     "version": "0.7.5",
     "date": "2026-12-10",
     "en": {
