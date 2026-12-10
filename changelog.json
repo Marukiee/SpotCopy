@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.7.5",
+    "date": "2026-12-10",
+    "en": {
+      "title": "Covers on Sonos, follow a phone",
+      "new": [
+        "Shuffle stays on after a restart",
+        "Queue shows what really plays next",
+        "Queued songs play next while shuffled",
+        "Sonos shows covers via https address",
+        "See what another phone plays",
+        "Follow a phone without taking over"
+      ]
+    },
+    "nl": {
+      "title": "Covers op Sonos, volg een telefoon",
+      "new": [
+        "Shuffle blijft aan na herstart",
+        "Wachtrij toont wat echt volgt",
+        "In wachtrij gezet speelt meteen daarna",
+        "Sonos toont covers via https-adres",
+        "Zie wat een andere telefoon speelt",
+        "Volg een telefoon zonder overnemen"
+      ]
+    }
+  },
+  {
     "version": "0.7.4",
     "date": "2026-12-09",
     "en": {
