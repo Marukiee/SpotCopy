@@ -61,6 +61,24 @@ func remoteChecks() {
         check(json["session"] as? Bool == false && json["queue"] == nil, "own: only looking takes the phone over with nothing")
     }
 
+    // The phone's Navidrome login in its hello (Mark, 2026-12-10: fill it in once): address and user only, checked.
+    if case .hello(_, _, _, let hint) = RemoteMessage.parse(#"{"t":"hello","v":1,"name":"Phone","role":"player","server":{"url":"HTTPS://Music.Example.com/","user":"listener","home":"http://navidrome.example:4533","cover":"https://music.example.com","password":"x"}}"#) {
+        check(hint == RemoteServerHint(url: "https://music.example.com", user: "listener", home: "http://navidrome.example:4533", cover: "https://music.example.com"),
+              "server: a hello carries the phone's login, cleaned up, without anything else")
+    } else { check(false, "server: a hello with a login is read") }
+    func hint(_ server: String) -> RemoteServerHint? {
+        if case .hello(_, _, _, let hint) = RemoteMessage.parse(#"{"t":"hello","name":"P","role":"player","server":"# + server + "}") { return hint }
+        return nil
+    }
+    check(hint(#"{"url":"http://listener:pw@music.example.com","user":"listener"}"#) == nil, "server: an address with a login in it is refused")
+    check(hint(#"{"url":"ftp://music.example.com","user":"listener"}"#) == nil && hint(#"{"url":"music.example.com","user":"listener"}"#) == nil,
+          "server: only http and https addresses")
+    check(hint(#"{"url":"http://music.example.com","user":"listener"}"#)?.url == "http://music.example.com", "server: a plain login is read")
+    check(hint(#"{"url":"http://music.example.com","user":"a\nb"}"#) == nil && hint(#"{"url":"http://music.example.com"}"#) == nil,
+          "server: a user name with a line break, or none, is refused")
+    check(hint(#"{"url":"http://music.example.com/"# + String(repeating: "a", count: 300) + #"","user":"listener"}"#) == nil, "server: an endless address is refused")
+    check(hint(#"{"url":"http://music.example.com","user":"listener","cover":"http://music.example.com"}"#)?.cover == nil, "server: a cover address over http is dropped")
+
     // A saved token logs in without the password: the same salt every time, and no password in the URL.
     var config = SubsonicConfig(server: URL(string: "http://music.local:4533")!, user: "listener", password: "")
     config.savedAuth = .make(password: "secret")

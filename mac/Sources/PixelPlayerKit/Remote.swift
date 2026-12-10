@@ -85,9 +85,45 @@ public struct RemoteOwnQueue: Sendable, Equatable {
     }
 }
 
+/// The Navidrome login a phone uses, from its hello, so a Mac without one can offer it (Mark, 2026-12-10: fill it in
+/// once for every app). Only the address and the user name, never a password or token. The Mac takes it only from a
+/// phone paired over Bluetooth, and only offers it: nothing is saved until Mark chooses Use and types his password.
+public struct RemoteServerHint: Sendable, Equatable {
+    public var url: String
+    public var user: String
+    /// How the speakers reach Navidrome at home, and its https address for covers, when the phone has them.
+    public var home: String?
+    public var cover: String?
+
+    public init(url: String, user: String, home: String? = nil, cover: String? = nil) {
+        self.url = url
+        self.user = user
+        self.home = home
+        self.cover = cover
+    }
+
+    /// Nil unless the address is plain http or https without a login in it, and the user name is short and printable.
+    public static func parse(_ raw: [String: Any]) -> RemoteServerHint? {
+        func clean(_ value: Any?, max: Int) -> String? {
+            guard let text = (value as? String)?.trimmingCharacters(in: .whitespaces), !text.isEmpty, text.count <= max,
+                  !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+            return text
+        }
+        func address(_ value: Any?) -> String? {
+            guard let text = clean(value, max: 300), !text.contains("@"), !text.contains(" "),
+                  text.lowercased().hasPrefix("http://") || text.lowercased().hasPrefix("https://") else { return nil }
+            return SonosAddresses.normalize(text)
+        }
+        guard let url = address(raw["url"]), let user = clean(raw["user"], max: 100) else { return nil }
+        return RemoteServerHint(url: url, user: user, home: address(raw["home"]),
+                                cover: address(raw["cover"]).flatMap { $0.hasPrefix("https://") ? $0 : nil })
+    }
+}
+
 public enum RemoteMessage: Sendable, Equatable {
-    /// `caps` says what the phone can do besides playing the controller's queue: "own" for its own queue.
-    case hello(name: String, role: String, caps: [String])
+    /// `caps` says what the phone can do besides playing the controller's queue: "own" for its own queue. `server` is
+    /// the phone's Navidrome login, when it shares it (only over Bluetooth).
+    case hello(name: String, role: String, caps: [String], server: RemoteServerHint? = nil)
     case state(RemoteState)
     case ownQueue(RemoteOwnQueue)
     case queued(qid: Int64, missing: [String], found: Int)
@@ -106,7 +142,8 @@ public enum RemoteMessage: Sendable, Equatable {
         func bool(_ key: String) -> Bool { (json[key] as? NSNumber)?.boolValue ?? false }
         switch type {
         case "hello":
-            return .hello(name: json["name"] as? String ?? "", role: json["role"] as? String ?? "", caps: json["caps"] as? [String] ?? [])
+            return .hello(name: json["name"] as? String ?? "", role: json["role"] as? String ?? "", caps: json["caps"] as? [String] ?? [],
+                          server: (json["server"] as? [String: Any]).flatMap(RemoteServerHint.parse))
         case "state":
             var own: RemoteOwn?
             if let raw = json["own"] as? [String: Any] {

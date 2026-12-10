@@ -20,7 +20,16 @@ final class PhoneWatch {
 
     private(set) var seen: [String: Seen] = [:]
 
+    /// A phone's Navidrome login, offered in Settings while this Mac has none.
+    struct ServerOffer: Equatable {
+        var phone: String
+        var hint: RemoteServerHint
+    }
+
+    private(set) var serverOffer: ServerOffer?
+
     @ObservationIgnored private var showing = false
+    @ObservationIgnored private var askingServer = false
     @ObservationIgnored private var links: [String: RemoteLink] = [:]
     @ObservationIgnored private var opening = Set<String>()
     @ObservationIgnored private var heard: [String: Date] = [:]
@@ -43,9 +52,18 @@ final class PhoneWatch {
         update()
     }
 
-    /// The phones to look at now: those Connect lists while it shows, and the one followed; never one the Mac plays on.
+    /// Settings shows the login of a Mac that has none: the phones are asked for theirs.
+    func askServer(_ on: Bool) {
+        guard on != askingServer else { return }
+        askingServer = on
+        if on { RemoteController.shared.refreshPhones() } else { serverOffer = nil }
+        update()
+    }
+
+    /// The phones to look at now: those Connect lists while it shows (or Settings asks for a login), and the one
+    /// followed; never one the Mac plays on.
     private var wanted: [RemotePhone] {
-        var phones = showing ? RemoteController.shared.phones : []
+        var phones = showing || askingServer ? RemoteController.shared.phones : []
         if let followed = PhoneFollower.shared.phone, !phones.contains(followed) { phones.append(followed) }
         return phones.filter { $0 != RemoteController.shared.active }
     }
@@ -148,8 +166,13 @@ final class PhoneWatch {
         heard[phone.id] = .now
         guard let message = RemoteMessage.parse(line) else { return }
         switch message {
-        case .hello(_, _, let caps):
+        case .hello(_, _, let caps, let server):
             seen[phone.id, default: Seen()].canOwn = caps.contains("own")
+            // Only from a phone paired over Bluetooth: anyone on the network could pose as a phone and hand over the
+            // address of a server of their own, that would then get the login token. A scripted run uses TCP.
+            var paired = Debug.active
+            if case .bluetooth = phone.kind { paired = true }
+            if askingServer, paired, let server { serverOffer = ServerOffer(phone: phone.name, hint: server) }
         case .state(let state):
             if seen[phone.id]?.state != state { seen[phone.id, default: Seen()].state = state }
             // A newer queue than the last window: ask for it, in case its own_queue got lost.

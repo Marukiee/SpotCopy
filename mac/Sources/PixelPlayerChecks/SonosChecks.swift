@@ -150,6 +150,16 @@ private func sonosPureChecks() {
     check(SonosAddresses.normalize("") == nil && SonosAddresses.normalize(":4533") == nil && SonosAddresses.normalize("ftp://x") == nil, "sonos: normalize refuses junk")
     check(SonosAddresses.normalizeCover("covers.example.com") == "https://covers.example.com", "sonos: cover address defaults to https")
     check(SonosAddresses.normalizeCover("http://covers.example.com") == nil && SonosAddresses.normalizeCover("") == nil, "sonos: cover address refuses http and empty")
+    check(SonosAddresses.suggestHomeAddress(oldLogin: "http://navidrome.example:4533/", newLogin: "https://music.example.com") == "http://navidrome.example:4533",
+          "sonos: from the home server to https keeps the home server for the speakers")
+    check(SonosAddresses.suggestHomeAddress(oldLogin: "navidrome.example:4533", newLogin: "https://music.example.com") == "http://navidrome.example:4533",
+          "sonos: an old login typed without http counts too")
+    check(SonosAddresses.suggestHomeAddress(oldLogin: nil, newLogin: "https://music.example.com") == nil
+          && SonosAddresses.suggestHomeAddress(oldLogin: "http://navidrome.example:4533", newLogin: "http://other.example:4533") == nil
+          && SonosAddresses.suggestHomeAddress(oldLogin: "https://old.example.com", newLogin: "https://music.example.com") == nil
+          && SonosAddresses.suggestHomeAddress(oldLogin: "http://box.tail1234.ts.net:4533", newLogin: "https://music.example.com") == nil
+          && SonosAddresses.suggestHomeAddress(oldLogin: "http://music.example.com", newLogin: "https://music.example.com") == nil,
+          "sonos: no home address from a first login, http to http, https to https, Tailscale, or the same host")
     check(SonosAddresses.suggestCoverAddress(login: "https://music.example.com/") == "https://music.example.com", "sonos: cover suggestion from https login")
     check(SonosAddresses.suggestCoverAddress(login: "http://music.example.com") == nil && SonosAddresses.suggestCoverAddress(login: "https://box.tail1234.ts.net") == nil,
           "sonos: no cover suggestion for http or Tailscale")

@@ -80,6 +80,7 @@ private struct SourcesPane: View {
     @LocalState private var sonosHome = UserDefaults.standard.string(forKey: "sonos.home") ?? ""
     @LocalState private var sonosCover = UserDefaults.standard.string(forKey: "sonos.cover") ?? ""
     @LocalState private var remoteHosts = UserDefaults.standard.string(forKey: "remote.hosts") ?? ""
+    @FocusState private var passwordFocused: Bool
 
     private var library: Library { Library.shared }
 
@@ -104,14 +105,30 @@ private struct SourcesPane: View {
                 Text("A song that is both here and on the server always plays from this Mac.").foregroundStyle(.secondary)
             }
             Section {
+                // A paired phone's login, while this Mac has none: Use fills the fields, the password is typed here.
+                if let offer = PhoneWatch.shared.serverOffer, server.isEmpty, user.isEmpty {
+                    LabeledContent(offer.phone) {
+                        HStack(spacing: 8) {
+                            Text(offer.hint.url).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            Button("Use") { use(offer.hint) }
+                        }
+                    }
+                }
                 TextField("Server", text: $server, prompt: Text("http://server:4533"))
                 TextField("User", text: $user)
                 SecureField("Password", text: $password, prompt: Text(ServerSettings(server: server, user: user).savedAuth != nil ? "Saved" : ""))
+                    .focused($passwordFocused)
                 LabeledContent("Status") {
                     HStack(spacing: 8) {
                         statusText
                         Button(library.client == nil ? "Connect" : "Reconnect") {
-                            Task { await library.connect(ServerSettings(server: server, user: user), password: password) }
+                            Task {
+                                await library.connect(ServerSettings(server: server, user: user), password: password)
+                                // Connecting may fill the Sonos addresses (the cover from an https login, the home server
+                                // kept when the login moves to https).
+                                sonosHome = UserDefaults.standard.string(forKey: "sonos.home") ?? ""
+                                sonosCover = UserDefaults.standard.string(forKey: "sonos.cover") ?? ""
+                            }
                         }
                         .disabled(server.isEmpty || user.isEmpty || (password.isEmpty && ServerSettings(server: server, user: user).savedAuth == nil) || library.isSample)
                     }
@@ -160,7 +177,19 @@ private struct SourcesPane: View {
                 // The password is not kept, so the field stays empty; Reconnect uses the saved token.
                 server = saved.server; user = saved.user; password = ""
             }
+            if ServerSettings.saved == nil, !library.isSample { PhoneWatch.shared.askServer(true) }
         }
+        .onDisappear { PhoneWatch.shared.askServer(false) }
+    }
+
+    /// Takes a phone's login into the fields, and its Sonos addresses where none were typed (kept at once, as typed ones
+    /// are). The login itself is kept only once Connect works with the password typed here.
+    private func use(_ hint: RemoteServerHint) {
+        server = hint.url
+        user = hint.user
+        if sonosHome.isEmpty, let home = hint.home { sonosHome = home }
+        if sonosCover.isEmpty, let cover = hint.cover { sonosCover = cover }
+        passwordFocused = true
     }
 
     @ViewBuilder

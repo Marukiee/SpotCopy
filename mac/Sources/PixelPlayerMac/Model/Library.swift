@@ -28,6 +28,7 @@ struct ServerSettings: Equatable {
     }
 
     func save(password: String?) {
+        let before = UserDefaults.standard.string(forKey: "navidrome.server")
         UserDefaults.standard.set(server, forKey: "navidrome.server")
         UserDefaults.standard.set(user, forKey: "navidrome.user")
         if let password, !password.isEmpty { store(.make(password: password)) }
@@ -35,6 +36,12 @@ struct ServerSettings: Equatable {
         // when none was typed, so a field left empty on purpose stays empty.
         if UserDefaults.standard.object(forKey: "sonos.cover") == nil, let cover = SonosAddresses.suggestCoverAddress(login: server) {
             UserDefaults.standard.set(cover, forKey: "sonos.cover")
+        }
+        // From the home server over http to an https address: the speakers keep the home server, unless a home
+        // address was typed already.
+        if (UserDefaults.standard.string(forKey: "sonos.home") ?? "").isEmpty,
+           let home = SonosAddresses.suggestHomeAddress(oldLogin: before, newLogin: server) {
+            UserDefaults.standard.set(home, forKey: "sonos.home")
         }
     }
 
@@ -657,6 +664,7 @@ final class Library {
         do {
             try await candidate.ping()
             settings.save(password: password)
+            SonosOutput.shared.addressesChanged()
             FavoritesSync.shared.use(account: "\(settings.server)|\(settings.user)")
             client = candidate
             await reload()

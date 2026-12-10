@@ -47,6 +47,15 @@ public enum SonosAddresses {
         return normalizeCover(login)
     }
 
+    /// A home address after the login moves from the home server over http to an https address (Mark, 2026-12-10), so
+    /// the speakers keep fetching inside the house: the old login. Nil in every other case.
+    public static func suggestHomeAddress(oldLogin: String?, newLogin: String?) -> String? {
+        guard let old = normalize(oldLogin), old.hasPrefix("http://"), let new = normalize(newLogin), new.hasPrefix("https://"),
+              let oldHost = URL(string: old)?.host, let newHost = URL(string: new)?.host,
+              !isTailscaleHost(oldHost), oldHost != newHost else { return nil }
+        return old
+    }
+
     /// Swaps `loginBase` at the start of `url` for `homeBase`; other URLs stay as they are.
     public static func rebase(_ url: String, loginBase: String, homeBase: String) -> String {
         url.hasPrefix(loginBase + "/") ? homeBase + url.dropFirst(loginBase.count) : url
