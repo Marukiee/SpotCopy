@@ -216,23 +216,22 @@ struct ConnectPanel: View {
 
     /// A tap on a speaker that plays something else asks first: keep that playing and take it over, or play your own
     /// music there (Mark, 2026-12-02). Nil for a speaker with nothing playing, paused ones too: a tap plays there at once,
-    /// as before; the row still says what it had on.
+    /// as before; the row still says what it had on. Only the two choices: the row above already names the speaker and
+    /// what it plays (Mark, 2026-12-10).
     private func choice(for block: SonosOutput.Block, title: String, playMine: @escaping () -> Void) -> (() -> [MenuEntry])? {
         guard let now = sonos.foreign(block), now.state == .playing else { return nil }
         return {
-            [.header(title + " · " + now.line),
-             .item("Keep playing this", icon: .svg("connect")) { sonos.keepPlaying(block) },
+            [.item("Keep playing this", icon: .svg("connect")) { sonos.keepPlaying(block) },
              .item("Play my music here", icon: .svg("play")) { playMine() }]
         }
     }
 
     /// A tap on a phone that plays its own music asks first, as a speaker does: keep that playing and work it from here,
-    /// or play your own music on it. Paused, a tap plays your music there at once.
+    /// or play your own music on it. Paused, a tap plays your music there at once. Only the two choices, as for a speaker.
     private func phoneChoice(_ phone: RemotePhone, _ now: SonosNowPlaying?) -> (() -> [MenuEntry])? {
         guard let now, now.state == .playing else { return nil }
         return {
-            [.header(phone.name + " · " + now.line),
-             .item("Keep playing this", icon: .svg("connect")) { PhoneFollower.shared.start(phone) },
+            [.item("Keep playing this", icon: .svg("connect")) { PhoneFollower.shared.start(phone) },
              .item("Play my music here", icon: .svg("play")) { remote.connect(phone) }]
         }
     }
