@@ -850,6 +850,8 @@ struct TrackColumns: View {
     var likedFilter: Bool? = nil
     var onLikedFilter: (Bool) -> Void = { _ in }
     var onSort: (TrackOrder) -> Void = { _ in }
+    /// The pointer anywhere on the titles: only then does the liked filter's check show (Mark, 2026-12-10).
+    @LocalState private var barHover = false
 
     var body: some View {
         HStack(spacing: 16) {
@@ -860,13 +862,20 @@ struct TrackColumns: View {
             if showAdded { header("Date added", .added).frame(width: 130, alignment: .leading) }
             // Above the saved checks: on a playlist the choice to show only the songs you like, else room. Then the clock
             // centred over the times, then room for the more button.
-            if let likedFilter { LikedFilterHeader(on: likedFilter, set: onLikedFilter).frame(width: 24) } else { Color.clear.frame(width: 24) }
+            if let likedFilter {
+                LikedFilterHeader(on: likedFilter, barHover: barHover, set: onLikedFilter).frame(width: 24)
+            } else {
+                Color.clear.frame(width: 24)
+            }
             header(nil, .duration).frame(width: 44, alignment: .center)
             Color.clear.frame(width: 24)
         }
         .font(.mix(14))
         .padding(.horizontal, 12)
         .frame(height: 36)
+        .contentShape(Rectangle())
+        .onHover { barHover = $0 && !Debug.active }
+        .onAppear { if Debug.hovered("liked-filter") { barHover = true } }
     }
 
     private func header(_ title: String?, _ key: TrackOrder) -> some View {
@@ -877,10 +886,12 @@ struct TrackColumns: View {
     }
 }
 
-/// Above a playlist's saved checks (Mark, 2026-12-10): nothing until the pointer comes, then a small arrow for a menu that
-/// shows all songs or only the ones you like. While it shows only those, the green check stays there to say so.
+/// Above a playlist's saved checks (Mark, 2026-12-10): nothing until the pointer is on the column titles, then the round
+/// check, grey, for a menu that shows all songs or only the ones you like. While it shows only those, the check stays
+/// there in green to say so.
 private struct LikedFilterHeader: View {
     let on: Bool
+    let barHover: Bool
     let set: (Bool) -> Void
     @LocalState private var hovering = false
 
@@ -895,8 +906,9 @@ private struct LikedFilterHeader: View {
             ZStack {
                 if on {
                     PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
-                } else if hovering {
-                    SortCaret(up: false).fill(.primary).frame(width: 11, height: 6)
+                } else if barHover || hovering {
+                    // Grey as the column titles, white under the pointer, as they are.
+                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
                 }
             }
             .frame(width: 24, height: 36)
@@ -904,8 +916,8 @@ private struct LikedFilterHeader: View {
         }
         .fixedSize()
         .onHover { hovering = $0 && !Debug.active }
-        .onAppear { if Debug.hovered("liked-filter") { hovering = true } }
         .animation(Motion.fade, value: hovering)
+        .animation(Motion.fade, value: barHover)
         .help(on ? "Showing the songs you like" : "Show only the songs you like")
     }
 }
