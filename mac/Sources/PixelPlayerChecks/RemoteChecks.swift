@@ -71,6 +71,8 @@ func remoteChecks() {
         return nil
     }
     check(hint(#"{"url":"http://listener:pw@music.example.com","user":"listener"}"#) == nil, "server: an address with a login in it is refused")
+    check(hint(#"{"url":"http://music.example.com/?u=a","user":"listener"}"#) == nil && hint(#"{"url":"http://music.example.com/#x","user":"listener"}"#) == nil,
+          "server: an address with a query or fragment is refused")
     check(hint(#"{"url":"ftp://music.example.com","user":"listener"}"#) == nil && hint(#"{"url":"music.example.com","user":"listener"}"#) == nil,
           "server: only http and https addresses")
     check(hint(#"{"url":"http://music.example.com","user":"listener"}"#)?.url == "http://music.example.com", "server: a plain login is read")

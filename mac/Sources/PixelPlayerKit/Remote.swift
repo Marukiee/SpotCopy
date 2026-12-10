@@ -102,7 +102,8 @@ public struct RemoteServerHint: Sendable, Equatable {
         self.cover = cover
     }
 
-    /// Nil unless the address is plain http or https without a login in it, and the user name is short and printable.
+    /// Nil unless the address is plain http or https without a login, query or fragment, and the user name is short and
+    /// printable.
     public static func parse(_ raw: [String: Any]) -> RemoteServerHint? {
         func clean(_ value: Any?, max: Int) -> String? {
             guard let text = (value as? String)?.trimmingCharacters(in: .whitespaces), !text.isEmpty, text.count <= max,
@@ -110,7 +111,8 @@ public struct RemoteServerHint: Sendable, Equatable {
             return text
         }
         func address(_ value: Any?) -> String? {
-            guard let text = clean(value, max: 300), !text.contains("@"), !text.contains(" "),
+            // A server's address has no login, query or fragment in it (PixelPlayer refuses the same).
+            guard let text = clean(value, max: 300), !text.contains("@"), !text.contains(" "), !text.contains("?"), !text.contains("#"),
                   text.lowercased().hasPrefix("http://") || text.lowercased().hasPrefix("https://") else { return nil }
             return SonosAddresses.normalize(text)
         }
