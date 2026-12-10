@@ -644,6 +644,9 @@ object Ask {
         data object JamJoin : Kind
         /** Where the chords are kept: folders on the phone, the app's own, or Android's picker. */
         data object ChordsFolder : Kind
+        /** The Client ID of your own Spotify app, pasted. */
+        data object SpotifyClient : Kind
+        data object SpotifyLogOut : Kind
     }
     var open by mutableStateOf<Kind?>(null)
 }
@@ -711,6 +714,18 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                     OutlinePill("Cancel", onClick = done)
                     Spacer(Modifier.width(12.dp))
                     Box(Modifier.height(32.dp).clip(CircleShape).background(C.green).press(0.95f) { Navidrome.logout(); done() }.padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
+                        Txt("Log out", 13f, color = Color.Black, weight = Bold)
+                    }
+                }
+            }
+            Ask.Kind.SpotifyClient -> NameField("Client ID", "Paste it here", "Save", start = Spotify.clientId.takeIf { Spotify.builtIn.isEmpty() }.orEmpty()) { Spotify.setClient(it); done() }
+            Ask.Kind.SpotifyLogOut -> {
+                Txt("Log out of Spotify?", 20f, Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp), weight = Bold, lines = 2)
+                Txt("Spotify songs you saw stay in your queue and recents.", 14f, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = C.sub, lines = 2)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
+                    OutlinePill("Cancel", onClick = done)
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.height(32.dp).clip(CircleShape).background(C.green).press(0.95f) { Spotify.logOut(); done() }.padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
                         Txt("Log out", 13f, color = Color.Black, weight = Bold)
                     }
                 }

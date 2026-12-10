@@ -36,11 +36,15 @@ class PlaybackService : MediaSessionService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
-        val player = ExoPlayer.Builder(this, renderers)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+        val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+        // A Spotify song is silence of its length here (SpotifySilence) while the Spotify app plays it (SpotifyBridge).
+        val sources = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(SpotifySilence.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)))
+        val player = ExoPlayer.Builder(this, renderers, sources)
+            .setAudioAttributes(attributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        spotify = SpotifyBridge(this, player, attributes)
         // The equalizer in Settings opens Android's own for this player's audio.
         Companion.session = player.audioSessionId
         // Volume normalisation: each song's level is set when it starts, and again once its loudness is found.
@@ -89,6 +93,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private var watch: Runnable? = null
+    private var spotify: SpotifyBridge? = null
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
@@ -184,6 +189,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         watch?.let { android.os.Handler(android.os.Looper.getMainLooper()).removeCallbacks(it) }
         watch = null
+        spotify?.release()
+        spotify = null
         runCatching { enhancer?.release() }
         enhancer = null
         relevel = {}

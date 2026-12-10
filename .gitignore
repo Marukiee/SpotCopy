@@ -18,3 +18,6 @@ keystore.properties
 
 # An old local data set from the design build; kept out of git in case it is still on a machine
 app/src/personal/
+
+# Spotify's App Remote SDK (tools/fetch_spotify_sdk.sh fetches it): Spotify's file, never in git
+app/libs/

@@ -172,9 +172,12 @@ object Now {
         return out
     }
 
-    /** How long this song has been heard, for the listening history, and what plays now, for the server's Now playing. */
+    /**
+     * How long this song has been heard, for the listening history, and what plays now, for the server's Now playing.
+     * Not a Spotify song: Navidrome doesn't know it.
+     */
     private fun heard(durationMs: Long) {
-        val key = item?.takeIf { it.album.id != "?" }?.key
+        val key = item?.takeIf { it.album.id != "?" && !Spotify.isSpotify(it.key) }?.key
         Listening.update(key, playing, durationMs)
         PlayingReport.update(key, playing, millis)
     }

@@ -774,7 +774,12 @@ object Sonos {
         appendJob?.cancel()
         val now = android.os.SystemClock.elapsedRealtime()
         trackCommandAt = now; resetAt = now; strange = 0
-        val stream = streamFor(item) ?: run { awaiting = null; fail("This song isn't on your server, so ${s.name} can't play it"); return }
+        val stream = streamFor(item) ?: run {
+            awaiting = null
+            // A Spotify song that isn't on the server too plays on the phone only, for now.
+            fail(if (Spotify.isSpotify(item.key)) "Spotify songs don't play on ${s.name} yet" else "This song isn't on your server, so ${s.name} can't play it")
+            return
+        }
         if (sentKey == item.key) awaiting = stream.url
         // Spotify takes a speaker back half a second after losing it, unless it was paused first (PixelPlayer measured it).
         val media = runCatching { call(s.host, AVT, "GetMediaInfo", "InstanceID" to "0")["CurrentURI"].orEmpty() }.getOrDefault("")

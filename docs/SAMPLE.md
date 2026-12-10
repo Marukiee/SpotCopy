@@ -43,3 +43,18 @@ adb push remote_hosts.txt /sdcard/Android/data/nl.markmaaktmedia.spotcopy/files/
 Open Connect: the pretend phone shows up as a row. While it plays, `echo away | nc 127.0.0.1 5591` takes it out of
 reach (it plays on) and `echo back | nc 127.0.0.1 5591` brings it back; `bye`, `foreign`, `next` and `pause` act as
 if done on the phone itself. `--hide <text>` leaves songs out, `--tags-only` finds songs by their tags only.
+
+For Spotify there is a pretend Web API (logging in and searching, with made-up short songs) and, in a debug build, a
+pretend Spotify app that "plays" by the clock, so the hand-over between your own songs and Spotify songs can be tried
+without a Spotify account:
+
+```bash
+python3 tools/fake_spotify.py         # port 4555; the emulator sees it at 10.0.2.2:4555
+adb shell am start -n nl.markmaaktmedia.spotcopy/.MainActivity --es spotifybase http://10.0.2.2:4555 --es spotifyfake on
+```
+
+Paste any Client ID in Settings, Account, Spotify, and log in: the pretend login page sends straight back. Then
+`--es spotifymix <search>` plays the Spotify songs found between songs of the phone (`only:<search>` for the Spotify
+songs alone), `--es spotifyfakecmd pause|resume|next|lag|lost` acts as if done in the Spotify app, and
+`--es spotifyfake missing` pretends the Spotify app isn't there. What the pretend app is told shows in
+`adb logcat -s SpotifyFake`.

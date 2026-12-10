@@ -64,7 +64,7 @@ enum class Section(val title: String, val icon: G, val size: Float) {
 
 /** Spotify's top bar on settings pages: #282828 under the status bar, the back arrow and the title in the middle. */
 @Composable
-private fun SettingsTop(title: String, onBack: () -> Unit, onSearch: (() -> Unit)? = null) {
+internal fun SettingsTop(title: String, onBack: () -> Unit, onSearch: (() -> Unit)? = null) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxWidth().background(Color(0xFF282828)).padding(top = top).height(55.6.dp)) {
         Box(Modifier.align(Alignment.CenterStart).padding(start = 7.dp).size(44.dp).label("Back").press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
@@ -101,7 +101,7 @@ fun SettingsScreen(onBack: () -> Unit, onAccount: () -> Unit, onSection: (Sectio
             Spacer(Modifier.height(7.5.dp))
             Section.entries.forEach { sec ->
                 val sub = when (sec) {
-                    Section.Account -> Store.name.ifBlank { "Your name" } + " • Navidrome"
+                    Section.Account -> Store.name.ifBlank { "Your name" } + " • Navidrome • Spotify"
                     Section.Content -> "Font • Reduce animations"
                     Section.Privacy -> "Private session"
                     Section.Playback -> "Autoplay • Shuffle style • Chords"
@@ -205,6 +205,29 @@ private fun AccountPage(onLogin: () -> Unit) {
         SettingRow("Save mixes to Navidrome", MIX_SYNC, toggle = Prefs.mixSync) { Prefs.changeMixSync(!Prefs.mixSync) }
         SettingRow("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs. ${Navidrome.starred.size} starred.", toggle = Navidrome.likes) { Navidrome.syncLikes(!Navidrome.likes) }
         SettingRow("Log out", "Forgets the server and your login on this phone.", onClick = { Ask.open = Ask.Kind.LogOut })
+    }
+    SpotifySettings()
+}
+
+/**
+ * Spotify in Account, short (Mark, 2026-12-02): one row that opens Set up Spotify with how far it is, and the switch for
+ * Spotify songs in Search, grey until you are logged in.
+ */
+@Composable
+private fun SpotifySettings() {
+    Row(Modifier.padding(start = 16.8.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Txt("Spotify", 20f, weight = Bold)
+        Spacer(Modifier.width(8.dp))
+        BetaTag()
+    }
+    val state = when {
+        !Spotify.loggedIn && Spotify.clientId.isBlank() -> "Not set up"
+        !Spotify.loggedIn -> "Not logged in yet"
+        else -> (Spotify.name?.let { "Logged in as $it" } ?: "Logged in") + if (SpotifyPhone.allowed) " \u2022 Spotify app connected" else " \u2022 Spotify app not connected yet"
+    }
+    SettingRow("Set up Spotify", state, onClick = { SpotifySetup.open() })
+    SettingRow("Spotify songs in Search", "Songs that aren't in your library play between your own.", toggle = Spotify.enabled && Spotify.loggedIn, dim = !Spotify.loggedIn) {
+        if (!Spotify.loggedIn) Toast.show("Set up Spotify first") else Spotify.switchOn(!Spotify.enabled)
     }
 }
 
@@ -597,6 +620,8 @@ private val INDEX = listOf(
     Found("Clear the Navidrome cache", "Forgets the saved copy of your library and reads it again.", Section.Developer, "Navidrome", "cache reload"),
     Found("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs.", Section.Account, "Navidrome", "favourites favorites liked heart"),
     Found("Log out", "Forgets the server and your login on this phone.", Section.Account, "Navidrome", "sign out logout"),
+    Found("Set up Spotify", "Your Spotify app on the dashboard, the Client ID, logging in and the Spotify app.", Section.Account, "Spotify", "spotify setup client id login log in dashboard redirect sha1 premium connect app"),
+    Found("Spotify songs in Search", "Songs that aren't in your library play between your own.", Section.Account, "Spotify", "spotify beta search cloud"),
     Found("Content and display", "", null),
     Found("Font", "Import your own font, such as Spotify Mix, or use the default.", Section.Content, "Display preferences", "typeface letter mix figtree import"),
     Found("Reduce animations", "Disables animations that play by themselves and can be distracting.", Section.Content, "Display preferences", "animation motion moving bars"),

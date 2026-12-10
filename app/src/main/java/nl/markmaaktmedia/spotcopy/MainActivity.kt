@@ -210,6 +210,29 @@ class MainActivity : ComponentActivity() {
                 kotlinx.coroutines.delay(2500)
                 Now.item?.let { Chords.pasteText = Chords.PASTED; Chords.adding = it }
             }
+            // Spotify on the emulator: "spotifybase" a pretend Spotify on the computer (tools/fake_spotify.py, "" to stop),
+            // "spotifyfake" on or missing for a pretend Spotify app (off to stop), "spotifyfakecmd" pause, resume, next, lag
+            // or lost as if done in that app, "spotifymix" a search whose Spotify songs play between songs of this phone.
+            intent.getStringExtra("spotifybase")?.let { Spotify.testBase = it }
+            intent.getStringExtra("spotifyfake")?.let { SpotifyPhone.fake = it.takeIf { v -> v != "off" } }
+            intent.getStringExtra("spotifyfakecmd")?.let { FakeEngine.last?.outside(it) }
+            // "spotifymix" with "only:" in front plays the Spotify songs alone, one after another.
+            intent.getStringExtra("spotifymix")?.let { asked ->
+                val term = asked.removePrefix("only:")
+                Spotify.search(term)
+                lifecycleScope.launch {
+                    repeat(40) {
+                        val found = Spotify.results(term)
+                        val own = Lib.local.flatMap { Lib.items(it) }
+                        if (found.isNotEmpty() && own.isNotEmpty()) {
+                            val mix = if (asked.startsWith("only:")) found else own.take(found.size + 1).flatMapIndexed { i, o -> listOfNotNull(o, found.getOrNull(i)) }
+                            Now.play(Collection(Ref.Search(term), Kind.Playlist, "Mix", "", "", Art.Blank, 0, mix), 0)
+                            return@launch
+                        }
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
+            }
             // "update": preview (a pretend 9.9.9 that runs through every step without downloading), fail or clear.
             when (intent.getStringExtra("update")) {
                 "preview" -> nl.markmaaktmedia.markupdate.MarkUpdate.get().showPreview()
@@ -245,6 +268,14 @@ class MainActivity : ComponentActivity() {
         val now = granted()
         if (now && !access) rescan()
         access = now
+        // The Spotify app's first-time permission screen opens over this screen, only while it is in front.
+        SpotifyPhone.front = java.lang.ref.WeakReference(this)
+        Spotify.loginAbandoned()
+    }
+
+    override fun onPause() {
+        SpotifyPhone.front = null
+        super.onPause()
     }
 
     override fun onStop() {
@@ -295,6 +326,7 @@ sealed interface Dest {
     data object Recents : Dest
     data object Stats : Dest
     data object Account : Dest
+    data object SpotifySetup : Dest
 }
 
 private fun startDest(start: String): Dest? {
@@ -311,6 +343,7 @@ private fun startDest(start: String): Dest? {
         "recents" -> Dest.Recents
         "stats" -> Dest.Stats
         "account" -> Dest.Account
+        "spotifysetup" -> Dest.SpotifySetup
         else -> null
     }
 }
@@ -489,6 +522,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
                     Dest.Recents -> RecentsScreen(onBack = ::back, open = open)
                     Dest.Stats -> StatsScreen(onBack = ::back, open = open)
                     Dest.Account -> SettingsSection(Section.Account, onBack = ::back, onLogin = { push(Dest.Login) }, onAccount = {}, starts = starts)
+                    Dest.SpotifySetup -> SpotifySetupScreen(onBack = ::back)
                     null -> when (s.tab) {
                         // Tapping the field starts a new search, empty and with the keyboard up (Spotify); back from a result keeps it.
                         1 -> SearchScreen(searchList, open, onFind = { query = ""; push(Dest.Find) }, onProfile = profile)
@@ -522,6 +556,7 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         LaunchedEffect(Navidrome.lastRead) { if (Navidrome.connected) { Similar.wantMost(Lib.artists); Scrobbles.send() } }
         QueueSheet(open = queue && Now.item != null, onClose = { queue = false })
         Connect.settings = { s -> closePlayer(); queue = false; lyrics = false; push(Dest.SettingsPage(s)) }
+        SpotifySetup.open = { push(Dest.SpotifySetup) }
         ConnectSheet(open = devices, onClose = { devices = false })
         // The lyrics page grows out of the lyrics card in the player and shrinks back into it (Mark prefers that to
         // Spotify's page that is simply there).

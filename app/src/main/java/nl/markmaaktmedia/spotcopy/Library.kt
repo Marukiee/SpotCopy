@@ -105,7 +105,14 @@ object Lib {
     }
 
     fun items(album: Album) = album.tracks.map { Item(it, album) }
-    fun item(key: String) = byKey[key]
+    /** A song by key; a Spotify song (found in Search, in the queue) comes from what Spotify told before. */
+    fun item(key: String) = byKey[key] ?: Spotify.item(key)
+
+    /** The library's own copy of a song from elsewhere (Spotify), the phone's first, by title and artist; null when it has none. */
+    fun findOwn(item: Item): Item? {
+        val name = norm(item.track.title) + "|" + norm(item.track.artist)
+        return localByName[name] ?: serverByName[name]
+    }
 
     /**
      * An album by id, as the library shows it. A server album that is also on the phone is left out of the library, so

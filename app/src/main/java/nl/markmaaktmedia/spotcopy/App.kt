@@ -37,6 +37,7 @@ class App : Application(), ImageLoaderFactory {
         Chords.init(this)
         Sonos.init(this)
         Remote.init(this)
+        Spotify.init(this)
         BuildInfo.version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
         Changelog.init(this)
         // New versions come from the GitHub releases (tag v*, asset SpotCopy.apk); the Mac's own are tagged mac-v and never "latest".
