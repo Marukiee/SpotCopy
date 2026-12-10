@@ -578,6 +578,18 @@ enum Debug {
             try? await Task.sleep(for: .seconds(0.8))
         case "spotifyclient":
             SpotifyAccount.shared.clientID = value
+        case "settingsbottom":
+            // Scrolls the Settings form to its end, for a picture of its last section.
+            func scrollViews(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? [] + view.subviews.flatMap(scrollViews) }
+            if let view = settingsWindow()?.contentView {
+                for scroll in scrollViews(view) {
+                    guard let document = scroll.documentView else { continue }
+                    let y = document.isFlipped ? max(0, document.bounds.height - scroll.contentView.bounds.height) : 0
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                }
+            }
+            try? await Task.sleep(for: .seconds(0.5))
         case "settingsrender":
             // `settingsrender:<name>` draws Settings (or the sheet over it) into a picture without the screen.
             let window = settingsWindow()?.attachedSheet ?? settingsWindow()

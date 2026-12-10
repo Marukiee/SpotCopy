@@ -40,6 +40,10 @@ final class Playback {
         // wherever the sound comes from: this Mac, the speakers or a phone (before, only this Mac's own sound counted, so
         // with Sonos the keys went to Spotify; Mark, 2026-11-27). The song from last time counts from the start.
         if !Debug.active {
+            // A song of the queue picked in the notch or Control Center plays, as a click on it in the queue does.
+            NowPlayingQueueSource.shared.onPlayOffset = { offset in
+                DispatchQueue.main.async { MainActor.assumeIsolated { Playback.shared.playQueued(offset: offset) } }
+            }
             updateNowPlaying()
             watchNowPlaying()
         }
@@ -325,6 +329,9 @@ final class Playback {
         withObservationTracking {
             _ = model.current.id
             _ = model.isPlaying
+            // The queue goes to Now Playing too, for "up next" in the notch.
+            _ = model.userQueue
+            _ = model.upNext
         } onChange: {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -361,8 +368,42 @@ final class Playback {
             }
         }
         if let item = artwork?.item { info[MPMediaItemPropertyArtwork] = item }
+        let queue = publishQueue(current: song)
+        if queue.count > 1 {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = queue.index
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = queue.count
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = model.isPlaying ? .playing : .paused
+    }
+
+    /// The queue for macOS Now Playing (Mark, 2026-12-10: "up next" in the notch): the last songs played, the one that
+    /// plays and up to a hundred to come, with the covers already loaded. A speaker taken over gives its own queue, without
+    /// the Mac's history. Returns the place of the song that plays and how many there are.
+    private func publishQueue(current: Song) -> (index: Int, count: Int) {
+        let earlier = SonosFollower.shared.active ? [] : Array(history.suffix(10))
+        let upcoming = Array((model.userQueue + model.upNext).prefix(100))
+        var seen: [String: Int] = [:]
+        var queue: [Int: NowPlayingQueueSource.Entry] = [:]
+        func add(_ song: Song, at offset: Int) {
+            // The same song twice stays two items; ids stay the same while the queue moves on.
+            let copy = seen[song.id, default: 0]
+            seen[song.id] = copy + 1
+            queue[offset] = NowPlayingQueueSource.Entry(id: "\(song.id)#\(copy)", title: song.title, artist: song.artist, album: song.album.title,
+                                                        seconds: song.seconds, artwork: CoverCache.shared.cached(for: song.album).map(Self.artwork))
+        }
+        for (index, song) in earlier.enumerated() { add(song, at: index - earlier.count) }
+        add(current, at: 0)
+        for (index, song) in upcoming.enumerated() { add(song, at: index + 1) }
+        NowPlayingQueueSource.shared.set(queue)
+        return (earlier.count, queue.count)
+    }
+
+    /// A song of the queue picked in the notch or Control Center, by its place after the one that plays.
+    func playQueued(offset: Int) {
+        let upcoming = model.userQueue + model.upNext
+        guard offset >= 1, offset <= upcoming.count else { return }
+        jump(to: upcoming[offset - 1].id)
     }
 
     /// The cover given to macOS for the song that plays, by its album's cover key.
