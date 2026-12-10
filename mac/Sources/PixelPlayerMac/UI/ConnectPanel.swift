@@ -38,6 +38,8 @@ struct ConnectPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     current
+                    // Jams on this Wi-Fi at the top, as on the phone.
+                    JamNearbyRows()
                     VStack(spacing: 0) {
                         if onSonos || remote.isActive || PhoneFollower.shared.active {
                             DeviceRow(kind: .mac, name: "This computer") { backToMac() }
@@ -78,6 +80,7 @@ struct ConnectPanel: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.top, 12)
+                    JamConnectFooter()
                     tips
                 }
                 .padding(.bottom, 90)
@@ -85,8 +88,8 @@ struct ConnectPanel: View {
             .scrollIndicators(hushed ? .never : .automatic)
         }
         .background(PP.libraryPanel)
-        .onAppear { remote.refreshPhones(); sonos.connectShown(true); PhoneWatch.shared.show(true) }
-        .onDisappear { PhoneWatch.shared.show(false) }
+        .onAppear { remote.refreshPhones(); sonos.connectShown(true); PhoneWatch.shared.show(true); JamNearby.shared.look(true) }
+        .onDisappear { PhoneWatch.shared.show(false); JamNearby.shared.look(false) }
         .onDisappear { sonos.connectShown(false) }
     }
 

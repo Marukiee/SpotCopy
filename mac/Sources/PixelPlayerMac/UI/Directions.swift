@@ -92,7 +92,8 @@ struct RootView: View {
             } else {
                 RouteContent()
                     // A new version shows as a small popup over the top right of the page.
-                    .overlay(alignment: .topTrailing) { UpdateCard() }
+                    // A Jam's question (someone asking to join, an invite) as a card under it, the same way.
+                    .overlay(alignment: .topTrailing) { VStack(alignment: .trailing, spacing: 0) { UpdateCard(); JamCard() } }
                     .transition(.opacity)
             }
         }

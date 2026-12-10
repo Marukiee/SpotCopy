@@ -491,6 +491,7 @@ enum Debug {
             // The Jam listener on PP_JAM_PORT, as when SpotCopy comes to the front.
             JamNearby.shared.update()
         case "jamstart": JamHost.shared.start()
+        case "jamsheet": JamScreen.shared.sheet = value == "1"
         case "jamend": JamHost.shared.end()
         case "jamlet":
             // `jamlet` lets in the first one asking, `jamno` turns them away.

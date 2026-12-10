@@ -529,7 +529,8 @@ struct QueueInspector: View {
                             .help("Remove the songs you added")
                     }
                     ForEach(model.userQueue) { song in
-                        QueueRow(song: song, remove: { remove(song, from: \.userQueue) })
+                        QueueRow(song: song, remove: { remove(song, from: \.userQueue) },
+                                 by: JamHost.shared.on ? model.userQueue.firstIndex(where: { $0.id == song.id }).flatMap { JamHost.shared.addedBy[$0] } : nil)
                             .draggable("user:" + song.id) { QueueDragPreview(song: song) }
                             .dropDestination(for: String.self) { items, _ in move(items.first, before: song, in: \.userQueue) }
                                 isTargeted: { target("user:" + song.id, $0) }
@@ -543,7 +544,7 @@ struct QueueInspector: View {
                     QueueHeading(text: Following.active || model.playingFrom.isEmpty || model.autoplaying ? "Next up" : "Next from: \(model.playingFrom)")
                     ForEach(model.upNext) { song in
                         // On a speaker taken over a move or removal goes to the speaker's own queue (SonosFollower).
-                        QueueRow(song: song, remove: { remove(song, from: \.upNext) })
+                        QueueRow(song: song, remove: { remove(song, from: \.upNext) }, by: JamGuest.shared.active ? guestBy(song) : nil)
                             .draggable("next:" + song.id) { QueueDragPreview(song: song) }
                             .dropDestination(for: String.self) { items, _ in move(items.first, before: song, in: \.upNext) }
                                 isTargeted: { target("next:" + song.id, $0) }
@@ -573,6 +574,12 @@ struct QueueInspector: View {
         }
         .animation(Motion.panel, value: model.userQueue)
         .animation(Motion.panel, value: model.upNext)
+    }
+
+    /// Who added a song of the Jam this Mac is in, by its place under Next up.
+    private func guestBy(_ song: Song) -> JamBy? {
+        guard let index = model.upNext.firstIndex(where: { $0.id == song.id }), JamGuest.shared.aheadBy.indices.contains(index) else { return nil }
+        return JamGuest.shared.aheadBy[index]
     }
 
     /// A dragged song lands before the song it was dropped on, in that part of the queue, or at its end.
@@ -769,6 +776,8 @@ struct QueueRow: View {
     var under = false
     /// In Recently played, a song played on its own: "Song • artist".
     var songLabel = false
+    /// In a Jam: who added it, as a round letter at the end of the row.
+    var by: JamBy? = nil
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
@@ -803,6 +812,7 @@ struct QueueRow: View {
             }
             .lineLimit(1)
             Spacer(minLength: 4)
+            JamAddedMark(by: by)
             QueueMore(song: song, remove: remove, owner: menuOwner).opacity(lit ? 1 : 0)
         }
         .padding(.horizontal, 8).padding(.vertical, under ? 4 : 8)
