@@ -623,15 +623,19 @@ struct TrackListPage: View {
         let base = alternatives.first { $0.title == alternative }?.songs ?? self.songs
         let sorted = memo.sorted(base, order: showSort ? order : nil, reversed: reversed)
         // What a genre chip and the search leave of it; play and shuffle take that part, as on Spotify.
+        // A playlist can show only the songs you like, chosen above the saved checks.
+        let canFilterLiked = if case .playlist = model.route { true } else { false }
+        let likedOnly = canFilterLiked && model.likedOnly.contains(model.route)
         let songs = sorted.filter { song in
             (genre.map { song.genres.contains($0) } ?? true) && (filterText.isEmpty || song.matches(filterText))
+                && (!likedOnly || model.likedIDs.contains(song.id))
         }
         let indexWidth = TrackRow.indexWidth(for: songs.count)
         let genres = memo.genres(of: self.songs)
         // Your own playlist, and whether the page shows its own order: only then do songs drag to another place, as on
         // Spotify (sorted or filtered, a place on the page is not a place in the playlist).
         let editable: String? = if case .playlist(let id) = model.route, Library.shared.canEdit(playlistID: id) { id } else { nil }
-        let ownOrder = showSort && order == .custom && !reversed && genre == nil && filterText.isEmpty && alternative == nil
+        let ownOrder = showSort && order == .custom && !reversed && genre == nil && filterText.isEmpty && alternative == nil && !likedOnly
         // As on Spotify (measured at 100%, the app's zoom does the rest): the cover grows with the page from 128 to 232,
         // 232 at a panel of 1116 and 156 at 716. (A factor of 0.75 from before the zoom made it a quarter too small.)
         let cover = min(232, max(128, 128 + (width - 600) / 424 * 104))
@@ -719,7 +723,8 @@ struct TrackListPage: View {
                         .padding(.horizontal, margin)
                         .padding(.bottom, 14)
                 }
-                columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth)
+                columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth,
+                        likedFilter: canFilterLiked ? likedOnly : nil)
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("tracklist")).minY } action: { columnsY = $0 }
                 // Spotify's line under the column titles: 1, white 10%, then 16 to the first row.
                 Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
@@ -737,8 +742,9 @@ struct TrackListPage: View {
                         Color.clear.frame(height: 14).contentShape(Rectangle())
                             .modifier(PlaylistDrag(playlistID: editable, place: songs.count, song: nil, target: $dropTarget))
                     }
-                    if songs.isEmpty && (genre != nil || !filterText.isEmpty) {
-                        Text("No songs match").font(.mix(14)).foregroundStyle(PP.subdued).padding(.vertical, 32)
+                    if songs.isEmpty && (genre != nil || !filterText.isEmpty || likedOnly) {
+                        Text(genre == nil && filterText.isEmpty ? "No songs you like in this playlist" : "No songs match")
+                            .font(.mix(14)).foregroundStyle(PP.subdued).padding(.vertical, 32)
                     }
                 }
                 .padding(.horizontal, margin - 12)
@@ -807,9 +813,13 @@ struct TrackListPage: View {
         .onChange(of: model.findRequest) { withAnimation(Motion.panel) { searching = true } }
     }
 
-    private func columns(order: TrackOrder, reversed: Bool, compact: Bool, wide: Bool, indexWidth: CGFloat) -> some View {
+    private func columns(order: TrackOrder, reversed: Bool, compact: Bool, wide: Bool, indexWidth: CGFloat, likedFilter: Bool? = nil) -> some View {
         TrackColumns(showAlbum: showAlbum, showAdded: showAdded && wide, compact: compact,
-                     order: showSort ? order : nil, reversed: reversed, own: firstOrder, indexWidth: indexWidth) { key in
+                     order: showSort ? order : nil, reversed: reversed, own: firstOrder, indexWidth: indexWidth, likedFilter: likedFilter,
+                     onLikedFilter: { on in
+                         let route = model.route
+                         withAnimation(Motion.panel) { if on { model.likedOnly.insert(route) } else { model.likedOnly.remove(route) } }
+                     }) { key in
             withAnimation(Motion.panel) { model.sortTracks(by: key, current: order, default: firstOrder) }
         }
         .padding(.horizontal, margin - 12)
@@ -836,6 +846,9 @@ struct TrackColumns: View {
     var own: TrackOrder? = nil
     /// As wide as the rows' numbers, so the titles stay above their columns.
     var indexWidth: CGFloat = 24
+    /// On a playlist: whether it shows only the songs you like; nil where that can't be chosen.
+    var likedFilter: Bool? = nil
+    var onLikedFilter: (Bool) -> Void = { _ in }
     var onSort: (TrackOrder) -> Void = { _ in }
 
     var body: some View {
@@ -845,8 +858,9 @@ struct TrackColumns: View {
             if compact { header("Artist", .artist).frame(maxWidth: .infinity, alignment: .leading) }
             if showAlbum { header("Album", .album).frame(maxWidth: .infinity, alignment: .leading) }
             if showAdded { header("Date added", .added).frame(width: 130, alignment: .leading) }
-            // Room for the saved check, then the clock centred over the times, then room for the more button.
-            Color.clear.frame(width: 24)
+            // Above the saved checks: on a playlist the choice to show only the songs you like, else room. Then the clock
+            // centred over the times, then room for the more button.
+            if let likedFilter { LikedFilterHeader(on: likedFilter, set: onLikedFilter).frame(width: 24) } else { Color.clear.frame(width: 24) }
             header(nil, .duration).frame(width: 44, alignment: .center)
             Color.clear.frame(width: 24)
         }
@@ -860,6 +874,39 @@ struct TrackColumns: View {
         let active = order == key && key != .custom
         let ascending = key == .added ? reversed : !reversed
         return SortHeader(title: title, active: active, ascending: ascending, sortable: order != nil) { onSort(key) }
+    }
+}
+
+/// Above a playlist's saved checks (Mark, 2026-12-10): nothing until the pointer comes, then a small arrow for a menu that
+/// shows all songs or only the ones you like. While it shows only those, the green check stays there to say so.
+private struct LikedFilterHeader: View {
+    let on: Bool
+    let set: (Bool) -> Void
+    @LocalState private var hovering = false
+
+    var body: some View {
+        MenuButton(entries: {
+            [
+                .header("Show"),
+                .item("All songs", icon: .svg("library"), checked: !on) { set(false) },
+                .item("Liked songs", icon: .likedCover, checked: on) { set(true) },
+            ]
+        }) {
+            ZStack {
+                if on {
+                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
+                } else if hovering {
+                    SortCaret(up: false).fill(.primary).frame(width: 11, height: 6)
+                }
+            }
+            .frame(width: 24, height: 36)
+            .contentShape(Rectangle())
+        }
+        .fixedSize()
+        .onHover { hovering = $0 && !Debug.active }
+        .onAppear { if Debug.hovered("liked-filter") { hovering = true } }
+        .animation(Motion.fade, value: hovering)
+        .help(on ? "Showing the songs you like" : "Show only the songs you like")
     }
 }
 

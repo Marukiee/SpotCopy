@@ -486,6 +486,9 @@ enum Debug {
             default:
                 await Library.shared.deletePlaylist(id: id)
             }
+        case "likedonly":
+            // `likedonly:1` shows only the songs you like on the playlist that is open, `likedonly:0` all of them.
+            if value == "1" { model.likedOnly.insert(model.route) } else { model.likedOnly.remove(model.route) }
         case "private":
             // `private:1` starts a private session, `private:0` ends it.
             PrivateSession.shared.set(value == "1")
