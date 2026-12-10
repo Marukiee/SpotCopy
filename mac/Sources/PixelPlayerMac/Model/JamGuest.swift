@@ -308,8 +308,9 @@ final class JamGuest {
     }
 
     /// A song of the host's as a song here: the library's copy when this Mac has it, so its cover and lyrics come along.
-    static func song(for track: RemoteTrack, place: Int, cover: Bool = false) -> Song {
-        if let mine = JamHost.find(track) { return mine }
+    /// Search results keep the host's id (`library` false), so a click adds exactly that song.
+    static func song(for track: RemoteTrack, place: Int, cover: Bool = false, library: Bool = true) -> Song {
+        if library, let mine = JamHost.find(track) { return mine }
         let album = album(id: track.id, title: track.al, artist: track.ar, cover: cover)
         return Song(id: "jam:\(place)|\(track.id)", title: track.ti, album: album, seconds: track.d / 1000, artistName: track.ar.isEmpty ? nil : track.ar)
     }

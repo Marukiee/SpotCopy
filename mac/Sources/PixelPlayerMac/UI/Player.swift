@@ -1020,9 +1020,20 @@ enum SongMenu {
         let model = PlayerModel.shared
         let liked = model.likedIDs.contains(song.id)
         let onServer = song.source.serverID != nil && Library.shared.client != nil
+        // In someone's Jam: Add to the Jam first, for any song (the host's, or one of yours they may have).
+        let jam: [MenuEntry] = JamGuest.shared.active && !song.isSpotify
+            ? [.item("Add to \(JamWire.title(JamGuest.shared.host ?? ""))", icon: .svg("m_addqueue"), shortcut: "Q") { JamGuest.shared.add([song]) }] : []
         // A song a taken-over speaker plays, not in the library: only Share and the sleep timer.
         if song.isFromSpeaker {
-            return [.item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) }, SleepTimerMenu.entry]
+            return jam + [.item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) }, SleepTimerMenu.entry]
+        }
+        if !jam.isEmpty {
+            return jam + [
+                .item(liked ? "Remove from Liked Songs" : "Add to Liked Songs", icon: .likedCover, shortcut: "L") { model.setLiked(song, !liked) },
+                .item("Go to album", icon: .svg("album"), shortcut: "A") { model.go(.album(song.album.id)) },
+                .item("Go to artist", icon: .svg("artist"), shortcut: "⌥A") { model.go(.artist(song.artist)) },
+                .item("Share", icon: .svg("share"), shortcut: "S") { Share.text(Share.text(for: song)) },
+            ]
         }
         // A Spotify song has no album, artist or likes here, and never goes to Navidrome: only the queue and Share.
         if song.isSpotify {

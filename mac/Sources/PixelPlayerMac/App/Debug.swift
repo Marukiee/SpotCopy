@@ -507,6 +507,11 @@ enum Debug {
                                            endpoint: .hostPort(host: NWEndpoint.Host(value), port: nwPort)))
             }
         case "jamleave": JamGuest.shared.leave()
+        case "jamsearch":
+            // `jamsearch:<words>` searches the host's library, writes what came back and adds the first, as a click on it.
+            let found = await JamGuest.shared.search(value)?.songs.map { JamGuest.song(for: $0, place: -2, library: false) } ?? []
+            try? found.map { "\($0.title)\t\($0.artist)\t\($0.id)" }.joined(separator: "\n").write(to: file("jamsearch.txt"), atomically: true, encoding: .utf8)
+            if let first = found.first { model.play(first, in: found) }
         case "jamadd":
             // `jamadd:<title>` adds one of this Mac's songs to the Jam it is in.
             if let song = Library.shared.songs.first(where: { $0.title == value }) { model.addToQueue([song]) }

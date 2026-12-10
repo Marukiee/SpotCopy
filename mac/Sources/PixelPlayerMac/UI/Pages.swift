@@ -1422,6 +1422,8 @@ struct SearchPage: View {
         let found = term.isEmpty ? [] : SearchPanel.results(for: term, limit: 60)
         let spotify = term.isEmpty ? [] : SpotifyAccount.shared.results(for: term).map { SearchPanelRow.song($0) }
         return VStack(alignment: .leading, spacing: 36) {
+            // In someone's Jam: what the host has comes first, as on the phone; a song picked there is added to the Jam.
+            if JamGuest.shared.active, !term.isEmpty { JamSearchSection(term: term) }
             if term.isEmpty { browse } else if found.isEmpty && spotify.isEmpty { NoResults(term: term) } else { results(found, spotify: spotify) }
         }
         .padding(.horizontal, margin)
@@ -1485,6 +1487,34 @@ struct SearchPage: View {
         }
         .frame(maxWidth: 1152, alignment: .leading)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// The host's library in a search while in their Jam: asked once the typing stops, at most 50 songs, each added to the Jam
+/// with a click.
+private struct JamSearchSection: View {
+    let term: String
+    @LocalState private var songs: [Song] = []
+    @LocalState private var asked = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("In \(JamWire.title(JamGuest.shared.host ?? ""))").titleFont(24)
+            if songs.isEmpty {
+                Text(asked == term ? "Nothing found there" : "Looking\u{2026}").font(.mix(14)).foregroundStyle(PP.subdued)
+            }
+            VStack(spacing: 0) {
+                ForEach(KeyedSong.rows(songs)) { row in SearchResultRow(row: .song(row.song), songs: []) }
+            }
+        }
+        .frame(maxWidth: 1152, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .task(id: term) {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let results = await JamGuest.shared.search(term) else { return }
+            songs = results.songs.map { JamGuest.song(for: $0, place: -2, library: false) }
+            asked = term
+        }
     }
 }
 
