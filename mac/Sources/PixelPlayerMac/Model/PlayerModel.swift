@@ -175,7 +175,7 @@ final class PlayerModel {
             guard shuffle != oldValue, !applyingShuffle else { return }
             if shuffle {
                 unshuffled = upNext
-                upNext.shuffle()
+                upNext = mixed(upNext)
             } else if let original = unshuffled {
                 // Back to the list's order, without what played since and keeping songs that came in meanwhile.
                 let left = Set(upNext.map(\.id))
@@ -184,6 +184,33 @@ final class PlayerModel {
                 unshuffled = nil
             }
             RemoteController.shared.modesChanged()
+            saveNowPlaying()
+        }
+    }
+
+    /// Shuffle style, as SpotCopy on Android: "Fewer repeats" (Spotify's default) puts what you just or often heard late,
+    /// "Standard" gives every order the same chance. A change mixes what comes next again.
+    enum ShuffleStyle: String, CaseIterable {
+        case fewerRepeats, standard
+    }
+
+    var shuffleStyle = ShuffleStyle(rawValue: UserDefaults.standard.string(forKey: "player.shuffleStyle") ?? "") ?? .fewerRepeats {
+        didSet {
+            guard shuffleStyle != oldValue else { return }
+            UserDefaults.standard.set(shuffleStyle.rawValue, forKey: "player.shuffleStyle")
+            if shuffle, !Following.active { upNext = mixed(upNext) }
+        }
+    }
+
+    /// Songs in a shuffled order of the chosen style. Fewer repeats weighs each song by when it last played (here or in
+    /// another app, by Navidrome) and how often.
+    func mixed(_ songs: [Song]) -> [Song] {
+        guard shuffleStyle == .fewerRepeats else { return songs.shuffled() }
+        let now = Date.now.timeIntervalSince1970
+        let own = ListenHistory.shared.played
+        return ShuffleOrder.weighted(songs) { song in
+            let last = [own[song.id], song.lastPlayed].compactMap { $0 }.max()
+            return ShuffleOrder.weight(lastPlayed: last, plays: song.playCount, now: now)
         }
     }
     /// What comes next in the list's own order, kept while shuffle is on to go back to.
@@ -430,7 +457,7 @@ final class PlayerModel {
         if shuffle, !context.isEmpty {
             if let index = context.firstIndex(of: song) { upNext = Array(context[(index + 1)...]) + Array(context[..<index]) }
             unshuffled = upNext
-            upNext.shuffle()
+            upNext = mixed(upNext)
         }
     }
 
@@ -449,6 +476,9 @@ final class PlayerModel {
         /// Autoplay's songs in the queue, and the list it goes by.
         var autoplay: [String]?
         var seeds: [String]?
+        /// Shuffle on, and the list's own order to go back to, so a restart keeps the same mixed order (as on Android).
+        var shuffle: Bool?
+        var unshuffled: [String]?
     }
 
     /// Which way the last change of song went: 1 on to the next, -1 back. The song in the player comes in from that side.
@@ -474,7 +504,8 @@ final class PlayerModel {
         guard !Library.shared.isSample, !current.id.isEmpty, !Following.active else { return }
         let saved = Saved(id: current.id, position: position, userQueue: userQueue.map(\.id), upNext: upNext.prefix(300).map(\.id),
                           playingFrom: playingFrom, song: current, route: playingRoute?.key,
-                          autoplay: Array(autoplayIDs), seeds: Array(autoplaySeeds.prefix(500)))
+                          autoplay: Array(autoplayIDs), seeds: Array(autoplaySeeds.prefix(500)),
+                          shuffle: shuffle, unshuffled: unshuffled.map { Array($0.prefix(300).map(\.id)) })
         if let data = try? JSONEncoder().encode(saved) { Store.defaults.set(data, forKey: "player.last") }
     }
 
@@ -492,6 +523,7 @@ final class PlayerModel {
             upNext = saved.upNext.compactMap(library.song(id:))
             autoplayIDs = Set(saved.autoplay ?? [])
             autoplaySeeds = saved.seeds ?? []
+            restoreShuffle(saved)
             autoplayLater()
             return
         }
@@ -502,6 +534,7 @@ final class PlayerModel {
             userQueue = saved.userQueue.compactMap(library.song(id:))
             upNext = saved.upNext.compactMap(library.song(id:))
             playingFrom = saved.playingFrom
+            restoreShuffle(saved)
             // Saved again at once, now with the song itself, so the next start shows it straight away.
             if saved.song == nil { saveNowPlaying() }
         } else if !Debug.active, let first = library.yourMix.first {
@@ -511,6 +544,26 @@ final class PlayerModel {
             playingFrom = "Your Mix"
             position = 0
         }
+    }
+
+    /// For a scripted run: forgets the queue and shuffle, then reads them back as a restart does.
+    func reloadSavedForCheck() {
+        applyingShuffle = true
+        shuffle = false
+        applyingShuffle = false
+        unshuffled = nil
+        upNext = []
+        queueToRestore = true
+        restoreIfEmpty()
+    }
+
+    /// Shuffle as it was, without mixing the saved order again.
+    private func restoreShuffle(_ saved: Saved) {
+        guard let on = saved.shuffle else { return }
+        applyingShuffle = true
+        shuffle = on
+        applyingShuffle = false
+        unshuffled = on ? saved.unshuffled?.compactMap(Library.shared.song(id:)) : nil
     }
 
     /// After the library is rebuilt: the songs in the player become the library's newest copies, so a queue restored from
@@ -632,7 +685,7 @@ final class PlayerModel {
             shuffle = true
             applyingShuffle = false
         }
-        guard let first = shuffle ? songs.randomElement() : songs.first else { return }
+        guard let first = shuffle ? mixed(songs).first : songs.first else { return }
         play(first, in: songs)
         if let title { playingFrom = title }
     }

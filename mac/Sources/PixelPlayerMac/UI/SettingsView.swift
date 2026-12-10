@@ -337,6 +337,16 @@ private struct PlaybackPane: View {
                     Text("Autoplay")
                     Text("Similar songs will play when what you\u{2019}re listening to ends.")
                 }
+                // As SpotCopy on Android: Fewer repeats first, Spotify's default.
+                Picker(selection: $model.shuffleStyle) {
+                    Text("Fewer repeats").tag(PlayerModel.ShuffleStyle.fewerRepeats)
+                    Text("Standard").tag(PlayerModel.ShuffleStyle.standard)
+                } label: {
+                    Text("Shuffle style")
+                    Text(model.shuffleStyle == .fewerRepeats
+                         ? "Remembers recent plays, so songs you just heard are less likely to repeat soon."
+                         : "Every song has an equal chance, even if you hear some more often than others.")
+                }
                 // Grey until they work, so nothing here pretends to do something.
                 Group {
                     Toggle("Crossfade", isOn: $crossfade)
@@ -362,7 +372,7 @@ private struct PlaybackPane: View {
             .disabled(true)
         }
         .formStyle(.grouped)
-        .frame(height: 350)
+        .frame(height: 410)
     }
 }
 

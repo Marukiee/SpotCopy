@@ -31,3 +31,21 @@ func mixChecks() {
     let few = Array(songs.prefix(6))
     check(DailyMix.pick(few, day: 1, now: now).count == 6, "a small library gives what it has")
 }
+
+/// Shuffle style "Fewer repeats", the same as SpotCopy on Android (Shuffle.kt).
+func shuffleChecks() {
+    let now = 1_800_000_000.0
+    check(ShuffleOrder.weight(lastPlayed: nil, plays: 0, now: now) == 1 && ShuffleOrder.weight(lastPlayed: now - 30 * 86_400, plays: 0, now: now) == 1,
+          "shuffle: never or long ago heard weighs 1")
+    check(ShuffleOrder.weight(lastPlayed: now - 600, plays: 0, now: now) == 0.01, "shuffle: heard in the last hour weighs 0.01")
+    check(abs(ShuffleOrder.weight(lastPlayed: nil, plays: 10, now: now) - 0.4) < 1e-9, "shuffle: often played weighs less")
+    check(ShuffleOrder.weighted(["a", "b"], weight: { $0 == "a" ? 1 : 0.01 }, random: { 0.5 }) == ["a", "b"], "shuffle: the light one goes last")
+    let items = Array(0..<10)
+    var late = 0
+    for _ in 0..<2000 {
+        let order = ShuffleOrder.weighted(items, weight: { $0 == 3 ? 0.01 : 1 })
+        if Set(order) != Set(items) || order.count != items.count { check(false, "shuffle: every song once"); break }
+        if (order.firstIndex(of: 3) ?? 0) >= 5 { late += 1 }
+    }
+    check(late > 1800, "shuffle: a song just heard lands in the second half nearly always (\(late) of 2000)")
+}

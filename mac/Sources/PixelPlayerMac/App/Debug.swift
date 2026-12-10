@@ -230,6 +230,14 @@ enum Debug {
             try? model.recentLists.prefix(8).joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "shuffle":
             model.shuffle = value == "1"
+        case "reloadsaved":
+            // What a restart brings back: the queue and shuffle are saved, forgotten, and read back as at launch.
+            model.saveNowPlaying()
+            model.reloadSavedForCheck()
+        case "shufflestate":
+            // `shufflestate:<name>` writes whether shuffle is on and what comes next.
+            let line = "shuffle=\(model.shuffle) next=\(model.upNext.map(\.title).joined(separator: " | "))"
+            try? line.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "sleep":
             // `sleep:end` or `sleep:<minutes>` starts the sleep timer.
             if value == "end" { SleepTimer.shared.endOfTrack() } else if let minutes = Int(value) { SleepTimer.shared.start(minutes: minutes) }
