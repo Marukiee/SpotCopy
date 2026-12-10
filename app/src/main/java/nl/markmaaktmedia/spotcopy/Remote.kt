@@ -70,6 +70,41 @@ object Remote {
     /** The other phone's media volume, 0 to 100. */
     var volume by mutableIntStateOf(50)
 
+    /**
+     * What each phone found plays by itself while Connect is open (PixelPlayer with "caps":["own"]), by [RemotePhone.key]:
+     * Connect shows it under the phone, as under a Sonos room (Mark, 2026-12-10: the phone played, and nothing said so).
+     */
+    val others = androidx.compose.runtime.mutableStateMapOf<String, SpeakerNow>()
+    /** The last window of each phone's own queue seen while looking, so following one shows its queue at once. */
+    private val ownSeen = HashMap<String, JSONObject>()
+
+    /**
+     * Keep playing this, on a phone that plays its own music: [active] is that phone, its music plays on as it was, and the
+     * player and queue here show and work it (play, pause, seek, volume, next, a tap in its queue, moving and removing its
+     * songs). The line only looks: it never sends a queue or takes the phone over. Your own song waits here, paused.
+     */
+    var following by mutableStateOf(false)
+        private set
+    var followItem by mutableStateOf<Item?>(null)
+        private set
+    /** The window of the phone's queue it sent (up to 20 songs before the one playing, 200 after). */
+    var followQueue by mutableStateOf<List<Item>>(emptyList())
+        private set
+    /** Where it plays in [followQueue], from 0; -1 when not known. */
+    var followAt by mutableIntStateOf(-1)
+        private set
+    /** The songs after the one playing, as positions in [followQueue]. */
+    val followNext: List<Int> get() = if (followAt in followQueue.indices) (followAt + 1 until followQueue.size).toList() else emptyList()
+    /** The phone's media ids of [followQueue], and where the window starts in its whole queue. */
+    private var followIds: List<String> = emptyList()
+    private var followOffset = 0
+    private var followRev = -1L
+    /** After a change made here: windows older than this don't count, so what shows isn't undone by one on its way. */
+    private var editRev = -1L
+    private var editAt = 0L
+    private var askedAt = 0L
+    private var shownSong = ""
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var app: Context
 
@@ -188,7 +223,8 @@ object Remote {
         // The player reports every second; nobody reads it until a tap. The pings keep the line from timing out.
         val job = scope.launch {
             launch { while (isActive && line.open) { delay(PING_MS); line.send(msg(PING)) } }
-            try { for (m in line.messages) Unit } catch (_: Exception) { }
+            // What it plays by itself shows under it in Connect.
+            try { for (m in line.messages) watch(phone.key, m) } catch (_: Exception) { }
             // Taken for a session: the line stays open.
             if (!isActive) return@launch
             if (standby[phone.key]?.link === line) standby.remove(phone.key)
@@ -206,7 +242,27 @@ object Remote {
 
     private fun dropStandby(key: String) {
         standby.remove(key)?.let { it.job.cancel(); it.link.close() }
+        if (active?.key != key) { others.remove(key); ownSeen.remove(key) }
     }
+
+    /** A message on a line that only looks: what the phone plays by itself, and its queue. */
+    private fun watch(key: String, m: JSONObject) {
+        when (m.optString("t")) {
+            STATE -> {
+                val own = m.optJSONObject(OWN)?.optJSONObject("song")
+                val now = own?.let { speakerNow(it, m.optBoolean("play")) }
+                if (now == null) others.remove(key) else if (others[key] != now) others[key] = now
+            }
+            OWN_QUEUE -> ownSeen[key] = m
+            BYE -> { others.remove(key); ownSeen.remove(key) }
+        }
+    }
+
+    /** A phone's own song as Connect shows a room's: title, artist, album, playing or paused. */
+    private fun speakerNow(t: JSONObject, play: Boolean) = SpeakerNow(
+        if (play) SpeakerNow.State.Playing else SpeakerNow.State.Paused, SpeakerNow.Source.Other,
+        t.optString("ti"), t.optString("ar"), t.optString("al"),
+    )
 
     /** Test hook, as PixelPlayer's: each line `host:port name` in the app's files folder adds a player reached over TCP. */
     private fun testHosts(): List<RemotePhone> {
@@ -243,6 +299,8 @@ object Remote {
 
     /** Play on [phone]: the song that plays now carries on there from where it is, with the rest of the queue. */
     fun choose(phone: RemotePhone) {
+        // From a followed phone (this one or another): it plays on as it was, then your music goes where you chose.
+        if (following) letGo()
         if (active?.key == phone.key) return
         if (active != null) end(null, pauseRemote = true, playHere = false)
         val gen = ++session
@@ -277,6 +335,8 @@ object Remote {
     fun release(playHere: Boolean = true) = end(null, pauseRemote = true, playHere = playHere)
 
     private fun end(message: String?, pauseRemote: Boolean, playHere: Boolean) {
+        // A followed phone keeps its own music.
+        if (following) return letGo(message)
         if (active == null) return
         session++
         val at = positionMs
@@ -331,12 +391,17 @@ object Remote {
         reconnectJob = scope.launch {
             var attempt = 0
             while (isActive && gen == session) {
-                val opened = openWithHello(phone, RECONNECT_TIMEOUT_MS, session = true)
+                val opened = openWithHello(phone, RECONNECT_TIMEOUT_MS, session = !following)
                 if (gen != session) { opened?.first?.close(); return@launch }
                 if (opened != null) {
-                    awaitingFirstState = true
-                    pickedAway = null
-                    startLink(gen, opened.first)
+                    if (following) {
+                        startLink(gen, opened.first)
+                        opened.first.send(msg(OWN_GET))
+                    } else {
+                        awaitingFirstState = true
+                        pickedAway = null
+                        startLink(gen, opened.first)
+                    }
                     reconnecting = false
                     return@launch
                 }
@@ -350,6 +415,14 @@ object Remote {
 
     private fun handle(m: JSONObject) {
         val phone = active ?: return
+        if (following) {
+            when (m.optString("t")) {
+                STATE -> onFollowState(m)
+                OWN_QUEUE -> onOwnQueue(m)
+                BYE -> letGo("${phone.name} stopped playing")
+            }
+            return
+        }
         when (m.optString("t")) {
             STATE -> onState(m)
             QUEUED -> onQueued(m)
@@ -461,7 +534,7 @@ object Remote {
      * phone plays (a tap on next, a song picked), it goes over; so do changes to what comes after it.
      */
     fun follow() {
-        if (active == null) return
+        if (active == null || following) return
         if (link == null) {
             // Another song picked while the line is down: it shows from the top, standing still, and goes over once
             // the line is back.
@@ -571,6 +644,170 @@ object Remote {
     private fun indexOf(c: Player, key: String): Int? {
         val cur = c.currentMediaItemIndex
         return (0 until c.mediaItemCount).filter { c.getMediaItemAt(it).mediaId == key }.minByOrNull { abs(it - cur) }
+    }
+
+    // Keep playing this, on a phone
+
+    /** Keep playing this: follow [phone] as it plays its own music, without taking it over. */
+    fun keepPlaying(phone: RemotePhone) {
+        if (Sonos.active != null) Sonos.stopHere()
+        if (active != null && active?.key != phone.key) end(null, pauseRemote = true, playHere = false)
+        if (following && active?.key == phone.key) return
+        val gen = ++session
+        Now.localPause()
+        following = true
+        active = phone
+        reconnecting = false
+        followRev = -1; editRev = -1; shownSong = ""
+        followQueue = emptyList(); followIds = emptyList(); followAt = -1; followOffset = 0
+        others[phone.key]?.let { n ->
+            followItem = itemFor(JSONObject().put("ti", n.title).put("ar", n.artist).put("al", n.album))
+            playing = n.state == SpeakerNow.State.Playing
+        }
+        ownSeen[phone.key]?.let(::onOwnQueue)
+        lastPlayPauseAt = 0
+        Now.sync()
+        scope.launch {
+            val line = opening.withLock { takeStandby(phone.key) ?: openWithHello(phone, CONNECT_TIMEOUT_MS, session = false)?.first }
+            if (gen != session) { line?.close(); return@launch }
+            if (line == null) {
+                letGo("Couldn't reach ${phone.name}")
+                return@launch
+            }
+            startLink(gen, line)
+            line.send(msg(OWN_GET))
+        }
+    }
+
+    /** Lets the followed phone go: its music plays on there; your own song is back here, paused. */
+    fun letGo(message: String? = null) {
+        if (!following) return
+        session++
+        listOf(readJob, pingJob, reconnectJob, syncJob, volumeJob).forEach { it?.cancel() }
+        link?.let { l -> l.send(msg(BYE)); scope.launch { delay(300); l.close() } }
+        link = null
+        following = false
+        followItem = null; followQueue = emptyList(); followIds = emptyList(); followAt = -1
+        active = null
+        reconnecting = false
+        playing = false
+        Now.sync()
+        message?.let(Toast::show)
+    }
+
+    /** Your own music while a phone was followed: it plays on that phone, which this line now takes over. */
+    fun mine() {
+        if (!following) return
+        following = false
+        followItem = null; followQueue = emptyList(); followIds = emptyList(); followAt = -1
+        queueId = 0; sentIds = emptyList(); missing = emptySet(); acked = false; remoteIndex = 0; remoteId = null
+        link?.send(hello(session = true))
+    }
+
+    private fun onFollowState(s: JSONObject) {
+        val phone = active ?: return
+        val now = now()
+        val own = s.optJSONObject(OWN)
+        // It plays someone's queue now (or nothing): it isn't its own music any more.
+        if (own == null) return letGo("${phone.name} is playing something else now")
+        if (s.has("vol") && now - lastVolumeAt > SETTLE_MS && volumeJob?.isActive != true) volume = s.optInt("vol", volume)
+        s.optInt("steps").takeIf { it > 0 }?.let { steps = it }
+        if (now - lastPlayPauseAt > PLAY_PAUSE_GRACE_MS) playing = s.optBoolean("play")
+        durationMs = s.optLong("dur")
+        if (now - lastSeekAt > SEEK_GRACE_MS) report(s.optLong("pos"), s.optBoolean("playing"))
+        val song = own.optJSONObject("song")
+        val key = song?.let { it.optString("id") + "|" + own.optInt("index") }.orEmpty()
+        if (song != null && key != shownSong) {
+            shownSong = key
+            followItem = itemFor(song)
+            Now.sync()
+        }
+        val at = own.optInt("index") - followOffset
+        if (at != followAt) followAt = if (at in followQueue.indices) at else -1
+        // Its queue changed, or it went further than the window: a new window, asked for at most once a second.
+        if ((own.optLong("rev") != followRev || followAt < 0) && now - askedAt > 1000) { askedAt = now; link?.send(msg(OWN_GET)) }
+        Now.tick()
+    }
+
+    private fun onOwnQueue(m: JSONObject) {
+        val rev = m.optLong("rev")
+        // A window from before a change made here would undo what shows; after a few seconds any counts again.
+        if (rev < editRev && now() - editAt < 4000) return
+        val list = m.optJSONArray("items") ?: return
+        val tracks = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+        val index = Index()
+        followIds = tracks.map { it.optString("id") }
+        followQueue = tracks.map { itemFor(it, index) }
+        followOffset = m.optInt("offset")
+        followRev = rev
+        followAt = (m.optInt("index") - followOffset).takeIf { it in followQueue.indices } ?: -1
+    }
+
+    /** The library by end of path and by title and artist, made once for a whole window. */
+    private class Index {
+        val byPath: Map<String, Item> = Lib.all.filter { it.track.path.isNotBlank() }.associateBy { pathTail(it.track.path).lowercase() }
+        val byTags: Map<String, Item> = Lib.all.associateBy { loose(it.track.title) + "|" + loose(it.track.artist) }
+    }
+
+    /**
+     * A song of the phone as the player shows it: the library's own copy when it has it (by the end of its path, then
+     * the title and artist, as PixelPlayer's RemoteTrackMatcher), so its cover, lyrics and chords come along; else as the
+     * phone names it, without a cover, never liked or saved.
+     */
+    private fun itemFor(t: JSONObject, index: Index = Index()): Item {
+        t.optString("p").takeIf { it.isNotBlank() }?.let { index.byPath[it.lowercase()] }?.let { return it }
+        index.byTags[loose(t.optString("ti")) + "|" + loose(t.optString("ar"))]?.let { return it }
+        return loose(t.optString("ti"), t.optString("ar"), t.optString("al"), t.optString("id"), t.optLong("d"))
+    }
+
+    private fun loose(title: String, artist: String, album: String, id: String, ms: Long = 0): Item = Item(
+        Track("${SPEAKER_SONG}phone:$id|$title|$artist", title, (ms / 1000).toInt(), artist, 0, ""),
+        Album("sonos-album:$album|$artist", album, artist, "", null, emptyList(), local = false),
+    )
+
+    private fun loose(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun ownCommand(what: String, i: Int? = null, to: Int? = null) {
+        val m = msg(OWN).put("do", what)
+        if (i != null) m.put("id", followIds.getOrNull(i) ?: return).put("index", followOffset + i)
+        if (to != null) m.put("to", followOffset + to)
+        link?.send(m)
+    }
+
+    /** A change made here shows at once; the window that comes back after it replaces it. */
+    private fun edited(queue: List<Item>, ids: List<String>) {
+        followQueue = queue; followIds = ids
+        editRev = followRev + 1; editAt = now()
+    }
+
+    fun followJump(i: Int) { if (following && i in followQueue.indices && i != followAt) { lastTrackAt = now(); ownCommand("jump", i) } }
+    fun followSkip(forward: Boolean) { if (following) ownCommand(if (forward) "next" else "prev") }
+
+    fun followMove(from: Int, to: Int) {
+        val at = followAt
+        if (!following || from == to || from !in followQueue.indices || to !in followQueue.indices || from <= at || to <= at) return
+        ownCommand("move", from, to)
+        edited(followQueue.toMutableList().apply { add(to, removeAt(from)) }, followIds.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    fun followRemove(i: Int) {
+        if (!following || i !in followQueue.indices || i <= followAt) return
+        ownCommand("remove", i)
+        edited(followQueue.toMutableList().apply { removeAt(i) }, followIds.toMutableList().apply { removeAt(i) })
+    }
+
+    fun followPlayNext(i: Int) {
+        val at = followAt
+        if (!following || i !in followQueue.indices || i <= at + 1) return
+        ownCommand("playnext", i)
+        edited(followQueue.toMutableList().apply { add(at + 1, removeAt(i)) }, followIds.toMutableList().apply { add(at + 1, removeAt(i)) })
+    }
+
+    fun followClear() {
+        val at = followAt
+        if (!following || at < 0 || at + 1 >= followQueue.size) return
+        ownCommand("clear")
+        edited(followQueue.take(at + 1), followIds.take(at + 1))
     }
 
     // Controls
@@ -736,6 +973,10 @@ object Remote {
     private const val QUEUED = "queued"
     private const val BYE = "bye"
     private const val VOLUME_HELD = "volume_held"
+    // The phone's own music (PixelPlayer with "caps":["own"]), see PIXELPLAYER-EIGEN-MUZIEK-PROTOCOL in the notes.
+    private const val OWN = "own"
+    private const val OWN_QUEUE = "own_queue"
+    private const val OWN_GET = "own_get"
 
     private fun msg(type: String) = JSONObject().put("t", type)
 

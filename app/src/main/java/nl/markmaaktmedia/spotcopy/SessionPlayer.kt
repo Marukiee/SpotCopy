@@ -65,7 +65,7 @@ class SessionPlayer(player: Player, private val ownPackage: String) : Forwarding
 
     /** A taken-over speaker's song, for the notification, lock screen and Drip, while your own queue waits underneath. */
     private fun followed(): androidx.media3.common.MediaMetadata? {
-        val item = Sonos.followItem?.takeIf { Sonos.following } ?: return null
+        val item = Follow.item?.takeIf { Follow.on } ?: return null
         val art = when (val c = item.album.cover) { is android.net.Uri -> c; is String -> android.net.Uri.parse(c); else -> null }
         return androidx.media3.common.MediaMetadata.Builder().setTitle(item.track.title).setArtist(item.track.artistLine())
             .setAlbumTitle(item.album.title).setArtworkUri(art).setIsPlayable(true).build()
@@ -157,7 +157,7 @@ class SessionPlayer(player: Player, private val ownPackage: String) : Forwarding
     fun check() {
         if (!elsewhere && told.firstOrNull() == false) return
         val name = Remote.active?.name ?: Sonos.active?.name
-        val now = listOf(elsewhere, playWhenReady, playbackState, deviceVolume, deviceInfo.maxVolume, name, if (elsewhere) thereDuration else 0L, Sonos.followItem?.key)
+        val now = listOf(elsewhere, playWhenReady, playbackState, deviceVolume, deviceInfo.maxVolume, name, if (elsewhere) thereDuration else 0L, Follow.item?.key)
         val moved = elsewhere && there && kotlin.math.abs(thereMs - expectedMs()) > 2500
         if (now == told && !moved) return
         val nameChanged = told.getOrNull(5) != name || told.size < 2

@@ -125,13 +125,13 @@ fun PlayerScreen(
                         Icon(G.Down, 11.dp)
                     }
                     // A taken-over speaker plays from its own queue (or Spotify, the radio, the TV), not from a list of yours.
-                    val from = if (Sonos.following) null else Now.from?.let(Lib::find)
+                    val from = if (Follow.on) null else Now.from?.let(Lib::find)
                     Column(
                         Modifier.align(Alignment.TopCenter).padding(top = 20.dp, start = 64.dp, end = 64.dp).press(0.97f) { from?.let { open(it.ref) } },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Txt(if (Sonos.following) "Playing from" else if (from == null) "Playing" else if (from.ref is Ref.Search) "Playing from search" else "Playing from ${from.kind.name.lowercase().replaceFirstChar { it.uppercase() }}", 11f, align = TextAlign.Center)
-                        Txt(if (Sonos.following) Sonos.followSource.label else from?.title ?: album.title, 12.5f, weight = Bold, align = TextAlign.Center)
+                        Txt(if (Follow.on) "Playing from" else if (from == null) "Playing" else if (from.ref is Ref.Search) "Playing from search" else "Playing from ${from.kind.name.lowercase().replaceFirstChar { it.uppercase() }}", 11f, align = TextAlign.Center)
+                        Txt(if (Follow.on) Follow.source else from?.title ?: album.title, 12.5f, weight = Bold, align = TextAlign.Center)
                     }
                     // A song of the speaker's that isn't yours has no menu (nothing to save, share or go to).
                     if (!item.fromSpeaker) Box(
@@ -220,7 +220,7 @@ fun PlayerScreen(
                         }
                         Spacer(Modifier.height(14.dp))
                         val next = Now.upNext.firstOrNull()?.let { Now.queue.getOrNull(it) }
-                        if (next == null) Txt(Sonos.playsOn ?: "Nothing after this song", 14f, color = Color.White.copy(alpha = 0.7f))
+                        if (next == null) Txt(Follow.playsOn ?: "Nothing after this song", 14f, color = Color.White.copy(alpha = 0.7f))
                         else Row(Modifier.fillMaxWidth().press(0.98f) { Now.upNext.firstOrNull()?.let(Now::jump) }, verticalAlignment = Alignment.CenterVertically) {
                             Cover(next.album.cover, 56.dp, 4.dp)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {

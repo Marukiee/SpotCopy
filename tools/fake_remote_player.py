@@ -13,11 +13,16 @@ Songs are looked up as PixelPlayer does (RemoteTrackMatcher.kt): by the last thr
 the file name, then title and artist; in the music folders given (build/sample-music/phone by default). Every message
 is printed, except pings and the state it sends every second. Answers come 300 to 800 ms late, as over a radio.
 
+--own N: the phone plays its own music (N songs of its music folder, playing), as PixelPlayer does when nobody controls
+it, and says so (hello "caps":["own"], "own" in each state, own_queue windows, the "own" commands). Lines that only
+look (hello without "session":true, no queue) stay side by side; a line that takes over ends the earlier one that had.
+
 While it runs, these commands go to the control port (echo drop | nc 127.0.0.1 5591) or on stdin:
     drop      the line breaks; the music plays on, as when Bluetooth drops
     away      the line breaks and the phone stays out of reach until "back"
     bye       the remote player is turned off on the phone
     foreign   something else is picked on the phone itself
+    own       its own music again (with --own), as picked on the phone itself
     next, prev, play, pause    as pressed on the phone itself
     end       to 3 seconds before the end of the song
     status    what plays
@@ -32,6 +37,7 @@ ap.add_argument("--music", nargs="*", default=[os.path.join(os.path.dirname(os.p
 ap.add_argument("--no-delay", action="store_true", help="answer at once")
 ap.add_argument("--hide", default="", help="leave out the songs whose path holds this text, as songs this phone doesn't have")
 ap.add_argument("--tags-only", action="store_true", help="find songs by title and artist only, as songs that moved")
+ap.add_argument("--own", type=int, default=0, help="play this many of its own songs by itself, as PixelPlayer with caps own")
 args = ap.parse_args()
 
 lock = threading.RLock()
@@ -131,6 +137,8 @@ class Player:
         self.volume = 8
         self.steps = 15
         self._ended = False
+        self.own = False          # playing its own music, not a controller's queue
+        self.rev = 1              # bumped when the own queue changes
 
     def pos(self):
         p = self.offset + (time.time() - self.started if self.playing() else 0)
@@ -176,10 +184,73 @@ class Player:
         return True
 
     def state(self):
-        cur = self.placed[self.at] if self.placed and not self.foreign else None
-        return {"t": "state", "qid": self.qid, "id": cur["rid"] if cur else None, "foreign": self.foreign,
-                "pos": int(min(self.pos(), self.dur() or self.pos()) * 1000), "dur": int(self.dur() * 1000),
-                "play": self.play_when_ready, "playing": self.playing(), "vol": round(self.volume * 100 / self.steps), "steps": self.steps}
+        cur = self.placed[self.at] if self.placed and not self.foreign and not self.own else None
+        st = {"t": "state", "qid": self.qid, "id": cur["rid"] if cur else None, "foreign": self.foreign and not self.own,
+              "pos": int(min(self.pos(), self.dur() or self.pos()) * 1000), "dur": int(self.dur() * 1000),
+              "play": self.play_when_ready, "playing": self.playing(), "vol": round(self.volume * 100 / self.steps), "steps": self.steps}
+        if self.own and self.placed:
+            st["own"] = {"rev": self.rev, "index": self.at, "song": track(self.placed[self.at]["song"])}
+        return st
+
+    def own_queue(self):
+        """The window of the own queue that travels: up to 20 songs before the one playing, up to 200 after it."""
+        start = max(0, self.at - 20)
+        items = [track(p["song"]) for p in self.placed[start:self.at + 201]]
+        return {"t": "own_queue", "rev": self.rev, "index": self.at, "offset": start, "total": len(self.placed), "items": items}
+
+    def start_own(self, songs):
+        self.own, self.foreign, self.qid, self.repeat = True, False, 0, 0
+        self.placed = [dict(song=x, rid=None, sent=i) for i, x in enumerate(songs)]
+        self.rev += 1
+        self.go(0)
+        self.set_play(True)
+
+    def own_command(self, m):
+        """As PixelPlayer's ownCommand: the song by its id, the copy nearest the index given; only songs after the
+        current one move or go."""
+        if not self.own or not self.placed:
+            return False
+        cur, n = self.at, len(self.placed)
+        def target():
+            hits = [k for k, p in enumerate(self.placed) if p["song"]["id"] == m.get("id")]
+            return min(hits, key=lambda k: abs(k - m.get("index", cur))) if hits else None
+        do = m.get("do")
+        if do == "jump":
+            k = target()
+            if k is None:
+                return False
+            self.go(k); self.set_play(True)
+            return False
+        if do == "next":
+            if cur + 1 < n: self.go(cur + 1)
+            return False
+        if do == "prev":
+            if self.pos() > 3 or cur == 0: self.set_pos(0)
+            else: self.go(cur - 1)
+            return False
+        if do == "move":
+            k, to = target(), m.get("to", -1)
+            if k is None or not (k > cur and to > cur and to < n and k != to):
+                return False
+            self.placed.insert(to, self.placed.pop(k))
+        elif do == "remove":
+            k = target()
+            if k is None or k <= cur:
+                return False
+            self.placed.pop(k)
+        elif do == "playnext":
+            k = target()
+            if k is None or k <= cur + 1:
+                return False
+            self.placed.insert(cur + 1, self.placed.pop(k))
+        elif do == "clear":
+            if cur + 1 >= n:
+                return False
+            del self.placed[cur + 1:]
+        else:
+            return False
+        self.rev += 1
+        return True
 
     def now(self):
         if not self.placed:
@@ -188,8 +259,16 @@ class Player:
         return f"{s['title']} by {s['artist']} at {self.pos():.1f}s of {self.dur():.0f}s, {'playing' if self.playing() else 'paused'}"
 
 
+def track(song):
+    """A song as it travels (RemoteTrack): the media id, the end of its path, the tags, the length."""
+    return {"id": song["id"], "p": tail(song["path"], 3), "ti": song["title"], "ar": song["artist"], "al": song["album"], "d": song["dur"]}
+
+
 player = Player()
-current = {"conn": None}   # the one line it listens to
+if args.own:
+    player.start_own(SONGS[:args.own])
+lines = {}                 # every open line: conn -> {"session": True once it took over}
+current = {"conn": None}   # the line that took over, if any
 reach = {"away": False}    # out of reach: new lines are cut off at once
 
 
@@ -244,9 +323,32 @@ def handle(conn, m):
         log(f"<- {json.dumps(m)[:300]}" if t != "queue" else f"<- queue qid={m.get('qid')} index={m.get('index')} pos={m.get('pos')} play={m.get('play')} repeat={m.get('repeat')} items={len(m.get('items', []))}")
     with lock:
         if t == "hello":
-            send(conn, {"t": "hello", "v": 1, "name": args.name, "role": "player"})
+            send(conn, {"t": "hello", "v": 1, "name": args.name, "role": "player", **({"caps": ["own"]} if args.own else {})})
+            if m.get("session"):
+                take_over(conn)
+            elif player.own:
+                send(conn, player.own_queue(), quiet=True)
         elif t == "queue":
+            take_over(conn)
+            was_own = player.own
+            player.own = False
             apply_queue(conn, m)
+            if was_own:
+                for c in list(lines):
+                    send(c, player.state(), quiet=True)
+        elif t == "own":
+            before = (player.rev, player.at)
+            player.own_command(m)
+            for c in list(lines):
+                send(c, player.state(), quiet=True)
+                # A new window after a change or another song, as PixelPlayer sends one after a transition too.
+                if player.own and (player.rev, player.at) != before:
+                    send(c, player.own_queue(), quiet=True)
+            return
+        elif t == "own_get":
+            if player.own:
+                send(conn, player.own_queue(), quiet=True)
+            return
         elif t == "jump":
             if m.get("qid") == player.qid:
                 hits = [k for k, p in enumerate(player.placed) if p["rid"] == m.get("id")]
@@ -271,23 +373,30 @@ def handle(conn, m):
             send(conn, player.state(), quiet=True)
 
 
-def serve(conn, addr):
-    with lock:
-        old = current["conn"]
-        current["conn"] = conn
-    if old:
-        log("a new controller dialled in; the old line gets a bye")
+def take_over(conn):
+    """A line takes the phone over: an earlier line that had it gets a bye. Lines that only look stay."""
+    old = current["conn"]
+    current["conn"] = conn
+    lines.setdefault(conn, {})["session"] = True
+    if old is not None and old is not conn:
+        log("another controller takes over; the line that had the phone gets a bye")
         send(old, {"t": "bye"})
+        lines.pop(old, None)
         try:
             old.close()
         except OSError:
             pass
-    log(f"line open from {addr[0]}:{addr[1]}")
+
+
+def serve(conn, addr):
+    with lock:
+        lines[conn] = {"session": False}
+    log(f"line open from {addr[0]}:{addr[1]} ({len(lines)} open)")
     heard = [time.time()]
 
     def ticker():
         last = None
-        while current["conn"] is conn:
+        while conn in lines:
             time.sleep(1)
             if time.time() - heard[0] > 12:
                 log("controller went quiet, closing the line")
@@ -325,8 +434,16 @@ def serve(conn, addr):
     except OSError:
         pass
     with lock:
+        lines.pop(conn, None)
         if current["conn"] is conn:
             current["conn"] = None
+            # The one who took over is gone: what plays is the phone's own music again, for those who look.
+            if args.own and player.placed:
+                player.own, player.qid = True, 0
+                player.rev += 1
+                for c in list(lines):
+                    send(c, player.state(), quiet=True)
+                    send(c, player.own_queue(), quiet=True)
     log(f"line from {addr[0]}:{addr[1]} closed; music {'plays on' if player.playing() else 'stays paused'}")
 
 
@@ -340,21 +457,32 @@ def command(text):
         if text in ("drop", "away"):
             reach["away"] = text == "away"
             current["conn"] = None
-            if conn:
-                conn.shutdown(socket.SHUT_RDWR)
-                conn.close()
+            for c in list(lines):
+                lines.pop(c, None)
+                try:
+                    c.shutdown(socket.SHUT_RDWR)
+                    c.close()
+                except OSError:
+                    pass
             return "line dropped, music plays on" + (", out of reach until back" if reach["away"] else "")
         if text == "bye":
             current["conn"] = None
-            if conn:
-                send(conn, {"t": "bye"})
+            for c in list(lines):
+                lines.pop(c, None)
+                send(c, {"t": "bye"})
                 time.sleep(0.15)
-                conn.close()
+                c.close()
             player.set_play(False)
             return "remote player off"
         if text == "foreign":
             player.foreign = True
             return "playing something picked here"
+        if text == "own" and args.own:
+            player.start_own(SONGS[:args.own])
+            for c in list(lines):
+                send(c, player.state(), quiet=True)
+                send(c, player.own_queue(), quiet=True)
+            return "own music again: " + player.now()
         if text == "next" and player.at + 1 < len(player.placed):
             player.go(player.at + 1)
         elif text == "prev" and player.at > 0:
@@ -365,8 +493,11 @@ def command(text):
             player.set_pos(max(0, player.dur() - 3))
         elif text != "status":
             return "unknown: " + text
-        if conn and text != "status":
-            send(conn, player.state(), quiet=True)
+        if text != "status":
+            for c in list(lines):
+                send(c, player.state(), quiet=True)
+                if player.own and text in ("next", "prev"):
+                    send(c, player.own_queue(), quiet=True)
         return player.now()
 
 
@@ -376,8 +507,10 @@ def ticks():
         with lock:
             if player.tick():
                 log(f"   moved on by itself: {player.now()}")
-                if current["conn"]:
-                    send(current["conn"], player.state(), quiet=True)
+                for c in list(lines):
+                    send(c, player.state(), quiet=True)
+                    if player.own:
+                        send(c, player.own_queue(), quiet=True)
 
 
 def control():

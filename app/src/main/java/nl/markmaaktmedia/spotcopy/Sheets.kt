@@ -117,7 +117,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                     // every device). On this phone it and its arrow lead to the quality; on a speaker the row leads to the room.
                                     val onPhone = active == null && Remote.active == null
                                     // A taken-over speaker plays what someone else put on it, in a quality this app doesn't know.
-                                    if (!Sonos.following) Row(
+                                    if (!Follow.on) Row(
                                         Modifier.padding(start = 9.1.dp).then(if (onPhone) Modifier.press(0.95f) { onClose(); Ask.open = Ask.Kind.PhoneQuality } else Modifier),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -129,7 +129,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                     if (active != null) { Spacer(Modifier.width(10.dp)); Icon(G.Chevron, 15.6.dp) }
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                Now.item?.let { Txt("${it.track.title} \u2013 ${it.track.artistLine()}", 14f, color = C.green) }
+                                Now.item?.let { Txt("${it.track.title} \u00b7 ${it.track.artistLine()}", 14f, color = C.green) }
                                 if (Remote.reconnecting) Txt("Reconnecting", 13f, Modifier.padding(top = 4.dp), color = C.sub)
                             }
                             Box(Modifier.padding(start = 12.dp, end = 26.dp, bottom = 6.dp)) {
@@ -157,7 +157,17 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                             Toast.show("PixelPlayer on ${phone.name} is playing for another phone or app")
                             Remote.lookAgain()
                         }
-                        else DeviceRow(G.DevicePhone, phone.name, on = Remote.active?.key == phone.key) { Remote.choose(phone) }
+                        else {
+                            // A phone playing its own music shows what it plays, and a tap offers the same choice as a room
+                            // that plays something else: follow it as it plays, or your own music there (Mark, 2026-12-10).
+                            val own = if (Remote.active?.key == phone.key) null else Remote.others[phone.key]
+                            Column {
+                                DeviceRow(G.DevicePhone, phone.name, on = Remote.active?.key == phone.key, now = own) {
+                                    if (own != null) choice = if (choice == phone.key) null else phone.key else Remote.choose(phone)
+                                }
+                                DeviceChoice(choice == phone.key, phone.name, own, keep = { choice = null; Remote.keepPlaying(phone) }, mine = { choice = null; Remote.choose(phone) })
+                            }
+                        }
                     }
                 }
                 // Rooms that Sonos already plays together: one row for the group as Spotify's ("Marks kamer 2 + 1", two
@@ -470,8 +480,8 @@ fun PhoneQualitySheet(done: () -> Unit) {
 }
 
 /**
- * The choice under a speaker that plays something else (Mark, 2026-12-02, as on the Mac): a card as wide as the row with
- * the room and what it plays, then Keep playing this (SpotCopy takes it over as it plays) and Play my music here.
+ * The choice under a speaker or phone that plays something else (Mark, 2026-12-02, as on the Mac): a card as wide as the
+ * row with Keep playing this (SpotCopy follows it as it plays) and Play my music here.
  */
 @Composable
 private fun DeviceChoice(open: Boolean, title: String, now: SpeakerNow?, keep: () -> Unit, mine: () -> Unit) {
@@ -483,9 +493,9 @@ private fun DeviceChoice(open: Boolean, title: String, now: SpeakerNow?, keep: (
         enter = androidx.compose.animation.expandVertically(tween(220), expandFrom = Alignment.Top) + androidx.compose.animation.fadeIn(tween(180, 40)),
         exit = androidx.compose.animation.shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + androidx.compose.animation.fadeOut(tween(120)),
     ) {
-        val n = shown ?: return@AnimatedVisibility
+        // Only the two choices: the row above already says which device it is and what it plays (Mark, 2026-12-10).
         Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card)) {
-            Txt("$title \u00b7 ${n.song}", 13f, Modifier.padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 3.dp), color = C.sub)
+            Spacer(Modifier.height(4.dp))
             ChoiceRow(G.Connect, 19.dp, "Keep playing this", keep)
             ChoiceRow(G.Play, 15.dp, "Play my music here", mine)
             Spacer(Modifier.height(4.dp))
