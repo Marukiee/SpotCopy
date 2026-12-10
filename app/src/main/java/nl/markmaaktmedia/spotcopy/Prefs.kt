@@ -60,6 +60,15 @@ object Prefs {
     var mixAsked by mutableStateOf(false)
         private set
 
+    /**
+     * Sonos: the home address (how the speakers reach Navidrome, when this phone uses another one such as Tailscale) and
+     * the cover address (https, as the Sonos app shows covers only over https). Empty when not set; see [SonosAddresses].
+     */
+    var sonosHome by mutableStateOf("")
+        private set
+    var sonosCover by mutableStateOf("")
+        private set
+
     /** Shuffle style: 0 "Fewer repeats" (Spotify's default), 1 "Standard". */
     var shuffleStyle by mutableIntStateOf(0)
         private set
@@ -83,6 +92,8 @@ object Prefs {
         cell = Store.number("q.cell", -1).toInt()
         local = Store.flag("local", true)
         shuffleStyle = Store.number("shuffleStyle", 0).toInt()
+        sonosHome = Store.text("sonos.home")
+        sonosCover = Store.text("sonos.cover")
         autoplay = Store.flag("autoplay", true)
         mono = Store.flag("mono", false)
         normalise = Store.flag("normalise", true)
@@ -138,5 +149,7 @@ object Prefs {
         Store.setFlag("mixSync", on); Store.setFlag("mixAsked", true)
         if (on) MixSync.soon()
     }
+    fun changeSonosHome(v: String) { sonosHome = v.trim(); Store.setText("sonos.home", sonosHome) }
+    fun changeSonosCover(v: String) { sonosCover = v.trim(); Store.setText("sonos.cover", sonosCover) }
     fun changeShuffleStyle(v: Int) { shuffleStyle = v; Store.setNumber("shuffleStyle", v.toLong()); Now.reshuffle() }
 }

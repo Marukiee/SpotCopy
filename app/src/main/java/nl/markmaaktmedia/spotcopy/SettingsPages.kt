@@ -273,6 +273,9 @@ private fun AppsPage(starts: Starts) {
     Group("Speakers")
     SettingRow("Sonos", if (Sonos.speakers.isEmpty()) "None found yet. They show up in Connect." else Sonos.speakers.joinToString(", ") { it.name })
     SettingRow("Add a speaker by address", "For a network where speakers can't be found by themselves.", onClick = { Ask.open = Ask.Kind.SonosHost })
+    SettingRow("Home address", Prefs.sonosHome.ifBlank { "How the speakers reach Navidrome, when it isn't your server's address." }, onClick = { Ask.open = Ask.Kind.SonosHome })
+    val cover = SonosAddresses.coverBase(SonosAddresses.Settings(Navidrome.server, Prefs.sonosHome, Prefs.sonosCover))
+    SettingRow("Cover address", Prefs.sonosCover.ifBlank { if (cover != null) "Your server's address." else "An https address for covers in the Sonos app." }, onClick = { Ask.open = Ask.Kind.SonosCover })
     Group("Phones")
     SettingRow("PixelPlayer as remote player", "A paired phone with PixelPlayer's \"Use as remote player\" on shows up in Connect.")
 }
@@ -609,6 +612,8 @@ private val INDEX = listOf(
     Found("Local audio files", "Shows the music on this phone in Your Library.", Section.Apps, "Device management", "phone local music files storage"),
     Found("Sonos", "Speakers found on your network.", Section.Apps, "Speakers", "speaker speakers connect"),
     Found("Add a speaker by address", "For a network where speakers can't be found by themselves.", Section.Apps, "Speakers", "sonos ip address"),
+    Found("Home address", "How the speakers reach Navidrome.", Section.Apps, "Speakers", "sonos navidrome server tailscale"),
+    Found("Cover address", "An https address for covers in the Sonos app.", Section.Apps, "Speakers", "sonos covers artwork https"),
     Found("PixelPlayer as remote player", "A paired phone with PixelPlayer shows up in Connect.", Section.Apps, "Phones", "bluetooth remote phone xperia connect"),
     Found("Data-saving and offline", "", null),
     Found("Data Saver mode", "Plays server music at Low quality to save data.", Section.Data, "Data Saver mode", "data saver mobile cellular"),

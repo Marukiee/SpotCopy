@@ -1124,7 +1124,7 @@ object Sonos {
             val info = Navidrome.fileInfo(server)
             val suffix = info?.format?.lowercase().orEmpty()
             val convert = suffix in NOT_FOR_SPEAKERS || (info?.hz ?: 0) > 48_000
-            Navidrome.sonosUrl(server.key.removePrefix("nd:"), convert)?.let { return Stream(it, if (convert) "audio/mpeg" else mimeOf(suffix)) }
+            Navidrome.sonosUrl(server.key.removePrefix("nd:"), convert)?.let { return Stream(SonosAddresses.streamForSonos(it, addresses()), if (convert) "audio/mpeg" else mimeOf(suffix)) }
         }
         if (!item.key.startsWith("local:")) return null
         val ext = item.track.path.substringAfterLast('.', "").lowercase()
@@ -1141,9 +1141,15 @@ object Sonos {
         else -> "audio/mpeg"
     }
 
+    /** The addresses the speakers get for Navidrome, from Settings › Apps and devices › Speakers. */
+    private fun addresses() = SonosAddresses.Settings(Navidrome.server, Prefs.sonosHome, Prefs.sonosCover)
+
     private fun didl(item: Item, url: String, mime: String = "audio/mpeg"): String {
-        val art = when (val c = item.album.cover) {
-            is String -> c
+        // The server's cover first, also for the copy on this phone: the Sonos app shows covers only over https, which a
+        // phone never serves, and the phone's file may have no cover of its own.
+        val server = (if (Prefs.offline) null else Lib.onServer(item))?.album?.cover as? String
+        val art = server?.let { SonosAddresses.coverForSonos(it, addresses()) } ?: when (val c = item.album.cover) {
+            is String -> SonosAddresses.coverForSonos(c, addresses())
             is android.net.Uri -> if (item.album.id.startsWith("local:")) Files.url("art/" + item.album.id.removePrefix("local:")) else c.toString()
             else -> null
         }

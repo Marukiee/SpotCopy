@@ -615,6 +615,8 @@ object Ask {
         data class Delete(val id: String) : Kind
         data object Name : Kind
         data object SonosHost : Kind
+        data object SonosHome : Kind
+        data object SonosCover : Kind
         data object Sleep : Kind
         data object Sort : Kind
         /** A room's sheet, or a group's ([group]); [from]: the group whose sheet it was opened from, where its arrow goes back to. */
@@ -700,6 +702,13 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
                 }
             }
             Ask.Kind.SonosHost -> NameField("Speaker address", "192.168.1.20", "Add") { Store.addSonosHost(it); Sonos.discover(); done(); Toast.show("Looking for the speaker") }
+            // Empty clears it.
+            Ask.Kind.SonosHome -> NameField("Home address", "192.168.1.10:4533", "Save", Prefs.sonosHome) { v ->
+                if (v.isBlank() || SonosAddresses.normalize(v) != null) { Prefs.changeSonosHome(v); done() } else Toast.show("That isn't an address")
+            }
+            Ask.Kind.SonosCover -> NameField("Cover address", "music.example.com", "Save", Prefs.sonosCover) { v ->
+                if (v.isBlank() || SonosAddresses.normalizeCover(v) != null) { Prefs.changeSonosCover(v); done() } else Toast.show("Covers need an https address")
+            }
             is Ask.Kind.Delete -> {
                 val name = Lists.yours().firstOrNull { it.first == kind.id }?.second ?: return@Sheet
                 Txt("Delete $name?", 20f, Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp), weight = Bold, lines = 2)
