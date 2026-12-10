@@ -38,6 +38,9 @@ ap.add_argument("--no-delay", action="store_true", help="answer at once")
 ap.add_argument("--hide", default="", help="leave out the songs whose path holds this text, as songs this phone doesn't have")
 ap.add_argument("--tags-only", action="store_true", help="find songs by title and artist only, as songs that moved")
 ap.add_argument("--own", type=int, default=0, help="play this many of its own songs by itself, as PixelPlayer with caps own")
+ap.add_argument("--hello-server", choices=["full", "basic", "none"], default="none",
+                help="the hello carries PixelPlayer's server field (SERVER-IN-HELLO.md), written as Android writes JSON (/ as \\/), "
+                     "with pretend addresses: full has url, user, home and cover; basic only url and user")
 args = ap.parse_args()
 
 lock = threading.RLock()
@@ -323,7 +326,17 @@ def handle(conn, m):
         log(f"<- {json.dumps(m)[:300]}" if t != "queue" else f"<- queue qid={m.get('qid')} index={m.get('index')} pos={m.get('pos')} play={m.get('play')} repeat={m.get('repeat')} items={len(m.get('items', []))}")
     with lock:
         if t == "hello":
-            send(conn, {"t": "hello", "v": 1, "name": args.name, "role": "player", **({"caps": ["own"]} if args.own else {})})
+            hello = {"t": "hello", "v": 1, "name": args.name, "role": "player", **({"caps": ["own"]} if args.own else {})}
+            if args.hello_server != "none":
+                server = {"url": "https://music.example.com", "user": "listener"}
+                if args.hello_server == "full": server.update(home="http://192.168.1.10:4533", cover="https://covers.example.com")
+                hello["server"] = server
+                # Exactly as PixelPlayer sends it: no spaces, and Android's JSONObject writes "/" as "\/".
+                line = json.dumps(hello, separators=(",", ":")).replace("/", "\\/")
+                conn.sendall((line + "\n").encode())
+                log(f"-> {line}")
+            else:
+                send(conn, hello)
             if m.get("session"):
                 take_over(conn)
             elif player.own:
