@@ -37,9 +37,9 @@ struct ServerSettings: Equatable {
         if UserDefaults.standard.object(forKey: "sonos.cover") == nil, let cover = SonosAddresses.suggestCoverAddress(login: server) {
             UserDefaults.standard.set(cover, forKey: "sonos.cover")
         }
-        // From the home server over http to an https address: the speakers keep the home server, unless a home
-        // address was typed already.
-        if (UserDefaults.standard.string(forKey: "sonos.home") ?? "").isEmpty,
+        // From the home server over http to an https address: the speakers keep the home server. Only when no home
+        // address was ever typed, so one cleared on purpose stays empty, as the cover address.
+        if UserDefaults.standard.object(forKey: "sonos.home") == nil,
            let home = SonosAddresses.suggestHomeAddress(oldLogin: before, newLogin: server) {
             UserDefaults.standard.set(home, forKey: "sonos.home")
         }
