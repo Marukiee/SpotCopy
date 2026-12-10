@@ -99,15 +99,9 @@ fun LibraryScreen(list: LazyListState, open: (Ref) -> Unit, onCreate: () -> Unit
             Box(Modifier.size(48.dp).label("Search Your Library").press(0.9f) { LibSearch.open() }, contentAlignment = Alignment.Center) { Icon(G.Search, 21.3.dp) }
             Box(Modifier.size(48.dp).label("Create playlist").press(0.9f, onCreate), contentAlignment = Alignment.Center) { Icon(G.Plus, 22.1.dp) }
         }
-        Row(
-            Modifier.padding(start = 10.dp, end = 10.dp, top = 12.3.dp).height(32.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Fold(filter >= 0) { ClearChip { filter = -1 } }
-            KINDS.forEachIndexed { i, label ->
-                Fold(filter < 0 || filter == i) { Chip(label, selected = filter == i) { filter = if (filter == i) -1 else i } }
-            }
+        ChipRow(if (filter < 0) KINDS.indices.toList() else listOf(-1, filter), Modifier.padding(start = 10.dp, end = 10.dp, top = 12.3.dp).height(32.dp)) { i ->
+            if (i < 0) ClearChip { filter = -1 }
+            else Chip(KINDS[i], selected = filter == i) { filter = if (filter == i) -1 else i }
         }
         if (Lib.empty) { Empty(start); return@Column }
         // As Spotify's: 10 dp more under the chips, where the list ends; once it scrolls, a line with a soft edge there.

@@ -118,11 +118,13 @@ fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter, scale: Float = 0.4
 
 @Composable
 fun Chip(label: String, selected: Boolean = false, rest: Color = C.chip, onClick: () -> Unit = {}) {
+    // The label turns with the chip, so it is never black on grey or white on green on the way.
     val back by animateColorAsState(if (selected) C.green else rest, tween(150, easing = Motion.tap), label = "chip")
+    val ink by animateColorAsState(if (selected) Color.Black else C.text, tween(150, easing = Motion.tap), label = "chipText")
     Box(
         Modifier.height(32.dp).clip(CircleShape).background(back).press(0.95f, onClick).padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
-    ) { Txt(label, 13.5f, color = if (selected) Color.Black else C.text) }
+    ) { Txt(label, 13.5f, color = ink) }
 }
 
 /** The round cross in front of a chosen chip that takes the choice away again. */
@@ -488,16 +490,6 @@ fun OwnerMark(c: Collection, size: Dp) {
         else -> Avatar(size, c.owner.take(1).uppercase(), scale = 0.55f,
             photo = Navidrome.photo.takeIf { c.owner.equals(Navidrome.user, ignoreCase = true) || (Store.name.isNotBlank() && c.owner == Store.name) })
     }
-}
-
-/** A chip that folds open or shut sideways, so the chips beside it slide instead of jump. */
-@Composable
-fun Fold(visible: Boolean, content: @Composable () -> Unit) {
-    androidx.compose.animation.AnimatedVisibility(
-        visible,
-        enter = androidx.compose.animation.fadeIn(Motion.fadeIn) + androidx.compose.animation.expandHorizontally(tween(280)),
-        exit = androidx.compose.animation.fadeOut(Motion.fadeOut) + androidx.compose.animation.shrinkHorizontally(tween(220)),
-    ) { content() }
 }
 
 /** Spotify's Liked Songs cover: #450AF5 to #C4EFD9 from corner to corner, and a white heart a little over a third wide. */

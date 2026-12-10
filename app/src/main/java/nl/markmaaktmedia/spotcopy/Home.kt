@@ -1,6 +1,8 @@
 package nl.markmaaktmedia.spotcopy
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -54,24 +56,27 @@ fun HomeScreen(list: LazyListState, open: (Ref) -> Unit, onProfile: () -> Unit, 
     var filter by remember { mutableIntStateOf(0) }
     Column(Modifier.padding(top = top)) {
         // The chips stay put while the page scrolls under them, as on Spotify.
-        Row(
-            Modifier.fillMaxWidth().height(48.4.dp).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Row(Modifier.fillMaxWidth().height(48.4.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.label("Settings").press(0.92f, onProfile)) { Avatar() }
-            Spacer(Modifier.width(2.dp))
-            Fold(filter != 0) { ClearChip(HomeChip) { filter = 0 } }
-            // As on Spotify: "All" is green while no other filter is chosen.
-            FILTERS.forEachIndexed { i, label ->
-                Fold(filter == 0 || filter == i) { Chip(label, selected = filter == i, rest = HomeChip) { filter = if (i == 0) 0 else i } }
+            Spacer(Modifier.width(18.dp))
+            // As on Spotify: "All" is green while no other filter is chosen; a chosen chip goes to the front behind the
+            // cross, and tapping it again (or the cross) brings all three back.
+            ChipRow(if (filter == 0) FILTERS.indices.toList() else listOf(-1, filter)) { i ->
+                if (i < 0) ClearChip(HomeChip) { filter = 0 }
+                else Chip(FILTERS[i], selected = filter == i, rest = HomeChip) { filter = if (filter == i) 0 else i }
             }
         }
         // Right after opening the library is still being read: show nothing then, not "Looking for music" for a moment.
         val reading = !start.needsAccess && (!Lib.scanned || (Navidrome.connected && Navidrome.loading && Navidrome.albums.isEmpty()))
         if (Lib.empty && reading) Spacer(Modifier.fillMaxSize())
         else if (Lib.empty) Empty(start)
-        else AnimatedContent(filter, transitionSpec = { fadeIn(Motion.fadeIn) togetherWith fadeOut(Motion.fadeOut) }, label = "filter") { f ->
+        // The page fades out before the other one fades in, so two pages are never seen over each other, and nothing
+        // grows or is cut off on the way.
+        else AnimatedContent(
+            filter,
+            transitionSpec = { fadeIn(tween(240, delayMillis = 150)) togetherWith fadeOut(tween(180, easing = LinearOutSlowInEasing)) using null },
+            label = "filter",
+        ) { f ->
             if (f == 0) Feed(list, open, onRecents) else Filtered(local = f == 1, open, start)
         }
     }
@@ -178,8 +183,11 @@ fun HomeHeader(text: String, small: String? = null, onShowAll: (() -> Unit)? = n
 /** Home with one source chosen: only what is on this phone, or only what is on the server. */
 @Composable
 private fun Filtered(local: Boolean, open: (Ref) -> Unit, start: Starts) {
-    val albums = (if (local) Lib.local else Navidrome.albums).sortedByDescending { it.added }
-    val jump = Lib.jumpBackIn.filter { c -> c.items.isNotEmpty() && c.items.all { it.album.local == local } }
+    // Worked out once, not on each frame of the fade.
+    val source = if (local) Lib.local else Navidrome.albums
+    val albums = remember(source) { source.sortedByDescending { it.added } }
+    val recent = Lib.jumpBackIn
+    val jump = remember(recent, local) { recent.filter { c -> c.items.isNotEmpty() && c.items.all { it.album.local == local } } }
     if (albums.isEmpty()) {
         Column(Modifier.fillMaxWidth().padding(top = 96.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt(if (local) "Nothing on this phone yet" else "Not connected to Navidrome", 18f, weight = Bold)

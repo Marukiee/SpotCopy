@@ -12,6 +12,7 @@ android {
         targetSdk = 36
         versionCode = 26
         versionName = "0.7.6"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
         // Releases are signed with the key every build on Mark's phone had so far (this Mac's debug key, also v0.3.0 and
@@ -51,6 +52,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's own org.json is only a stub in unit tests; this is the real one, for reading JSON exports there.
     testImplementation("org.json:json:20250517")
+    // Frame-by-frame checks of animations on an emulator, on the test's own clock (./gradlew connectedDebugAndroidTest).
+    androidTestImplementation(bom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
 
 // Copies the changelog next to the other assets before anything is packaged.

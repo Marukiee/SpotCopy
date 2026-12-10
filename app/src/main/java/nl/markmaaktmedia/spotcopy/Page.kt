@@ -411,11 +411,15 @@ private fun LikedHead(
         }
         if (genres.isNotEmpty()) {
             Spacer(Modifier.height(18.3.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Fold(genre != null) { Row { ClearChip { onGenre(null) }; Spacer(Modifier.width(8.dp)) } }
-                genres.forEach { g ->
-                    Fold(genre == null || genre == g) { Row { GenreChip(g, genre == g) { onGenre(if (genre == g) null else g) }; Spacer(Modifier.width(8.dp)) } }
-                }
+            val chipScroll = rememberScrollState()
+            val chosen = genres.indexOf(genre)
+            ChipRow(
+                if (genre == null) genres.indices.toList() else listOf(-1) + listOfNotNull(chosen.takeIf { it >= 0 }),
+                Modifier.horizontalScroll(chipScroll).padding(horizontal = 16.dp),
+                scroll = chipScroll,
+            ) { i ->
+                if (i < 0) ClearChip { onGenre(null) }
+                else genres[i].let { g -> GenreChip(g, genre == g) { onGenre(if (genre == g) null else g) } }
             }
         }
         if (onAdd != null) {
@@ -444,10 +448,13 @@ private fun RefreshButton(reading: Boolean, onClick: () -> Unit) {
 /** A genre chip on Liked Songs (measured: 32 dp high, 13 sp, 8 dp apart); green with black text when chosen. */
 @Composable
 private fun GenreChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    // Choosing is a colour change, as on the other chips (UI-eisen ANI-04).
+    val back by androidx.compose.animation.animateColorAsState(if (selected) C.green else C.chip, androidx.compose.animation.core.tween(150, easing = Motion.tap), label = "genre")
+    val ink by androidx.compose.animation.animateColorAsState(if (selected) Color.Black else C.text, androidx.compose.animation.core.tween(150, easing = Motion.tap), label = "genreText")
     Box(
-        Modifier.height(32.dp).clip(CircleShape).background(if (selected) C.green else C.chip).press(0.95f, onClick).padding(horizontal = 10.5.dp),
+        Modifier.height(32.dp).clip(CircleShape).background(back).press(0.95f, onClick).padding(horizontal = 10.5.dp),
         contentAlignment = Alignment.Center,
-    ) { Txt(label, 13f, color = if (selected) Color.Black else C.text) }
+    ) { Txt(label, 13f, color = ink) }
 }
 
 private fun meta(c: Collection) = when (c.kind) {

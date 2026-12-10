@@ -341,15 +341,14 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
             if (query.isNotEmpty()) Box(Modifier.size(44.dp).press(0.9f) { onQuery("") }, contentAlignment = Alignment.Center) { Icon(G.Close, 15.dp) }
         }
         if (query.isNotBlank() && kinds.isNotEmpty()) {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp).height(32.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Fold(filter >= 0) { ClearChip { filter = -1 } }
-                CHIPS.forEachIndexed { i, (label, _) ->
-                    Fold(i in kinds && (filter < 0 || filter == i)) { Chip(label, selected = filter == i) { filter = if (filter == i) -1 else i } }
-                }
+            val chipScroll = rememberScrollState()
+            ChipRow(
+                if (filter < 0) CHIPS.indices.filter { it in kinds } else listOf(-1) + listOfNotNull(filter.takeIf { it in kinds }),
+                Modifier.horizontalScroll(chipScroll).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp).height(32.dp),
+                scroll = chipScroll,
+            ) { i ->
+                if (i < 0) ClearChip { filter = -1 }
+                else Chip(CHIPS[i].first, selected = filter == i) { filter = if (filter == i) -1 else i }
             }
             LaunchedEffect(filter) { results.scrollToItem(0) }
         }

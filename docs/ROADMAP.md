@@ -57,6 +57,9 @@ Left out, as they would do nothing here: Parental controls, Notifications, video
 ## Jam (Mark, 2026-12-10)
 - [ ] Own jam between SpotCopy Android, SpotCopy Mac and PixelPlayer: devices offer themselves on the same wifi, invite or ask to join, friends too, everyone adds and the host decides about control. PixelPlayer and the Mac agreed (a service of its own, guest ids, limits); next: Android screens and tools/fake_jam.py, then Mark's yes on the screens
 
+## Smoother (Mark, 2026-12-10)
+- [x] Switching the chips at the top (All, On this phone, Navidrome; Your Library, Search and genres too): the chosen chip slides to the front, the others fade where they stand, nothing is cut off and the gaps no longer jump; the label turns colour with the chip; Home's page fades out before the next fades in; tapping a chosen chip again takes it away, as Spotify
+
 ## Later
 - [ ] Predictive back that follows the finger
 - [x] Queue screen, lyrics
