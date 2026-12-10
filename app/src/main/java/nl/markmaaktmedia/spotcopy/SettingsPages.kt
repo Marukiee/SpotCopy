@@ -275,7 +275,7 @@ private fun AppsPage(starts: Starts) {
     SettingRow("Add a speaker by address", "For a network where speakers can't be found by themselves.", onClick = { Ask.open = Ask.Kind.SonosHost })
     SettingRow("Home address", Prefs.sonosHome.ifBlank { "How the speakers reach Navidrome, when it isn't your server's address." }, onClick = { Ask.open = Ask.Kind.SonosHome })
     val cover = SonosAddresses.coverBase(SonosAddresses.Settings(Navidrome.server, Prefs.sonosHome, Prefs.sonosCover))
-    SettingRow("Cover address", Prefs.sonosCover.ifBlank { if (cover != null) "Your server's address." else "An https address for covers in the Sonos app." }, onClick = { Ask.open = Ask.Kind.SonosCover })
+    SettingRow("Cover address", Prefs.sonosCover.ifBlank { if (cover != null) "Your server's address." else "Not set: the Sonos app shows no covers from your server." }, onClick = { Ask.open = Ask.Kind.SonosCover })
     Group("Phones")
     SettingRow("PixelPlayer as remote player", "A paired phone with PixelPlayer's \"Use as remote player\" on shows up in Connect.")
 }
