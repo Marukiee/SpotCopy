@@ -290,7 +290,16 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
     var filter by rememberSaveable { mutableStateOf(-1) }
     // Which kinds the words find at all: a kind with nothing found has no chip (as the Mac).
     var kinds by remember { mutableStateOf(emptySet<Int>()) }
-    LaunchedEffect(query, index, filter) {
+    LaunchedEffect(query, index, filter, Jam.guest) {
+        // In someone's Jam: their music, asked over the Jam's line; a song tapped goes into the Jam.
+        if (Jam.guest) {
+            if (query.isBlank()) { shown = query to emptyList(); return@LaunchedEffect }
+            delay(250)
+            val songs = Jam.search(query.trim()) ?: return@LaunchedEffect
+            kinds = emptySet()
+            shown = query to songs.map { Hit.Song(Jam.itemOf(it)) }
+            return@LaunchedEffect
+        }
         val ix = index ?: return@LaunchedEffect
         if (query.isBlank()) { shown = query to emptyList(); filter = -1; return@LaunchedEffect }
         if (shown.first.isNotBlank()) delay(60)
@@ -319,7 +328,7 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
         ) {
             Box(Modifier.size(44.dp).press(0.9f, onBack), contentAlignment = Alignment.Center) { Icon(G.Back, 19.4.dp) }
             Box(Modifier.weight(1f).padding(start = 6.dp), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Txt("What do you want to listen to?", 16f, color = C.sub)
+                if (query.isEmpty()) Txt(if (Jam.guest) "Add to ${Jam.title(Jam.host.orEmpty())}" else "What do you want to listen to?", 16f, color = C.sub)
                 BasicTextField(
                     query, onQuery,
                     Modifier.fillMaxWidth().focusRequester(focus),
@@ -380,7 +389,11 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
                         Txt("Check the spelling, or try fewer words.", 14f, color = C.sub)
                     }
                 }
-            } else items(hits, key = { it.code() }) { h -> HitRow(h, open, focusManager::clearFocus, onSong = playFound) }
+            } else items(hits, key = { it.code() }) { h ->
+                // A Jam's covers come a moment after its songs.
+                val shownHit = if (h is Hit.Song) Jam.jamId(h.item)?.let { id -> Hit.Song(h.item.copy(album = h.item.album.copy(cover = Jam.covers[id]))) } ?: h else h
+                HitRow(shownHit, open, focusManager::clearFocus, onSong = playFound)
+            }
         }
     }
 }

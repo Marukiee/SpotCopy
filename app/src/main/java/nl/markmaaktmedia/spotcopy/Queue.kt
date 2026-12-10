@@ -193,7 +193,7 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
         val keysNow = rememberUpdatedState(keys)
         val theirsNow = rememberUpdatedState(theirs)
         /** The rows that can be dragged: the first ones of the list. */
-        val movable = if (theirs) keys.take(next.count { it > Follow.at }) else keys
+        val movable = if (theirs) (if (Follow.canMove) keys.take(next.count { it > Follow.at }) else emptyList()) else keys
         val movableNow = rememberUpdatedState(movable)
         val drag = remember { QueueDrag() }
         // A new order (Shuffle, another song playing) shows from the song that comes next. The list held on to the song
@@ -268,16 +268,19 @@ fun QueueSheet(open: Boolean, onClose: () -> Unit) {
                                 // Right adds the song to the queue (again), left takes it out, as in Spotify's queue. In a
                                 // speaker's queue right plays it next, as it can't hold a song twice for this app.
                                 val canEdit = !theirs || i > Follow.at
+                                // In a Jam only your own songs come out again (any, when the host lets guests control it).
+                                val canRemove = canEdit && (!Jam.guest || Jam.canRemove(i))
                                 fun here() = keysNow.value.indexOf(k)
                                 Swipe(
-                                    back = SheetColor, enabled = !editing && canEdit,
-                                    right = if (theirs) SwipeAction(C.green, G.SwipeQueue) { Follow.next.getOrNull(here())?.let(Follow::playNext); Toast.show("Plays next") } else queueSwipe(q),
+                                    back = SheetColor, enabled = !editing && canRemove,
+                                    right = if (Jam.guest) null else if (theirs) SwipeAction(C.green, G.SwipeQueue) { Follow.next.getOrNull(here())?.let(Follow::playNext); Toast.show("Plays next") } else queueSwipe(q),
                                     left = SwipeAction(Remove, G.Trash, removes = true, reach = 0.4f, pixel = true) {
                                         if (theirsNow.value) Follow.next.getOrNull(here())?.let(Follow::remove) else Now.upNext.getOrNull(here())?.let(Now::remove)
                                     },
                                 ) {
                                     QueueRow(
-                                        q, editing, k in selected, Modifier, queued = !theirs && i in Now.queued, handle = canEdit,
+                                        q, editing, k in selected, Modifier, queued = !theirs && i in Now.queued, handle = canEdit && (!theirs || Follow.canMove),
+                                        by = if (theirs) Follow.by(i) else Now.addedBy[i],
                                         onClick = { if (editing) selected = if (k in selected) selected - k else selected + k else if (theirs) Follow.jump(i) else Now.jump(i) },
                                     )
                                 }
@@ -387,7 +390,7 @@ private fun CurrentRow(item: Item) {
 
 /** A song in the queue: a box to tick in Edit, the cover, title and artist, and the handle to drag it. */
 @Composable
-private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Modifier = Modifier, queued: Boolean = false, handle: Boolean = true, onClick: () -> Unit) {
+private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Modifier = Modifier, queued: Boolean = false, handle: Boolean = true, by: String? = null, onClick: () -> Unit) {
     val shift by animateDpAsState(if (editing) 32.dp else 0.dp, tween(250, easing = FastOutSlowInEasing), label = "tick")
     Row(modifier.fillMaxWidth().height(64.dp).press(0.98f, onClick).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(shift).graphicsLayer { alpha = shift / 32.dp; clip = true }) {
@@ -405,6 +408,8 @@ private fun QueueRow(item: Item, editing: Boolean, ticked: Boolean, modifier: Mo
                 Txt(item.track.artistLine(), 14f, color = C.sub)
             }
         }
+        // In a Jam, as Spotify's: the round letter of who added it.
+        if (by != null) Box(Modifier.padding(start = 8.dp, end = if (handle) 0.dp else 12.dp).label("Added by $by")) { Avatar(24.dp, by.take(1).uppercase(), scale = 0.5f, photo = null) }
         if (handle) Box(Modifier.size(48.dp).label("Move ${item.track.title}"), contentAlignment = Alignment.Center) { Icon(G.Handle, 9.1.dp, back = SheetColor) }
     }
 }

@@ -156,6 +156,12 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("spin")?.let { n -> Sonos.speakers.firstOrNull { it.name == n }?.let { Sonos.expect(it.uuid, true) } }
             // "sonoshost": only that speaker's household (the pretend speakers on the computer), so tests never reach real ones.
             intent.getStringExtra("sonoshost")?.let { Sonos.onlyHost = it; Sonos.discover() }
+            // "jamhost": a Jam at that address (tools/fake_jam.py host) shows in Connect as if found on the Wi-Fi, which an
+            // emulator can't see; "jamwho" is its host's name. "jamdevice": an app to invite (fake_jam.py device).
+            intent.getStringExtra("jamhost")?.let { a -> val who = intent.getStringExtra("jamwho") ?: "Mark"
+                Jam.nearby = Jam.nearby.filter { it.key != "debug-jam" } + Jam.Nearby("debug-jam", who, "$who's Mac", "spotcopy-mac", a, "debug") }
+            intent.getStringExtra("jamdevice")?.let { a -> val who = intent.getStringExtra("jamwho") ?: "Sam"
+                Jam.nearby = Jam.nearby.filter { it.key != "debug-device" } + Jam.Nearby("debug-device", who, "$who's Pixel", "spotcopy-android", a, null) }
             // "sonoskeep" or "sonosplay": Keep playing this, or your own music, on that pretend room (by its name) once it is
             // found. Only with "sonoshost", so it never reaches a real speaker.
             listOf("sonoskeep", "sonosplay").forEach { k ->
@@ -217,10 +223,14 @@ class MainActivity : ComponentActivity() {
         Onboarding.show(Onboarding.Page.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: Onboarding.Page.Welcome)
     }
 
+    private val debug get() = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     override fun onStart() {
         super.onStart()
         Now.connect(this)
         Navidrome.wake()
+        // Open, the app can be found for Jams and invited to one (a Jam you host keeps listening in the background).
+        JamHost.listen(true, intent.getStringExtra("jamport")?.toIntOrNull()?.takeIf { debug } ?: 7766)
     }
 
     override fun onResume() {
@@ -239,7 +249,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // While a speaker plays, the queue must keep moving with the screen off, so the link to the player stays.
-        if (Sonos.active == null && Remote.active == null && !Sleep.on) Now.disconnect()
+        // A Jam you host keeps its queue moving too, for the guests.
+        if (Sonos.active == null && Remote.active == null && !Sleep.on && !JamHost.on) Now.disconnect()
+        JamHost.listen(false)
         super.onStop()
     }
 
@@ -555,6 +567,8 @@ fun App(start: String, starts: Starts, request: String? = null, handled: () -> U
         Slide(updateSheet, onDismiss = { update.later() }) { UpdateSheetContent(update) }
         // Above every sheet, as Spotify's messages always are.
         Toaster(Modifier.align(Alignment.BottomCenter).zIndex(1f))
+        // A Jam's questions (someone asking to join, an invite) at the top, above every sheet.
+        JamCards(Modifier.align(Alignment.TopCenter).zIndex(2f))
         Slide(menu != null, onDismiss = { Menus.open = null }) { lastMenu?.let { m -> MenuSheet(m, open = open, done = { Menus.open = null }) } }
         Slide(ask != null, onDismiss = { Ask.open = null }) { lastAsk?.let { k -> AskSheet(k, open = open) } }
         // How to play a chord, from a tap on it in the lyrics; back closes it.

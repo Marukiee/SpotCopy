@@ -734,7 +734,7 @@ private fun SettingRow(title: String, sub: String? = null, toggle: Boolean? = nu
 
 /** Spotify's switch: a green track with the knob right when on, grey when off. */
 @Composable
-private fun Switch(on: Boolean) {
+internal fun Switch(on: Boolean) {
     val track by animateColorAsState(if (on) C.green else Color(0xFF727272), tween(180), label = "switch")
     Box(Modifier.padding(start = 12.dp).size(46.dp, 26.dp).clip(CircleShape).background(track), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
         Box(Modifier.padding(3.dp).size(20.dp).clip(CircleShape).background(Color.White))

@@ -70,6 +70,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
     androidx.compose.runtime.LaunchedEffect(open) {
         if (open) { Sonos.readVolumes(); Sonos.discover() }
         Remote.look(open)
+        JamNearby.look(open)
         if (open && Remote.needsPermission(context)) allowBluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
     }
     // While Connect is open, a regrouping made in the Sonos app shows up within a few seconds, and what the other speakers
@@ -133,7 +134,7 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                                 if (Remote.reconnecting) Txt("Reconnecting", 13f, Modifier.padding(top = 4.dp), color = C.sub)
                             }
                             Box(Modifier.padding(start = 12.dp, end = 26.dp, bottom = 6.dp)) {
-                                Icon(if (active == null) G.DevicePhone else if (grouped || active.paired) G.DeviceGroup else G.DeviceSpeaker, 40.4.dp, C.green, back = Card)
+                                Icon(if (Jam.guest) G.Person else if (active == null) G.DevicePhone else if (grouped || active.paired) G.DeviceGroup else G.DeviceSpeaker, 40.4.dp, C.green, back = Card)
                             }
                         }
                         // A speaker's volume (the whole group's, every room in proportion); the phone uses its own buttons.
@@ -145,6 +146,24 @@ fun ConnectSheet(open: Boolean, onClose: () -> Unit, onQuality: () -> Unit = {})
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
+                // The Jam you host, or the one you're in: its sheet, with who is in it (and leaving or ending it).
+                if (Jam.guest || JamHost.on) item(key = "jam") {
+                    // The card above already names a Jam you're in: here who is in it, not its name again.
+                    val others = if (JamHost.on) JamHost.guests.map { it.who } else Jam.people.filter { it.gid != Jam.you }.map { it.who }
+                    DeviceRow(G.Person, if (JamHost.on) "Your Jam" else "In this Jam", on = false,
+                        sub = when (others.size) { 0 -> "Only you so far"; 1 -> "You and ${others[0]}"; 2 -> "You, ${others[0]} and ${others[1]}"; else -> "You, ${others[0]} and ${others.size - 1} more" }) {
+                        Connect.keepPlace = true; onClose(); Ask.open = Ask.Kind.Jam
+                    }
+                }
+                // Jams on this Wi-Fi: tap one to ask to join (tap again while waiting to stop asking).
+                if (!Jam.guest && !JamHost.on) Jam.nearby.filter { it.jam != null }.forEach { n ->
+                    item(key = "jam-" + n.key) {
+                        val waiting = Jam.waiting?.key == n.key
+                        DeviceRow(G.Person, Jam.title(n.who), on = false, sub = if (waiting) "Waiting for ${n.who} to let you in" else "${n.name.ifBlank { n.who }} \u00b7 ${jamApp(n.app)}") {
+                            if (waiting) Jam.leave() else Jam.join(n)
+                        }
+                    }
+                }
                 if (!Now.onPhone) item(key = "phone") {
                     DeviceRow(G.DevicePhone, PHONE, on = false) { Now.backToPhone(); onClose() }
                 }
@@ -273,6 +292,11 @@ private fun ConnectTiles(context: android.content.Context) {
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x001F1F1F), Color(0xFF1F1F1F)))))
         Row(Modifier.fillMaxWidth().background(Color(0xFF1F1F1F)).padding(start = 16.dp, end = 16.dp, bottom = 20.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            // Spotify's Start a Jam: friends on this Wi-Fi add to your queue (Mark, 2026-12-10).
+            ConnectTile(G.Person, 18.dp, if (JamHost.on) "Your Jam" else "Start a Jam", Modifier.weight(1f)) {
+                if (!JamHost.on) JamHost.start()
+                if (JamHost.on) { Connect.open = false; Ask.open = Ask.Kind.Jam }
+            }
             ConnectTile(G.Bluetooth, 19.4.dp, "Find Bluetooth devices", Modifier.weight(1f)) {
                 runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }

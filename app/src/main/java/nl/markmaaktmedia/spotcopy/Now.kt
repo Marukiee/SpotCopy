@@ -41,6 +41,9 @@ object Now {
     var upNext by mutableStateOf<List<Int>>(emptyList())
     /** Queue positions of songs you added yourself (Add to queue, swipe right): Spotify marks those. */
     var queued by mutableStateOf<Set<Int>>(emptySet())
+    /** Who added the song at each place of the queue, when you host a Jam (by place, so the same song twice is told apart). */
+    var addedBy by mutableStateOf<Map<Int, String>>(emptyMap())
+        private set
     /** The queue position that plays before this one (shuffle counted), or -1. */
     var prevIndex by mutableIntStateOf(-1)
     private var fromList by mutableStateOf<Ref?>(null)
@@ -52,9 +55,9 @@ object Now {
     var dragging = false
     private var counted: String? = null
 
-    val onPhone get() = Sonos.active == null && Remote.active == null
+    val onPhone get() = Sonos.active == null && Remote.active == null && !Jam.guest
     // A Sonos group as Spotify names it: the lead room and how many play along ("Marks kamer 2 + 1").
-    val device: String get() = Remote.active?.name ?: Sonos.active?.let { s -> Sonos.members.size.takeIf { it > 1 }?.let { "${s.name} + ${it - 1}" } ?: s.name } ?: PHONE
+    val device: String get() = Jam.host?.let(Jam::title) ?: Remote.active?.name ?: Sonos.active?.let { s -> Sonos.members.size.takeIf { it > 1 }?.let { "${s.name} + ${it - 1}" } ?: s.name } ?: PHONE
     /** The player here, for [Remote], which moves it along with the phone that plays. */
     val player: Player? get() = controller
 
@@ -63,6 +66,8 @@ object Now {
 
     /** Back to the phone: the speaker stops and the song continues here from where it was. */
     fun backToPhone() {
+        // Out of a Jam: the host's music plays on there, yours waits here, paused.
+        if (Jam.guest) return Jam.leave()
         if (Remote.active != null) return Remote.release()
         // From a taken-over speaker: it plays on, and your own song is back here, paused (as on the Mac).
         if (Sonos.following) return Sonos.letGo()
@@ -101,7 +106,7 @@ object Now {
             queue = media.map { m -> Lib.item(m.mediaId) ?: placeholder(m) }
         }
         index = c.currentMediaItemIndex.coerceIn(0, (media.size - 1).coerceAtLeast(0))
-        playing = if (Sonos.active != null) Sonos.playing else if (Remote.active != null) Remote.playing else c.playWhenReady && c.playbackState != Player.STATE_ENDED && c.playbackState != Player.STATE_IDLE
+        playing = if (Jam.guest) Jam.playing else if (Sonos.active != null) Sonos.playing else if (Remote.active != null) Remote.playing else c.playWhenReady && c.playbackState != Player.STATE_ENDED && c.playbackState != Player.STATE_IDLE
         // Taken over, shuffle and repeat are the speaker's own (its PlayMode), not those of your queue that waits.
         shuffle = if (Follow.on) Follow.shuffle else c.shuffleModeEnabled
         repeat = if (Follow.on) Follow.repeat else c.repeatMode
@@ -109,6 +114,7 @@ object Now {
         upNext = if (Follow.on) emptyList() else order(c)
         prevIndex = c.previousMediaItemIndex
         queued = if (Follow.on) emptySet() else media.indices.filter { media[it].mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true }.toSet()
+        addedBy = if (Follow.on) emptyMap() else media.indices.mapNotNull { i -> media[i].mediaMetadata.extras?.getString(JamHost.EXTRA_BY)?.let { i to it.substringAfter('\t') } }.toMap()
         autoplay(c)
         measureAhead()
         // A new song goes to the speaker first, so the position read next is already the new song's start.
@@ -177,6 +183,14 @@ object Now {
     fun tick() {
         val c = controller ?: return
         if (dragging) return
+        // In a Jam the host plays and counts the listens; here only where it is.
+        if (Jam.guest) {
+            playing = Jam.playing
+            millis = Jam.positionMs()
+            val d = Jam.song?.d ?: 0L
+            position = if (d > 0) (millis.toFloat() / d).coerceIn(0f, 1f) else 0f
+            return
+        }
         if (Remote.active != null) {
             playing = Remote.playing
             millis = Remote.positionMs
@@ -216,6 +230,8 @@ object Now {
     }
 
     fun play(c: Collection, at: Int, shuffled: Boolean = false) {
+        // In a Jam a song you tap goes into the Jam's queue, as Spotify's.
+        if (Jam.guest) { c.items.getOrNull(at.coerceAtLeast(0))?.let(Jam::add); return }
         val ctl = controller ?: return
         if (c.items.isEmpty()) return
         // Your own music while a speaker was taken over: it plays on that speaker (Mark).
@@ -233,6 +249,7 @@ object Now {
 
     fun toggle() {
         // A speaker or the other phone shows the tap at once (the button doesn't wait for their answer).
+        if (Jam.guest) { Jam.toggle(); playing = Jam.playing; return }
         if (Sonos.active != null) { Sonos.toggle(); playing = Sonos.playing; return }
         if (Remote.active != null) { Remote.toggle(); playing = Remote.playing; return }
         val c = controller ?: return
@@ -255,11 +272,12 @@ object Now {
     /** The song before, always (a swipe on the cover), not the start of this one. */
     fun previousTrack() { if (Follow.on) Follow.skip(false, always = true) else controller?.seekToPreviousMediaItem() }
     fun seek(share: Float) {
+        if (Jam.guest) { Jam.song?.let { Jam.seek((share * it.d).toLong()) }; return }
         if (Remote.active != null) { item?.let { Remote.seek((share * (Remote.durationMs.takeIf { d -> d > 0 } ?: it.track.seconds * 1000L)).toLong()) }; return }
         if (Sonos.active != null) { item?.let { Sonos.seek((share * (Sonos.durationMs.takeIf { d -> d > 0 } ?: it.track.seconds * 1000L)).toLong()) }; return }
         controller?.let { if (it.duration > 0) it.seekTo((share * it.duration).toLong()) }
     }
-    fun seekMs(ms: Long) { if (Remote.active != null) Remote.seek(ms) else if (Sonos.active != null) Sonos.seek(ms) else controller?.seekTo(ms) }
+    fun seekMs(ms: Long) { if (Jam.guest) Jam.seek(ms) else if (Remote.active != null) Remote.seek(ms) else if (Sonos.active != null) Sonos.seek(ms) else controller?.seekTo(ms) }
     /**
      * The speaker went on to another song of its queue by itself: the paused player here goes to that song too (the
      * first time it comes next, else the nearest), so the screens and Back to phone are right. False when it isn't here.
@@ -340,7 +358,18 @@ object Now {
      * Add to queue as Spotify does it: the songs play right after this one, after what was queued before them, and
      * before the rest of the list. With shuffle on the player is told to keep them there.
      */
+    /** A song a guest added to the Jam you host: after the songs already queued, with who added it (gid and name). */
+    fun addFromJam(item: Item, gid: String, who: String) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return play(listCollection(listOf(item)), 0)
+        var at = c.currentMediaItemIndex + 1
+        while (at < c.mediaItemCount && c.getMediaItemAt(at).mediaMetadata.extras?.getBoolean(PlaybackService.QUEUED) == true) at++
+        c.addMediaItems(at, listOf(media(item, queued = true, by = "$gid\t$who")))
+        if (c.shuffleModeEnabled) shuffleCommand(c, PlaybackService.FRONT, Bundle().apply { putInt("start", at); putInt("count", 1) })
+    }
+
     fun addToQueue(items: List<Item>) {
+        if (Jam.guest) { items.forEach(Jam::add); return }
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(listCollection(items), 0)
         var at = c.currentMediaItemIndex + 1
@@ -399,7 +428,7 @@ object Now {
     fun liked(i: Item) = Lib.isLiked(i)
     fun toggleLike(i: Item) = Lists.like(i, !liked(i))
 
-    private fun media(i: Item, queued: Boolean = false): MediaItem {
+    private fun media(i: Item, queued: Boolean = false, by: String? = null): MediaItem {
         val art: Uri? = when (val c = i.album.cover) { is Uri -> c; is String -> c.toUri(); else -> null }
         return MediaItem.Builder()
             .setMediaId(i.key)
@@ -408,7 +437,7 @@ object Now {
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(i.track.title).setArtist(i.track.artistLine()).setAlbumTitle(i.album.title)
                     .setAlbumArtist(i.album.artist).setArtworkUri(art).setTrackNumber(i.track.number).setIsPlayable(true)
-                    .apply { if (queued) setExtras(Bundle().apply { putBoolean(PlaybackService.QUEUED, true) }) }.build(),
+                    .apply { if (queued) setExtras(Bundle().apply { putBoolean(PlaybackService.QUEUED, true); by?.let { putString(JamHost.EXTRA_BY, it) } }) }.build(),
             )
             .build()
     }
