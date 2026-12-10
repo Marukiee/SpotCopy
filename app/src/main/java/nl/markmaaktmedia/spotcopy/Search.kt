@@ -1,7 +1,10 @@
 package nl.markmaaktmedia.spotcopy
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -196,13 +199,15 @@ private class Index(val artists: List<String>, val albums: List<Album>, val list
         lists.forEach { (ref, name, owner) -> if (ref is Ref.Playlist) add(Entry(Hit.Playlist(ref, name, owner), name, owner, 3, 0)) }
     }
 
-    fun find(query: String, plays: Map<String, Int>): List<Hit> {
+    /** The best 50 for [query]; with [kind] (one of Entry's kinds, from a chip) only that kind. */
+    fun find(query: String, plays: Map<String, Int>, kind: Int? = null): List<Hit> {
         val q = fold(query).trim().replace(spaces, " ")
         if (q.isEmpty()) return emptyList()
         val sq = squash(q)
         val words = q.split(' ')
         val found = ArrayList<Pair<Entry, Int>>()
         for (e in entries) {
+            if (kind != null && e.kind != kind) continue
             val s = e.score(q, sq, words)
             if (s > 0) found += e to s
         }
@@ -211,6 +216,17 @@ private class Index(val artists: List<String>, val albums: List<Album>, val list
             compareByDescending<Pair<Entry, Int>> { it.second }.thenBy { it.first.rank }
                 .thenByDescending { (e) -> if (e.kind == 2) plays[(e.hit as Hit.Song).item.key] ?: 0 else e.plays },
         ).map { it.first.hit }.distinctBy { it.code() }.take(50)
+    }
+
+    /** Which kinds [query] finds anything of, over everything (not only the best 50). */
+    fun kinds(query: String): Set<Int> {
+        val q = fold(query).trim().replace(spaces, " ")
+        if (q.isEmpty()) return emptySet()
+        val sq = squash(q)
+        val words = q.split(' ')
+        val out = HashSet<Int>()
+        for (e in entries) if (e.kind !in out && e.score(q, sq, words) > 0) { out += e.kind; if (out.size == 4) break }
+        return out
     }
 
     companion object {
@@ -223,6 +239,9 @@ private class Index(val artists: List<String>, val albums: List<Album>, val list
             last?.takeIf { it.artists === artists && it.albums === albums && it.lists === lists }
     }
 }
+
+/** The chips over the results, in the Mac's order, with the kind of [Entry] each one shows. */
+private val CHIPS = listOf("Songs" to 2, "Albums" to 1, "Artists" to 0, "Playlists" to 3)
 
 private fun Hit.code() = when (this) {
     is Hit.Artist -> "artist:$name"
@@ -267,12 +286,20 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
         if (value?.albums !== albums || value?.artists !== artists || value?.lists !== lists) value = withContext(Dispatchers.Default) { Index.of(artists, albums, lists) }
     }
     var shown by remember { mutableStateOf("" to emptyList<Hit>()) }
-    LaunchedEffect(query, index) {
+    // Spotify's chips over the results: one kind at a time, tapped again (or the cross) for everything again.
+    var filter by rememberSaveable { mutableStateOf(-1) }
+    // Which kinds the words find at all: a kind with nothing found has no chip (as the Mac).
+    var kinds by remember { mutableStateOf(emptySet<Int>()) }
+    LaunchedEffect(query, index, filter) {
         val ix = index ?: return@LaunchedEffect
-        if (query.isBlank()) { shown = query to emptyList(); return@LaunchedEffect }
+        if (query.isBlank()) { shown = query to emptyList(); filter = -1; return@LaunchedEffect }
         if (shown.first.isNotBlank()) delay(60)
         val plays = Store.songPlays.toMap()
-        shown = query to withContext(Dispatchers.Default) { ix.find(query, plays) }
+        val (found, hits) = withContext(Dispatchers.Default) {
+            ix.kinds(query) to ix.find(query, plays, CHIPS.getOrNull(filter)?.second)
+        }
+        kinds = CHIPS.indices.filter { i -> CHIPS[i].second in found || i == filter }.toSet()
+        shown = query to hits
     }
     val hits = shown.second
     val settled = shown.first == query
@@ -303,6 +330,19 @@ fun FindScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, ope
                 )
             }
             if (query.isNotEmpty()) Box(Modifier.size(44.dp).press(0.9f) { onQuery("") }, contentAlignment = Alignment.Center) { Icon(G.Close, 15.dp) }
+        }
+        if (query.isNotBlank() && kinds.isNotEmpty()) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp).height(32.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Fold(filter >= 0) { ClearChip { filter = -1 } }
+                CHIPS.forEachIndexed { i, (label, _) ->
+                    Fold(i in kinds && (filter < 0 || filter == i)) { Chip(label, selected = filter == i) { filter = if (filter == i) -1 else i } }
+                }
+            }
+            LaunchedEffect(filter) { results.scrollToItem(0) }
         }
         // The keyboard's height is read while laying out, not composing, so its slide doesn't redo the whole screen.
         val ime = WindowInsets.ime.asPaddingValues()

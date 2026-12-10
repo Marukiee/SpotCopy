@@ -117,3 +117,47 @@ object Listening {
         }
     }
 }
+
+/**
+ * Tells the server what plays now, as the Mac does, so Navidrome's Now playing (and apps that read it) show it: at a new
+ * song, at play and pause, and every 30 s while it plays and the player is on screen. Only songs the server has, never in
+ * a private session, and never a listen: that stays [Scrobbles]. Servers without the report get the older call.
+ */
+object PlayingReport {
+    private const val EVERY = 30_000L
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private var key: String? = null
+    private var playing = false
+    private var last = 0L
+    /** The login the report was found missing on: then only the older call, until another login. */
+    private var unknownOn: String? = null
+
+    fun update(songKey: String?, isPlaying: Boolean, positionMs: Long) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val before = key
+        val wasPlaying = playing
+        val state = when {
+            songKey != before -> if (songKey == null) "stopped" else if (isPlaying) "starting" else null
+            isPlaying != wasPlaying -> if (isPlaying) "playing" else "paused"
+            isPlaying && now - last >= EVERY -> "playing"
+            else -> null
+        }
+        key = songKey
+        playing = isPlaying
+        state ?: return
+        last = now
+        val song = (if (state == "stopped") before else songKey) ?: return
+        if (Prefs.privateOn || !Navidrome.connected) return
+        val id = (if (song.startsWith("nd:")) song else Lib.item(song)?.let(Lib::onServer)?.key)?.removePrefix("nd:") ?: return
+        val position = if (state == "starting") 0L else positionMs.coerceAtLeast(0)
+        val login = "${Navidrome.server}|${Navidrome.user}"
+        scope.launch {
+            if (unknownOn != login) when (Navidrome.reportPlayback(id, position, state)) {
+                Navidrome.Report.Done, Navidrome.Report.Later -> return@launch
+                Navidrome.Report.Unknown -> unknownOn = login
+            }
+            // The older call only knows "this plays now": at a new song and when it plays again, not every 30 s.
+            if (state == "starting" || (state == "playing" && !wasPlaying)) Navidrome.nowPlaying(id)
+        }
+    }
+}

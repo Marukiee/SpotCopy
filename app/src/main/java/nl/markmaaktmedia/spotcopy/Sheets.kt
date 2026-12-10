@@ -691,6 +691,8 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
                 }
             }
             SleepRow { done(); Ask.open = Ask.Kind.Sleep }
+            // What the file is and where it sits, as the Mac's Song Info (not in Spotify's menu, so after its rows).
+            if (item.album.id != "?") MenuRow(G.SetAbout, "Song info") { done(); Ask.open = Ask.Kind.SongInfo(item.key) }
             // Spotify's last row: a radio made from this song (only for a song the library knows, else its page is empty).
             if (Lib.item(item.key) != null) MenuRow(G.Radio, "Go to song radio") { done(); open(Ref.Radio(item.key, song = true)) }
         } else if (list != null) {

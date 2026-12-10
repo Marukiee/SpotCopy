@@ -6,6 +6,9 @@ Serves the albums tools/sample_music.py put in build/sample-music/server, with t
 An emulator reaches it at 10.0.2.2:4533. Stars and playlists can be changed, in memory only (gone on restart);
 every change is printed. Scrobbles are kept in memory too (play count and when), printed, and show in the songs'
 playCount and played. Anything else that writes is refused.
+Playback reports (reportPlayback, what plays now) are printed. FAKE_NAVIDROME_OLD=1 acts as a server without that call.
+FAKE_GRAVATAR=1 sends getAvatar on to a pretend Gravatar (a sample cover), as Navidrome does with Gravatar on; without it,
+getAvatar sends a stand-in, as Navidrome does by default.
 """
 import hashlib, json, os, sys, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +43,7 @@ for n, a in enumerate(a for a in json.load(open(os.path.join(ROOT, "tools/sample
                        duration=sum(s["duration"] for s in songs), created=created, year=int(a["year"]), genre=a["genre"], song=songs))
 
 
+AVATAR = os.path.join(COVERS, sorted(f for f in os.listdir(COVERS) if f.endswith(".jpg"))[0])
 STARS = {}       # song id -> ISO date
 PLAYLISTS = {}   # id -> dict(name, songs=[song ids], changed)
 NEXT = [1]
@@ -102,6 +106,10 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         name = url.path.rsplit("/", 1)[-1].removesuffix(".view")
+        if url.path.startswith("/fakegravatar/"):
+            # Gravatar: with d=404 an email without a picture gives 404; this pretend one always has one.
+            print(f"gravatar asked, d={q.get('d')}", flush=True)
+            return self.file(AVATAR, "image/jpeg")
         if q.get("u") != USER or q.get("t") != hashlib.md5((PASSWORD + q.get("s", "")).encode()).hexdigest():
             return self.error(40, "Wrong username or password")
         if name == "ping":
@@ -162,6 +170,27 @@ class Handler(BaseHTTPRequestHandler):
         if name == "deletePlaylist":
             PLAYLISTS.pop(q.get("id"), None)
             print(f"deletePlaylist {q.get('id')}", flush=True)
+            return self.reply({})
+        if name == "getSong":
+            sid = q.get("id")
+            if sid not in SONGS: return self.error(70, "Song not found")
+            song, path = SONGS[sid]
+            return self.reply({"song": dict(song, bitRate=192, samplingRate=44100,
+                                            path=f"{song['artist']}/{song['album']}/{os.path.basename(path)}")})
+        if name == "getAvatar":
+            if os.environ.get("FAKE_GRAVATAR") == "1":
+                host = self.headers.get("Host", f"127.0.0.1:{PORT}")
+                self.send_response(302)
+                self.send_header("Location", f"http://{host}/fakegravatar/avatar/0123abcd?s={q.get('size', '80')}&d=mp")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            return self.file(AVATAR, "image/jpeg")
+        if name == "reportPlayback" and os.environ.get("FAKE_NAVIDROME_OLD") != "1":
+            sid = q.get("mediaId")
+            if sid not in SONGS: return self.error(70, "Song not found")
+            print(f"report {q.get('state')} {SONGS[sid][0]['title']} at {int(q.get('positionMs', 0)) // 1000} s"
+                  f" (ignoreScrobble={q.get('ignoreScrobble')})", flush=True)
             return self.reply({})
         if name == "scrobble":
             sid = q.get("id")

@@ -104,11 +104,15 @@ fun ArtView(art: Art, size: Dp, radius: Dp = 4.dp, modifier: Modifier = Modifier
     }
 }
 
-/** The round letter for the person whose library this is. */
+/**
+ * The round letter for the person whose library this is, or their photo from the server when they have one (as the Mac);
+ * the letter stays under it until the photo has loaded, and when it can't.
+ */
 @Composable
-fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter, scale: Float = 0.45f) {
+fun Avatar(size: Dp = 32.dp, letter: String = Lib.userLetter, scale: Float = 0.45f, photo: String? = Navidrome.photo) {
     Box(Modifier.size(size).clip(CircleShape).background(Color(0xFFF59B4C)), contentAlignment = Alignment.Center) {
         Txt(letter, size.value * scale, color = Color(0xFF121212), weight = Bold)
+        if (photo != null) coil.compose.AsyncImage(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
@@ -480,8 +484,9 @@ fun OwnerMark(c: Collection, size: Dp) {
     when {
         c.album != null -> Cover(Lib.cover(c.album.artist) ?: c.album.cover, size, size / 2)
         c.owner == "SpotCopy" -> AppMark(size)
-        // As Spotify's: always a capital, and a little larger in the round.
-        else -> Avatar(size, c.owner.take(1).uppercase(), scale = 0.55f)
+        // As Spotify's: always a capital, and a little larger in the round; your own lists show your photo.
+        else -> Avatar(size, c.owner.take(1).uppercase(), scale = 0.55f,
+            photo = Navidrome.photo.takeIf { c.owner.equals(Navidrome.user, ignoreCase = true) || (Store.name.isNotBlank() && c.owner == Store.name) })
     }
 }
 

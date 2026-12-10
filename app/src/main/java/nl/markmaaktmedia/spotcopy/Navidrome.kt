@@ -93,7 +93,25 @@ object Navidrome {
         if (connected) return
         val (url, u, ts) = Store.navidrome() ?: return
         server = url; user = u; token = ts.first; salt = ts.second
+        photo = Store.text(PHOTO).ifEmpty { null }
         scope.launch { load(); refresh() }
+        scope.launch { keepPhoto() }
+    }
+
+    /** The account's photo (Gravatar through Navidrome), or null for the letter; kept, so it shows at once next time. */
+    var photo by mutableStateOf<String?>(null)
+        private set
+    private const val PHOTO = "account.photo"
+
+    /** Asks for the photo again; keeps the last one when the server can't be asked now. */
+    private suspend fun keepPhoto() {
+        if (Prefs.offline) return
+        val asked = server
+        val found = photo().getOrElse { return }
+        // Not the photo of an account that was signed out meanwhile.
+        if (server != asked) return
+        photo = found
+        Store.setText(PHOTO, found ?: "")
     }
 
     /** Log in; gives back what went wrong in words, or null when it worked. */
@@ -112,6 +130,7 @@ object Navidrome {
         }
         server = base; user = username; token = t; salt = s
         Store.saveNavidrome(base, username, t, s)
+        keepPhoto()
         refresh()
         return null
     }
@@ -121,6 +140,8 @@ object Navidrome {
         retry?.cancel()
         saved?.delete()
         server = null; user = ""; token = ""; salt = ""
+        photo = null
+        Store.setText(PHOTO, "")
         albums = emptyList()
         starred = emptyMap()
         playlists = emptyList()
@@ -356,6 +377,57 @@ object Navidrome {
         if (code in 40..59) Sent.Later else Sent.Refused
     }
 
+    /** One song as the server has it (its file type, bit rate, sample rate and path), or null. Reads only. */
+    suspend fun song(id: String): JSONObject? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching { get(base, user, token, salt, "getSong", "id" to id)?.optJSONObject("song") }.getOrNull()
+    }
+
+    /** What telling the server what plays came to: taken, a call this server doesn't know (an older one), or no answer. */
+    enum class Report { Done, Unknown, Later }
+
+    /**
+     * Tells the server what plays now and where (OpenSubsonic reportPlayback), for its Now playing list, as the Mac does.
+     * Never counts a listen (ignoreScrobble): that stays the scrobble's job.
+     */
+    suspend fun reportPlayback(id: String, positionMs: Long, state: String): Report = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext Report.Later
+        val answer = try {
+            get(base, user, token, salt, "reportPlayback", "mediaId" to id, "mediaType" to "song", "positionMs" to "$positionMs",
+                "state" to state, "playbackRate" to "1.0", "ignoreScrobble" to "true")
+        } catch (e: Exception) { return@withContext Report.Later }
+        when {
+            answer?.optString("status") == "ok" -> Report.Done
+            // A login that stopped working says nothing about the call itself.
+            (answer?.optJSONObject("error")?.optInt("code") ?: 0) in 40..59 -> Report.Later
+            else -> Report.Unknown
+        }
+    }
+
+    /** The older way to show what plays now (a scrobble that is no submission), for servers without the report. */
+    suspend fun nowPlaying(id: String) = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext
+        runCatching { get(base, user, token, salt, "scrobble", "id" to id, "submission" to "false") }
+    }
+
+    /**
+     * The account's photo, only a real one: Navidrome sends a stand-in of its own unless its admin turned on Gravatar, and
+     * then sends you on to the Gravatar of the account's email. That address is asked again with d=404, so an email without
+     * a picture gives none rather than Gravatar's logo (as the Mac). Null inside when there is none; a failure when there was
+     * no answer. Reads only.
+     */
+    private suspend fun photo(): Result<String?> = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext Result.failure(IllegalStateException("signed out"))
+        runCatching {
+            val asked = url(base, user, token, salt, "getAvatar", "username" to user, "size" to "256")
+            val final = http.newCall(Request.Builder().url(asked).build()).execute().use { it.request.url }
+            val picture = gravatarOf(final) ?: return@runCatching null
+            http.newCall(Request.Builder().url(picture).build()).execute().use { r ->
+                picture.toString().takeIf { r.code == 200 && r.body.contentType()?.type == "image" }
+            }
+        }
+    }
+
     /**
      * The artists the server finds alike an artist (Navidrome asks Last.fm), only ones in the library, most alike first;
      * null when it can't be asked. Reads only.
@@ -518,6 +590,15 @@ object Navidrome {
     }
 
     private fun md5(s: String) = MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Where getAvatar ended up, as the picture to ask for: null when the server answered itself (its own stand-in), else the
+ * address it sent you on to (Gravatar) with d=404, so an email without a picture gives no picture at all.
+ */
+internal fun gravatarOf(final: HttpUrl): HttpUrl? {
+    if (final.pathSegments.lastOrNull()?.removeSuffix(".view") == "getAvatar") return null
+    return final.newBuilder().removeAllQueryParameters("d").addQueryParameter("d", "404").build()
 }
 
 /** A playlist on the Navidrome server: its songs as keys ("nd:<id>"), in order. */
