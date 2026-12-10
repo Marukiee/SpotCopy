@@ -331,8 +331,15 @@ final class SonosFollower {
     }
 }
 
-extension Song {
-    /// A song a taken-over speaker plays that is not in the library: nothing to like, save or go to, and never sent to
-    /// Navidrome.
-    var isFromSpeaker: Bool { id.hasPrefix("sonos:") }
+extension SonosFollower: Followed {
+    var followedName: String { SonosOutput.shared.followedName ?? "The speaker" }
+
+    var emptyQueue: (title: String, text: String) {
+        let room = followedName
+        switch source {
+        case .spotify?: return ("\(room) plays Spotify", "Spotify keeps its queue in the Spotify app.")
+        case .radio?, .tv?, .lineIn?, .other?: return ("No queue on \(room)", "\(source?.name ?? "This") plays here without a queue.")
+        case .queue?, nil: return ("Nothing next on \(room)", "The app that plays here has no more songs in its queue.")
+        }
+    }
 }

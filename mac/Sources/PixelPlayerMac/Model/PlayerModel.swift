@@ -239,23 +239,23 @@ final class PlayerModel {
     }
 
     /// Shuffle and repeat as the buttons show them: a speaker taken over shows its own.
-    var shownShuffle: Bool { SonosFollower.shared.active ? SonosFollower.shared.playMode?.shuffle == true : shuffle }
+    var shownShuffle: Bool { Following.active ? Following.current?.playMode?.shuffle == true : shuffle }
     var shownRepeat: RepeatMode {
-        guard SonosFollower.shared.active else { return repeatMode }
-        return switch SonosFollower.shared.playMode?.repeatMode { case .all?: .all; case .one?: .one; default: .off }
+        guard let followed = Following.current else { return repeatMode }
+        return switch followed.playMode?.repeatMode { case .all?: .all; case .one?: .one; default: .off }
     }
 
     /// Add to queue. While a speaker is taken over its queue is the other app's, and the speaker would never play songs
     /// put here: they are not added, and a notice says why.
     func addToQueue(_ songs: [Song]) {
-        if followedNotice({ "\($0) plays another app\u{2019}s queue. Play your own music there to add songs." }) { return }
+        if followedNotice({ "\($0) plays its own queue. Play your own music there to add songs." }) { return }
         userQueue.append(contentsOf: songs)
     }
 
     /// While a speaker is taken over: shows the notice made with the speaker's name and says so, else false.
     private func followedNotice(_ text: (String) -> String) -> Bool {
-        guard SonosFollower.shared.active else { return false }
-        notice = text(SonosOutput.shared.followedName ?? "The speaker")
+        guard let followed = Following.current else { return false }
+        notice = text(followed.followedName)
         return true
     }
 
@@ -295,7 +295,7 @@ final class PlayerModel {
     /// a speaker taken over (it plays its own queue). True when it put songs in.
     @discardableResult func fillAutoplay() -> Bool {
         guard autoplay, repeatMode == .off, !current.id.isEmpty, userQueue.isEmpty, upNext.isEmpty, !queueToRestore,
-              !SonosFollower.shared.active else { return false }
+              !Following.active else { return false }
         let played = Library.shared.isSample ? [] : Playback.shared.history.suffix(300).map(\.id)
         // Never the song that plays now, also not in a library so small that everything else played already.
         let songs = Library.shared.autoplay(seeds: autoplaySeeds.isEmpty ? [current.id] : autoplaySeeds,
@@ -354,7 +354,7 @@ final class PlayerModel {
     var duration: Double { Double(current.seconds) }
 
     var groupName: String {
-        if let phone = RemoteController.shared.active { return phone.name }
+        if let phone = RemoteController.shared.active ?? PhoneFollower.shared.phone { return phone.name }
         if let speakers = SonosOutput.shared.groupName { return speakers }
         let names = Library.shared.isSample ? Sample.rooms.filter { group.contains($0.id) }.map(\.name) : []
         if names.isEmpty { return "This Mac" }
@@ -471,7 +471,7 @@ final class PlayerModel {
     /// Remembers the song, the place in it and the queue, so the player is never empty when the app opens again.
     func saveNowPlaying() {
         // While a speaker is taken over its song is not yours to come back to: what was saved before stays.
-        guard !Library.shared.isSample, !current.id.isEmpty, !SonosFollower.shared.active else { return }
+        guard !Library.shared.isSample, !current.id.isEmpty, !Following.active else { return }
         let saved = Saved(id: current.id, position: position, userQueue: userQueue.map(\.id), upNext: upNext.prefix(300).map(\.id),
                           playingFrom: playingFrom, song: current, route: playingRoute?.key,
                           autoplay: Array(autoplayIDs), seeds: Array(autoplaySeeds.prefix(500)))

@@ -172,6 +172,8 @@ final class SonosOutput {
     /// without changing its queue, until you pick your own music. As Spotify's Connect, what played here or on our other
     /// speakers stops.
     func keepPlaying(_ block: Block) {
+        // A phone followed lets go first, so the Mac's own music is what waits.
+        PhoneFollower.shared.stop(restore: true)
         if sample {
             model.group = Set(block.rooms.map(\.id))
             SonosFollower.shared.start(block, now: Self.sampleNowPlaying[block.id], live: false)
@@ -439,8 +441,9 @@ final class SonosOutput {
     }
 
     private func start(_ target: Target, controller: SonosController) {
-        // Another speaker while one was taken over: your own music goes there.
+        // Another speaker while one was taken over (or a phone followed): your own music goes there.
         SonosFollower.shared.stop(restore: true)
+        PhoneFollower.shared.stop(restore: true)
         guard !model.current.id.isEmpty else { note = "Play a song first."; pending = [:]; return }
         model.refreshFromLibrary()
         // The speaker fetches the music from Navidrome. Without the server's copy of the song that plays it would skip
@@ -522,6 +525,7 @@ final class SonosOutput {
     /// Back to this Mac: the speakers pause and the Mac plays on from the same spot.
     func backToMac() {
         SonosFollower.shared.stop(restore: true)
+        PhoneFollower.shared.stop(restore: true)
         guard let controller, controlsPlayback else { return }
         let playing = model.isPlaying
         Task {

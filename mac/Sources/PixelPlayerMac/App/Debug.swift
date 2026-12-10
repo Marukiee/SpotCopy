@@ -170,17 +170,28 @@ enum Debug {
                 + "current=\(model.current.title) currentID=\(model.current.id) next=\(model.upNext.map { $0.title + "#" + $0.id }.joined(separator: " | ")) "
                 + "shuffle=\(model.shownShuffle) repeat=\(model.shownRepeat.rawValue) userQueue=\(model.userQueue.count) notice=\(model.notice ?? "")"
             try? line.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "keepphone":
+            // `keepphone:<name>` follows that phone (PP_REMOTE_TCP lists it) as Keep playing this does, `phonestate:<name>`
+            // writes what Connect sees of it and what the player shows.
+            RemoteController.shared.refreshPhones()
+            if let phone = RemoteController.shared.phones.first(where: { $0.name == value }) { PhoneFollower.shared.start(phone) }
+        case "phonestate":
+            let phones = RemoteController.shared.phones
+            let lines = phones.map { phone in "\(phone.name): own=\(PhoneWatch.shared.seen[phone.id]?.canOwn ?? false) now=\(PhoneWatch.shared.nowPlaying(phone)?.line ?? "-")" }
+            let line = lines.joined(separator: "; ") + " following=\(PhoneFollower.shared.phone?.name ?? "-") current=\(model.current.title)#\(model.current.id) "
+                + "playing=\(model.isPlaying) next=\(model.upNext.map { $0.title + "#" + $0.id }.joined(separator: " | ")) notice=\(model.notice ?? "")"
+            try? line.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "qmove":
             // `qmove:<title>:<title it goes before, or end>` drags a song of the queue, `qremove:<title>` removes one,
             // `qclear` is Clear queue: on a speaker taken over they change the speaker's queue.
             if let song = model.upNext.first(where: { $0.title == value }) {
                 let target = parts.count > 2 ? model.upNext.first(where: { $0.title == parts[2] }) : nil
-                if SonosFollower.shared.active { SonosFollower.shared.move(song.id, before: target?.id) }
+                Following.current?.move(song.id, before: target?.id)
             }
         case "qremove":
-            if let song = model.upNext.first(where: { $0.title == value }), SonosFollower.shared.active { SonosFollower.shared.remove(song.id) }
+            if let song = model.upNext.first(where: { $0.title == value }) { Following.current?.remove(song.id) }
         case "qclear":
-            if SonosFollower.shared.active { SonosFollower.shared.clear() }
+            Following.current?.clear()
         case "clearqueue":
             model.userQueue = []
             model.upNext = []

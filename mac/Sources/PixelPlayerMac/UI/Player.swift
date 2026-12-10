@@ -90,8 +90,8 @@ struct PlayerSideButtons: View {
             BarIcon(symbol: "list.bullet", label: "Up Next", active: model.showQueue) {
                 withAnimation(Motion.panel) { model.showQueue.toggle() }
             }
-            BarIcon(symbol: RemoteController.shared.isActive ? "device.phone" : "hifispeaker", label: "Connect · \(model.groupName)", active: model.showDevices || !model.group.isEmpty || RemoteController.shared.isActive || SonosOutput.shared.controlsPlayback
-                        || SonosFollower.shared.active, open: model.showDevices) {
+            BarIcon(symbol: RemoteController.shared.isActive || PhoneFollower.shared.active ? "device.phone" : "hifispeaker", label: "Connect · \(model.groupName)", active: model.showDevices || !model.group.isEmpty || RemoteController.shared.isActive || SonosOutput.shared.controlsPlayback
+                        || Following.active, open: model.showDevices) {
                 withAnimation(Motion.panel) { model.showDevices.toggle() }
             }
             if volume { BarVolume().padding(.horizontal, 4) }
@@ -494,11 +494,11 @@ struct QueueInspector: View {
                 BarMenu(symbol: "ellipsis", label: "More") {
                     [
                         // A speaker taken over: not shuffled from here; Clear queue takes what comes after on the speaker.
-                        .item("Shuffle Up Next", icon: .svg("shuffle"), disabled: model.upNext.count < 2 || SonosFollower.shared.active) {
+                        .item("Shuffle Up Next", icon: .svg("shuffle"), disabled: model.upNext.count < 2 || Following.active) {
                             withAnimation(Motion.panel) { model.upNext.shuffle() }
                         },
                         .item("Clear queue", icon: .svg("trash"), disabled: model.userQueue.isEmpty && model.upNext.isEmpty) {
-                            if SonosFollower.shared.active { SonosFollower.shared.clear(); return }
+                            if let followed = Following.current { followed.clear(); return }
                             withAnimation(Motion.panel) { model.userQueue = []; model.upNext = [] }
                         },
                     ]
@@ -540,7 +540,7 @@ struct QueueInspector: View {
                 if !model.upNext.isEmpty {
                     // Autoplay's songs come under Next up, as in Spotify, not under the list that ended; so does the queue
                     // of a speaker taken over, whose list has no name here.
-                    QueueHeading(text: SonosFollower.shared.active || model.playingFrom.isEmpty || model.autoplaying ? "Next up" : "Next from: \(model.playingFrom)")
+                    QueueHeading(text: Following.active || model.playingFrom.isEmpty || model.autoplaying ? "Next up" : "Next from: \(model.playingFrom)")
                     ForEach(model.upNext) { song in
                         // On a speaker taken over a move or removal goes to the speaker's own queue (SonosFollower).
                         QueueRow(song: song, remove: { remove(song, from: \.upNext) })
@@ -552,8 +552,8 @@ struct QueueInspector: View {
                     dropEnd("next:end", list: \.upNext)
                 }
                 if model.userQueue.isEmpty && model.upNext.isEmpty {
-                    if SonosFollower.shared.active {
-                        followedEmpty
+                    if let followed = Following.current {
+                        QueueEmpty(symbol: "queue", title: followed.emptyQueue.title, text: followed.emptyQueue.text)
                     } else {
                         QueueEmpty(symbol: "queue", title: "Add to your queue",
                                    text: "Tap \u{2018}Add to queue\u{2019} from a track\u{2019}s menu to see it here", findButton: true)
@@ -575,20 +575,6 @@ struct QueueInspector: View {
         .animation(Motion.panel, value: model.upNext)
     }
 
-    /// Nothing to come on a speaker taken over: said by what it plays, since Add to queue can't fill it from here.
-    @ViewBuilder private var followedEmpty: some View {
-        let room = SonosOutput.shared.followedName ?? "The speaker"
-        switch SonosFollower.shared.source {
-        case .spotify?:
-            QueueEmpty(symbol: "queue", title: "\(room) plays Spotify", text: "Spotify keeps its queue in the Spotify app.")
-        case .radio?, .tv?, .lineIn?, .other?:
-            QueueEmpty(symbol: "queue", title: "No queue on \(room)",
-                       text: "\(SonosFollower.shared.source?.name ?? "This") plays here without a queue.")
-        case .queue?, nil:
-            QueueEmpty(symbol: "queue", title: "Nothing next on \(room)", text: "The app that plays here has no more songs in its queue.")
-        }
-    }
-
     /// A dragged song lands before the song it was dropped on, in that part of the queue, or at its end.
     private func move(_ payload: String?, before target: Song?, in list: ReferenceWritableKeyPath<PlayerModel, [Song]>) -> Bool {
         dropTarget = nil
@@ -598,8 +584,8 @@ struct QueueInspector: View {
         // Let go on itself: nothing moves, but the drop counts, so the label goes at once.
         if id == target?.id { return true }
         // A speaker taken over: the speaker's queue changes, and the app that filled it follows.
-        if SonosFollower.shared.active {
-            SonosFollower.shared.move(id, before: target?.id)
+        if let followed = Following.current {
+            followed.move(id, before: target?.id)
             return true
         }
         guard let song = model[keyPath: from].first(where: { $0.id == id }) else { return false }
@@ -627,7 +613,7 @@ struct QueueInspector: View {
     }
 
     private func remove(_ song: Song, from list: ReferenceWritableKeyPath<PlayerModel, [Song]>) {
-        if SonosFollower.shared.active, list == \PlayerModel.upNext { SonosFollower.shared.remove(song.id); return }
+        if let followed = Following.current, list == \PlayerModel.upNext { followed.remove(song.id); return }
         withAnimation(Motion.panel) { model[keyPath: list].removeAll { $0.id == song.id } }
     }
 

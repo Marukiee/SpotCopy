@@ -130,6 +130,9 @@ final class RemoteController {
 
     func connect(_ phone: RemotePhone) {
         guard phone != active, !Library.shared.isSample else { return }
+        // A phone followed lets go first (Play my music here), and the link that only looked makes way for this one.
+        PhoneFollower.shared.stop(restore: true)
+        PhoneWatch.shared.release(phone)
         // One place at a time: speakers that played stop first.
         SonosOutput.shared.stopForOtherOutput()
         // From one phone to another the music carries on.
@@ -389,7 +392,7 @@ final class RemoteController {
             finish(note: "\(name) took over again.")
             lost?.close()
             model.isPlaying = false
-        case .hello, .other:
+        case .hello, .ownQueue, .other:
             break
         }
     }

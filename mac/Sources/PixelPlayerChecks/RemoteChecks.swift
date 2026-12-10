@@ -37,6 +37,30 @@ func remoteChecks() {
     } else { check(false, "queue is JSON") }
     check(RemoteMessage.volume(130).contains(Data("\"v\":100".utf8)), "volume is capped at 100")
 
+    // The phone's own music (PixelPlayer mod.55): what it plays by itself, a window on its queue, and commands for it.
+    check(RemoteMessage.parse(#"{"t":"hello","v":1,"name":"Phone","role":"player","caps":["own"]}"#) == .hello(name: "Phone", role: "player", caps: ["own"]),
+          "own: a hello says the phone can show its own music")
+    check(RemoteMessage.parse(#"{"t":"hello","v":1,"name":"Old","role":"player"}"#) == .hello(name: "Old", role: "player", caps: []), "own: an older phone says nothing of it")
+    if case .state(let s) = RemoteMessage.parse(#"{"t":"state","qid":0,"play":true,"playing":true,"pos":63000,"dur":180000,"own":{"rev":18,"index":2,"song":{"id":"12345","p":"Kestrel Bay/Harbour Days/Gull Song.flac","ti":"Gull Song","ar":"Kestrel Bay","al":"Harbour Days","d":180000}}}"#) {
+        check(s.own?.rev == 18 && s.own?.index == 2 && s.own?.song?.ti == "Gull Song" && s.own?.song?.p == "Kestrel Bay/Harbour Days/Gull Song.flac" && s.own?.song?.d == 180000,
+              "own: a state says what the phone plays by itself")
+    } else { check(false, "own: a state with its own song is read") }
+    if case .state(let s) = RemoteMessage.parse(#"{"t":"state","qid":4,"id":"a"}"#) { check(s.own == nil, "own: none while the controller's queue plays") }
+    if case .ownQueue(let q) = RemoteMessage.parse(#"{"t":"own_queue","rev":18,"index":3,"offset":2,"total":6,"items":[{"id":"a","ti":"A"},{"id":"b","ti":"B"},{"id":"c","ti":"C"},{"ti":"no id"},{"id":7,"ti":"D"}]}"#) {
+        check(q.rev == 18 && q.index == 3 && q.offset == 2 && q.total == 6 && q.items.map(\.id) == ["a", "b", "c", "7"], "own: a queue window, a song without id left out")
+        check(q.ahead.map(\.index) == [4, 5] && q.ahead.map(\.track.id) == ["c", "7"], "own: the songs after the one that plays, with their places")
+    } else { check(false, "own: own_queue is read") }
+    if let json = try? JSONSerialization.jsonObject(with: RemoteMessage.own("move", id: "12345", index: 4, to: 2).dropLast()) as? [String: Any] {
+        check(json["t"] as? String == "own" && json["do"] as? String == "move" && json["id"] as? String == "12345" && json["index"] as? Int == 4 && json["to"] as? Int == 2,
+              "own: a move names the song, its place and where it goes")
+    } else { check(false, "own: a command is JSON") }
+    if let json = try? JSONSerialization.jsonObject(with: RemoteMessage.own("clear").dropLast()) as? [String: Any] {
+        check(json.keys.sorted() == ["do", "t"], "own: clear needs no song")
+    }
+    if let json = try? JSONSerialization.jsonObject(with: RemoteMessage.hello(name: "Mac", session: false).dropLast()) as? [String: Any] {
+        check(json["session"] as? Bool == false && json["queue"] == nil, "own: only looking takes the phone over with nothing")
+    }
+
     // A saved token logs in without the password: the same salt every time, and no password in the URL.
     var config = SubsonicConfig(server: URL(string: "http://music.local:4533")!, user: "listener", password: "")
     config.savedAuth = .make(password: "secret")

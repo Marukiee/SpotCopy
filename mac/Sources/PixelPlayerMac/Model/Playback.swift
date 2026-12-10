@@ -72,19 +72,22 @@ final class Playback {
         endListen()
         model.playOnSpeaker = false
         if remember { model.songStep = 1 }
-        // What a speaker played while it was taken over is not your history.
-        let following = SonosFollower.shared.active
+        // What a speaker or phone played while it was followed is not your history.
+        let following = Following.active
         if remember, !following, model.current.id != "" && model.current.id != song.id { history.append(model.current) }
         model.current = song
         model.position = seconds
-        // A song of your own while a speaker was taken over: it plays there (Mark, 2026-12-02).
-        let followed = following ? SonosFollower.shared.handBack(song) : nil
+        // A song of your own while a speaker was taken over: it plays there (Mark, 2026-12-02). On a phone followed, the
+        // Mac takes the phone over to play it, with your queue (Mark, 2026-12-10).
+        let followed = SonosFollower.shared.active ? SonosFollower.shared.handBack(song) : nil
+        let followedPhone = PhoneFollower.shared.active ? PhoneFollower.shared.handBack() : nil
         guard !Library.shared.isSample else { return }
         // To the top of Recently played (Mark, 2026-12-02).
         ListenHistory.shared.record(song, from: model.historySource(for: song))
         model.saveNowPlaying()
         // On a phone the phone plays; the Mac only tells it what.
         if let followed { SpotifyAppPlayer.shared.stop(); SonosOutput.shared.playMine(on: followed); return }
+        if let followedPhone { SpotifyAppPlayer.shared.stop(); RemoteController.shared.connect(followedPhone); return }
         if RemoteController.shared.controlsPlayback { SpotifyAppPlayer.shared.stop(); RemoteController.shared.userChangedTrack(); return }
         if SonosOutput.shared.controlsPlayback { SpotifyAppPlayer.shared.stop(); SonosOutput.shared.userChangedTrack(); return }
         if song.isSpotify {
@@ -146,7 +149,7 @@ final class Playback {
 
     func setPlaying(_ playing: Bool) {
         guard !Library.shared.isSample else { return }
-        if SonosFollower.shared.active { SonosFollower.shared.setPlaying(playing); updateNowPlaying(); return }
+        if let followed = Following.current { followed.setPlaying(playing); updateNowPlaying(); return }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.setPlaying(playing); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.setPlaying(playing); return }
         if SpotifyAppPlayer.shared.active {
@@ -171,7 +174,7 @@ final class Playback {
         model.position = seconds
         // Control Center shows the new place too when the speakers or a phone play.
         defer { updateNowPlaying() }
-        if SonosFollower.shared.active { SonosFollower.shared.seek(toMs: Int(seconds * 1000)); return }
+        if let followed = Following.current { followed.seek(toMs: Int(seconds * 1000)); return }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.seek(to: seconds); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.seek(toMs: Int(seconds * 1000)); return }
         if SpotifyAppPlayer.shared.active { SpotifyAppPlayer.shared.seek(to: seconds); return }
@@ -185,7 +188,7 @@ final class Playback {
     }
 
     func setVolume(_ value: Double) {
-        if SonosFollower.shared.active { SonosFollower.shared.setVolume(value); return }
+        if let followed = Following.current { followed.setVolume(value); return }
         if RemoteController.shared.controlsPlayback { RemoteController.shared.setVolume(value); return }
         if SonosOutput.shared.controlsPlayback { SonosOutput.shared.setMacVolume(value); return }
         SpotifyAppPlayer.shared.setVolume(value)
@@ -195,8 +198,8 @@ final class Playback {
 
     /// The next song: one the listener queued first, then the rest of the list.
     func next(automatic: Bool = false) {
-        // A speaker taken over goes on with its own queue.
-        if SonosFollower.shared.active { if !automatic { SonosFollower.shared.next() }; return }
+        // A speaker or phone followed goes on with its own queue.
+        if let followed = Following.current { if !automatic { followed.next() }; return }
         // Repeat one: the song that ended starts again; a press on next still goes on.
         if automatic, model.repeatMode == .one, !model.current.id.isEmpty, !model.current.isSpotify {
             start(model.current)
@@ -255,8 +258,8 @@ final class Playback {
 
     /// The listener picked a song further on in the queue: it plays now, and the songs before it count as passed.
     func jump(to id: String) {
-        // A speaker taken over: it plays that song of its own queue.
-        if SonosFollower.shared.active { SonosFollower.shared.playQueued(id); return }
+        // A speaker or phone followed: it plays that song of its own queue.
+        if let followed = Following.current { followed.playQueued(id); return }
         endListen()
         follow(to: id)
         start(model.current)
@@ -264,7 +267,7 @@ final class Playback {
 
     /// Back to the start of the song, or to the one before when it has only just begun.
     func previous() {
-        if SonosFollower.shared.active { SonosFollower.shared.previous(); return }
+        if let followed = Following.current { followed.previous(); return }
         if model.position > 3 || history.isEmpty {
             seek(to: 0)
         } else {
@@ -381,7 +384,7 @@ final class Playback {
     /// plays and up to a hundred to come, with the covers already loaded. A speaker taken over gives its own queue, without
     /// the Mac's history. Returns the place of the song that plays and how many there are.
     private func publishQueue(current: Song) -> (index: Int, count: Int) {
-        let earlier = SonosFollower.shared.active ? [] : Array(history.suffix(10))
+        let earlier = Following.active ? [] : Array(history.suffix(10))
         let upcoming = Array((model.userQueue + model.upNext).prefix(100))
         var seen: [String: Int] = [:]
         var queue: [Int: NowPlayingQueueSource.Entry] = [:]

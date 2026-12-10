@@ -50,11 +50,46 @@ public struct RemoteState: Sendable, Equatable {
     public var playWhenReady: Bool
     public var playing: Bool
     public var volume: Int
+    /// What the phone plays by itself, when it plays its own queue and not the controller's (PixelPlayer mod.55).
+    public var own: RemoteOwn? = nil
+}
+
+/// The song the phone plays from its own queue: `index` counts from 0 in that whole queue, `rev` goes up when the queue
+/// changes (Mark, 2026-12-10: see in Connect what the phone plays by itself, and change its queue).
+public struct RemoteOwn: Sendable, Equatable {
+    public var rev: Int64
+    public var index: Int
+    public var song: RemoteTrack?
+}
+
+/// A window on the phone's own queue: `items` from place `offset` on (up to 20 before the song that plays and 200
+/// after it), `total` songs in all, in playing order.
+public struct RemoteOwnQueue: Sendable, Equatable {
+    public var rev: Int64
+    public var index: Int
+    public var offset: Int
+    public var total: Int
+    public var items: [RemoteTrack]
+
+    public init(rev: Int64, index: Int, offset: Int, total: Int, items: [RemoteTrack]) {
+        self.rev = rev
+        self.index = index
+        self.offset = offset
+        self.total = total
+        self.items = items
+    }
+
+    /// The songs after the one that plays, with their places in the whole queue.
+    public var ahead: [(index: Int, track: RemoteTrack)] {
+        items.enumerated().map { (offset + $0.offset, $0.element) }.filter { $0.0 > index }
+    }
 }
 
 public enum RemoteMessage: Sendable, Equatable {
-    case hello(name: String, role: String)
+    /// `caps` says what the phone can do besides playing the controller's queue: "own" for its own queue.
+    case hello(name: String, role: String, caps: [String])
     case state(RemoteState)
+    case ownQueue(RemoteOwnQueue)
     case queued(qid: Int64, missing: [String], found: Int)
     case volumeHeld
     case bye
@@ -70,15 +105,35 @@ public enum RemoteMessage: Sendable, Equatable {
         func long(_ key: String) -> Int64 { (json[key] as? NSNumber)?.int64Value ?? 0 }
         func bool(_ key: String) -> Bool { (json[key] as? NSNumber)?.boolValue ?? false }
         switch type {
-        case "hello": return .hello(name: json["name"] as? String ?? "", role: json["role"] as? String ?? "")
+        case "hello":
+            return .hello(name: json["name"] as? String ?? "", role: json["role"] as? String ?? "", caps: json["caps"] as? [String] ?? [])
         case "state":
+            var own: RemoteOwn?
+            if let raw = json["own"] as? [String: Any] {
+                own = RemoteOwn(rev: (raw["rev"] as? NSNumber)?.int64Value ?? 0, index: max(0, (raw["index"] as? NSNumber)?.intValue ?? 0),
+                                song: (raw["song"] as? [String: Any]).flatMap(track))
+            }
             return .state(RemoteState(qid: long("qid"), id: json["id"] as? String, foreign: bool("foreign"), positionMs: ms("pos"),
-                                      durationMs: ms("dur"), playWhenReady: bool("play"), playing: bool("playing"), volume: min(max(int("vol"), 0), 100)))
+                                      durationMs: ms("dur"), playWhenReady: bool("play"), playing: bool("playing"), volume: min(max(int("vol"), 0), 100),
+                                      own: own))
+        case "own_queue":
+            // At most a thousand songs are read: a window is 221 at most.
+            let items = ((json["items"] as? [[String: Any]]) ?? []).prefix(1000).compactMap(track)
+            return .ownQueue(RemoteOwnQueue(rev: long("rev"), index: max(0, int("index")), offset: max(0, int("offset")),
+                                            total: max(0, int("total")), items: Array(items)))
         case "queued": return .queued(qid: long("qid"), missing: json["missing"] as? [String] ?? [], found: int("found"))
         case "volume_held": return .volumeHeld
         case "bye": return .bye
         default: return .other(type)
         }
+    }
+
+    /// A song as it goes over the line; nil without an id.
+    static func track(_ raw: [String: Any]) -> RemoteTrack? {
+        guard let id = raw["id"] as? String ?? (raw["id"] as? NSNumber)?.stringValue, !id.isEmpty else { return nil }
+        let duration = (raw["d"] as? NSNumber)?.intValue ?? 0
+        return RemoteTrack(id: id, path: raw["p"] as? String, title: raw["ti"] as? String ?? "", artist: raw["ar"] as? String ?? "",
+                           album: raw["al"] as? String ?? "", durationMs: min(max(duration, 0), Int(Int32.max)))
     }
 
     /// The controller's messages, ready to send (with the newline).
@@ -102,6 +157,16 @@ public enum RemoteMessage: Sendable, Equatable {
     }
 
     public static func simple(_ type: String) -> Data { encode(["t": type]) }
+
+    /// A command for the phone's own queue: jump, next, prev, move, remove, playnext, clear. A song is named by its id and
+    /// its place, and `to` is where a moved song goes; the phone takes the copy nearest that place.
+    public static func own(_ action: String, id: String? = nil, index: Int? = nil, to: Int? = nil) -> Data {
+        var object: [String: Any] = ["t": "own", "do": action]
+        if let id { object["id"] = id }
+        if let index { object["index"] = index }
+        if let to { object["to"] = to }
+        return encode(object)
+    }
     public static func seek(_ positionMs: Int) -> Data { encode(["t": "seek", "pos": positionMs]) }
     public static func volume(_ value: Int) -> Data { encode(["t": "volume", "v": max(0, min(100, value))]) }
 }

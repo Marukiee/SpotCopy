@@ -39,7 +39,7 @@ struct ConnectPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     current
                     VStack(spacing: 0) {
-                        if onSonos || remote.isActive {
+                        if onSonos || remote.isActive || PhoneFollower.shared.active {
                             DeviceRow(kind: .mac, name: "This computer") { backToMac() }
                         }
                         // Every speaker as Sonos groups them (variant B, Mark's choice on 2026-11-29, as on the phone): a
@@ -66,7 +66,14 @@ struct ConnectPanel: View {
                         }
                         .animation(.spring(response: 0.45, dampingFraction: 0.86), value: rows.map(\.signature))
                         ForEach(phones) { phone in
-                            DeviceRow(kind: .phone, name: phone.name, detail: remote.note(for: phone)) { remote.connect(phone) }
+                            // What the phone plays by itself under its name, as under the speakers (Mark, 2026-12-10); green
+                            // with a check while it is followed.
+                            let following = PhoneFollower.shared.phone == phone
+                            let now = following ? nil : PhoneWatch.shared.nowPlaying(phone)
+                            DeviceRow(kind: .phone, name: phone.name, detail: now == nil ? remote.note(for: phone) : nil, chosen: following,
+                                      nowPlaying: now, choice: phoneChoice(phone, now)) {
+                                if !following { remote.connect(phone) }
+                            }
                         }
                     }
                     .padding(.horizontal, 8)
@@ -78,7 +85,8 @@ struct ConnectPanel: View {
             .scrollIndicators(hushed ? .never : .automatic)
         }
         .background(PP.libraryPanel)
-        .onAppear { remote.refreshPhones(); sonos.connectShown(true) }
+        .onAppear { remote.refreshPhones(); sonos.connectShown(true); PhoneWatch.shared.show(true) }
+        .onDisappear { PhoneWatch.shared.show(false) }
         .onDisappear { sonos.connectShown(false) }
     }
 
@@ -91,11 +99,11 @@ struct ConnectPanel: View {
                 withAnimation(Motion.panel) { details.toggle() }
             } label: {
                 HStack(spacing: 16) {
-                    DeviceIcon(kind: remote.isActive ? .phone : onSonos ? (groupedRooms.count > 1 ? .speakers : .speaker) : .mac)
+                    DeviceIcon(kind: remote.isActive || PhoneFollower.shared.active ? .phone : onSonos ? (groupedRooms.count > 1 ? .speakers : .speaker) : .mac)
                         .frame(width: 24, height: 24)
                         .foregroundStyle(PP.primary)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(remote.isActive || onSonos ? model.groupName : "This computer").font(.mix(16)).foregroundStyle(PP.primary).lineLimit(2)
+                        Text(remote.isActive || PhoneFollower.shared.active || onSonos ? model.groupName : "This computer").font(.mix(16)).foregroundStyle(PP.primary).lineLimit(2)
                         Text(quality).font(.mix(14)).foregroundStyle(PP.subdued)
                     }
                     Spacer(minLength: 0)
@@ -124,7 +132,7 @@ struct ConnectPanel: View {
                             }
                         }
                     }
-                    if onSonos || remote.isActive {
+                    if onSonos || remote.isActive || PhoneFollower.shared.active {
                         Button("Disconnect") { backToMac() }
                             .buttonStyle(PillButtonStyle(kind: .outline, height: 32))
                     }
@@ -155,7 +163,7 @@ struct ConnectPanel: View {
     private var quality: String {
         let suffix = model.current.source.suffix?.lowercased() ?? ""
         let lossless = ["flac", "alac", "wav", "aiff", "aif"].contains(suffix)
-        if remote.isActive { return lossless ? "Phone · Lossless" : "Phone" }
+        if remote.isActive || PhoneFollower.shared.active { return lossless ? "Phone · Lossless" : "Phone" }
         if onSonos { return lossless ? "Sonos · Lossless" : "Sonos" }
         return lossless ? "Lossless" : "Mac speakers"
     }
@@ -218,6 +226,17 @@ struct ConnectPanel: View {
         }
     }
 
+    /// A tap on a phone that plays its own music asks first, as a speaker does: keep that playing and work it from here,
+    /// or play your own music on it. Paused, a tap plays your music there at once.
+    private func phoneChoice(_ phone: RemotePhone, _ now: SonosNowPlaying?) -> (() -> [MenuEntry])? {
+        guard let now, now.state == .playing else { return nil }
+        return {
+            [.header(phone.name + " · " + now.line),
+             .item("Keep playing this", icon: .svg("connect")) { PhoneFollower.shared.start(phone) },
+             .item("Play my music here", icon: .svg("play")) { remote.connect(phone) }]
+        }
+    }
+
     /// The speakers as rows: a group's row, then its rooms set in under it; a room on its own as it is.
     private var speakerRows: [SpeakerRow] {
         sonos.blocks.flatMap { block -> [SpeakerRow] in
@@ -233,6 +252,7 @@ struct ConnectPanel: View {
     private func choiceOpen(_ block: SonosOutput.Block) -> Bool { MenuPresenter.shared.owner == "devicechoice:" + block.title }
 
     private func backToMac() {
+        PhoneFollower.shared.stop(restore: true)
         remote.disconnect()
         sonos.backToMac()
         model.group = []
