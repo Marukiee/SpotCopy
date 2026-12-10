@@ -582,6 +582,13 @@ final class SonosOutput {
     }
 
     /// The search and the speaker list in Settings changed: the next look for rooms uses them.
+    /// The home or cover address changed in Settings: used from the next song that goes to a speaker, also mid-session.
+    func addressesChanged() {
+        guard let controller else { return }
+        let settings = addressSettings
+        Task { await controller.setSettings(settings) }
+    }
+
     func settingsChanged() {
         guard !controlsPlayback else { return }
         if let controller { Task { await controller.watchGroups(false) } }

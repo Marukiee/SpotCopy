@@ -78,6 +78,7 @@ private struct SourcesPane: View {
     @LocalState private var sonos = UserDefaults.standard.object(forKey: "sonos.search") as? Bool ?? true
     @LocalState private var sonosHosts = UserDefaults.standard.string(forKey: "sonos.hosts") ?? ""
     @LocalState private var sonosHome = UserDefaults.standard.string(forKey: "sonos.home") ?? ""
+    @LocalState private var sonosCover = UserDefaults.standard.string(forKey: "sonos.cover") ?? ""
     @LocalState private var remoteHosts = UserDefaults.standard.string(forKey: "remote.hosts") ?? ""
 
     private var library: Library { Library.shared }
@@ -138,12 +139,15 @@ private struct SourcesPane: View {
                 TextField("Speakers", text: $sonosHosts, prompt: Text("192.168.1.30"))
                     .onChange(of: sonosHosts) { UserDefaults.standard.set(sonosHosts, forKey: "sonos.hosts"); SonosOutput.shared.settingsChanged() }
                 TextField("Home address", text: $sonosHome, prompt: Text("http://192.168.1.10:4533"))
-                    .onChange(of: sonosHome) { UserDefaults.standard.set(sonosHome, forKey: "sonos.home") }
+                    .onChange(of: sonosHome) { UserDefaults.standard.set(sonosHome, forKey: "sonos.home"); SonosOutput.shared.addressesChanged() }
+                // The Sonos app only shows covers it can fetch over https (Mark, 2026-12-10: no covers at all over http).
+                TextField("Cover address", text: $sonosCover, prompt: Text("https://music.example.com"))
+                    .onChange(of: sonosCover) { UserDefaults.standard.set(sonosCover, forKey: "sonos.cover"); SonosOutput.shared.addressesChanged() }
                 LabeledContent("Found", value: SonosOutput.shared.rooms.isEmpty ? "None yet" : "\(SonosOutput.shared.rooms.count) rooms")
             } header: {
                 Text("Sonos")
             } footer: {
-                Text("Speakers: addresses of speakers the search misses. Home address: how the speakers reach Navidrome, when this Mac uses another address (such as Tailscale). Songs above 48 kHz play as FLAC 48 kHz: Navidrome converts them.")
+                Text("Speakers: addresses of speakers the search misses. Home address: how the speakers reach Navidrome, when this Mac uses another address (such as Tailscale). Cover address: an https address of Navidrome, as the Sonos app only shows covers over https. Songs above 48 kHz play as FLAC 48 kHz: Navidrome converts them.")
                     .foregroundStyle(.secondary)
             }
         }

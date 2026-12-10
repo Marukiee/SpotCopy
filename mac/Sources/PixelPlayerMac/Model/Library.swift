@@ -31,6 +31,11 @@ struct ServerSettings: Equatable {
         UserDefaults.standard.set(server, forKey: "navidrome.server")
         UserDefaults.standard.set(user, forKey: "navidrome.user")
         if let password, !password.isEmpty { store(.make(password: password)) }
+        // A first cover address for Sonos, as PixelPlayer: the login itself when it is https (and not Tailscale). Only
+        // when none was typed, so a field left empty on purpose stays empty.
+        if UserDefaults.standard.object(forKey: "sonos.cover") == nil, let cover = SonosAddresses.suggestCoverAddress(login: server) {
+            UserDefaults.standard.set(cover, forKey: "sonos.cover")
+        }
     }
 
     /// The token kept for this server and user, never one made for another: typing another server or user next to a
