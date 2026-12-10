@@ -246,6 +246,8 @@ struct RoundMenu: View {
             entries.append(.item("Go to artist radio", icon: .svg("m_radio")) { Task { await Library.shared.openRadio(artist: radioArtist) } })
         }
         if let share { entries.append(.item("Share", icon: .svg("share"), shortcut: "S") { Share.text(share) }) }
+        // On your own playlist's page: Edit details and Delete.
+        if case .playlist(let id) = PlayerModel.shared.route { entries += PlaylistPrompts.entries(for: id) }
         return entries
     }
 }
@@ -608,6 +610,8 @@ struct TrackListPage: View {
     @LocalState private var playRowY: CGFloat = 320
     @LocalState private var columnsY: CGFloat = 420
     @LocalState private var position = ScrollPosition()
+    /// The place in your own playlist a dragged song would land before (the end: the number of songs).
+    @LocalState private var dropTarget: Int?
 
     var body: some View {
         let wide = width > 760
@@ -624,6 +628,10 @@ struct TrackListPage: View {
         }
         let indexWidth = TrackRow.indexWidth(for: songs.count)
         let genres = memo.genres(of: self.songs)
+        // Your own playlist, and whether the page shows its own order: only then do songs drag to another place, as on
+        // Spotify (sorted or filtered, a place on the page is not a place in the playlist).
+        let editable: String? = if case .playlist(let id) = model.route, Library.shared.canEdit(playlistID: id) { id } else { nil }
+        let ownOrder = showSort && order == .custom && !reversed && genre == nil && filterText.isEmpty && alternative == nil
         // As on Spotify (measured at 100%, the app's zoom does the rest): the cover grows with the page from 128 to 232,
         // 232 at a panel of 1116 and 156 at 716. (A factor of 0.75 from before the zoom made it a quarter too small.)
         let cover = min(232, max(128, 128 + (width - 600) / 424 * 104))
@@ -720,7 +728,14 @@ struct TrackListPage: View {
                 LazyVStack(spacing: 0) {
                     ForEach(memo.rows(of: songs)) { row in
                         TrackRow(index: row.index + 1, song: row.song, context: songs, showAlbum: showAlbum, showAdded: showAdded && wide, showCover: showCover,
-                                 compact: compact, indexWidth: indexWidth, addedFlipped: addedFlipped)
+                                 compact: compact, indexWidth: indexWidth, addedFlipped: addedFlipped,
+                                 playlist: editable.map { PlaylistPlace(id: $0, place: ownOrder ? row.index : nil) })
+                            .modifier(PlaylistDrag(playlistID: ownOrder ? editable : nil, place: row.index, song: row.song, target: $dropTarget))
+                    }
+                    if let editable, ownOrder, !songs.isEmpty {
+                        // Room under the last song to drop one at the end.
+                        Color.clear.frame(height: 14).contentShape(Rectangle())
+                            .modifier(PlaylistDrag(playlistID: editable, place: songs.count, song: nil, target: $dropTarget))
                     }
                     if songs.isEmpty && (genre != nil || !filterText.isEmpty) {
                         Text("No songs match").font(.mix(14)).foregroundStyle(PP.subdued).padding(.vertical, 32)
@@ -960,6 +975,8 @@ struct TrackRow: View {
     var indexWidth: CGFloat = 24
     /// Date added as "ago" or as the date, the other way round (tracks.addedRelative, read by the list).
     var addedFlipped = false
+    /// On the page of your own playlist: Remove from this playlist in its menu.
+    var playlist: PlaylistPlace? = nil
     @Environment(PlayerModel.self) private var model
 
     /// Room for the largest number of a list on one line: 24 up to 99 songs, then wider for each digit, as Spotify's column
@@ -1065,7 +1082,7 @@ struct TrackRow: View {
             Text(song.duration).font(.mix(14, tabular: true)).foregroundStyle(PP.subdued).frame(width: 44, alignment: .center)
             ZStack {
                 if lit {
-                    MenuButton(owner: menuOwner, entries: { SongMenu.entries(for: song) }) {
+                    MenuButton(owner: menuOwner, entries: { SongMenu.entries(for: song, playlist: playlist) }) {
                         PlayerIconImage(symbol: "ellipsis", size: 15).foregroundStyle(PP.subdued)
                             .frame(width: 24, height: 24).contentShape(Rectangle())
                     }
@@ -1096,7 +1113,7 @@ struct TrackRow: View {
         .spotContextMenu(owner: menuOwner, enabled: live) {
             // A right click chooses the row too.
             TrackSelection.select(song, in: context)
-            return SongMenu.entries(for: song)
+            return SongMenu.entries(for: song, playlist: playlist)
         }
     }
 
@@ -1503,6 +1520,44 @@ final class TrackListMemo {
         rowSource = songs
         rowList = KeyedSong.rows(songs)
         return rowList
+    }
+}
+
+/// A song dragged to another place in your own playlist, as Spotify's: picked up with the queue's little label, Spotify's
+/// green line where it will land, saved on Navidrome when let go (Library.movePlaylistSong). `song` nil is the room
+/// under the last song, which only takes a drop.
+private struct PlaylistDrag: ViewModifier {
+    let playlistID: String?
+    let place: Int
+    let song: Song?
+    @Binding var target: Int?
+
+    func body(content: Content) -> some View {
+        if let playlistID {
+            content
+                .modifier(PickUp(song: song, place: place))
+                .dropDestination(for: String.self) { items, _ in
+                    target = nil
+                    guard let payload = items.first, payload.hasPrefix("playlist:"), let from = Int(payload.dropFirst("playlist:".count)) else { return false }
+                    // Let go on itself: nothing moves, but the drop counts, so the label goes at once.
+                    if from != place { Task { await Library.shared.movePlaylistSong(playlistID: playlistID, from: from, before: place) } }
+                    return true
+                } isTargeted: { inside in
+                    if inside { target = place } else if target == place { target = nil }
+                }
+                .overlay(alignment: .top) { DropLine(visible: target == place) }
+        } else {
+            content
+        }
+    }
+
+    private struct PickUp: ViewModifier {
+        let song: Song?
+        let place: Int
+
+        func body(content: Content) -> some View {
+            if let song { content.draggable("playlist:\(place)") { QueueDragPreview(song: song) } } else { content }
+        }
     }
 }
 

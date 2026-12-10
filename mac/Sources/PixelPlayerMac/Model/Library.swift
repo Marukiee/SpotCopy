@@ -155,6 +155,121 @@ final class Library {
         }
     }
 
+    // MARK: Editing playlists (Mark, 2026-12-10: as SpotCopy on Android)
+
+    /// Whether this account may change the playlist: its own, not someone else's public one.
+    func canEdit(playlistID: String) -> Bool {
+        guard client != nil, let list = serverPlaylists.first(where: { $0.id == playlistID }), list.readonly != true else { return false }
+        guard let owner = list.owner, let me = account?.username ?? ServerSettings.saved?.user else { return true }
+        return owner == me
+    }
+
+    /// A playlist's name and description, for Edit details.
+    func details(ofPlaylist id: String) -> (name: String, comment: String)? {
+        serverPlaylists.first { $0.id == id }.map { ($0.name, $0.comment ?? "") }
+    }
+
+    /// Edits wait for the one before, so a second drag starts from what the first one saved.
+    @ObservationIgnored private var playlistWork: Task<Void, Never>?
+
+    private func afterEarlierEdits(_ work: @escaping @MainActor () async -> Void) async {
+        let previous = playlistWork
+        let task = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        playlistWork = task
+        await task.value
+    }
+
+    private func keep(_ fresh: SubsonicPlaylist) {
+        if let index = serverPlaylists.firstIndex(where: { $0.id == fresh.id }) { serverPlaylists[index] = fresh }
+    }
+
+    /// Takes the song at `place` out of the playlist: read fresh first, so it is the same song there, or its first place
+    /// when it moved meanwhile; nothing when it is gone already.
+    func removeFromPlaylist(_ song: Song, playlistID: String, place: Int?) async {
+        await afterEarlierEdits { [self] in
+            guard let client, let shown = serverPlaylists.first(where: { $0.id == playlistID }) else { return }
+            let shownIDs = (shown.entry ?? []).map(\.id)
+            // The server's id at that place; the row may show the copy on this Mac.
+            guard let serverID = place.flatMap({ shownIDs.indices.contains($0) ? shownIDs[$0] : nil }) ?? song.source.serverID else { return }
+            do {
+                let fresh = try await client.playlist(id: playlistID)
+                guard let at = PlaylistEdit.place(of: serverID, in: (fresh.entry ?? []).map(\.id), hint: place) else {
+                    keep(fresh)
+                    rebuild()
+                    return
+                }
+                try await client.updatePlaylist(id: playlistID, removingIndexes: [at])
+                keep((try? await client.playlist(id: playlistID)) ?? fresh)
+                rebuild()
+                PlayerModel.shared.notice = "Removed from \(fresh.name)"
+            } catch {
+                status = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// The song at `from` dragged to land before the song at `before` (nil: the end). Shown at once; saved only while the
+    /// playlist on the server is still as it was shown, otherwise the server's order comes back with a line saying so, as
+    /// on Android.
+    func movePlaylistSong(playlistID: String, from: Int, before: Int?) async {
+        await afterEarlierEdits { [self] in
+            guard let client, let index = serverPlaylists.firstIndex(where: { $0.id == playlistID }) else { return }
+            let shown = serverPlaylists[index].entry ?? []
+            let moved = PlaylistEdit.move(shown, from: from, before: before)
+            guard moved.map(\.id) != shown.map(\.id) else { return }
+            serverPlaylists[index].entry = moved
+            rebuild()
+            do {
+                let fresh = try await client.playlist(id: playlistID)
+                guard (fresh.entry ?? []).map(\.id) == shown.map(\.id) else {
+                    keep(fresh)
+                    rebuild()
+                    PlayerModel.shared.notice = "This playlist changed on Navidrome meanwhile. Try again."
+                    return
+                }
+                try await client.replacePlaylist(id: playlistID, songIDs: moved.map(\.id))
+            } catch {
+                if let fresh = try? await client.playlist(id: playlistID) { keep(fresh); rebuild() }
+                status = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Spotify's Edit details: a new name and description.
+    func editPlaylist(id: String, name: String, comment: String) async {
+        await afterEarlierEdits { [self] in
+            guard let client else { return }
+            do {
+                try await client.updatePlaylist(id: id, name: name, comment: comment)
+                if let fresh = try? await client.playlist(id: id) { keep(fresh) }
+                rebuild()
+            } catch {
+                status = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Deletes the playlist on Navidrome, so it is gone in every app. Its page closes and its pin goes.
+    func deletePlaylist(id: String) async {
+        await afterEarlierEdits { [self] in
+            guard let client else { return }
+            do {
+                try await client.deletePlaylist(id: id)
+                let name = serverPlaylists.first { $0.id == id }?.name
+                serverPlaylists.removeAll { $0.id == id }
+                pinned.removeAll { $0 == Route.playlist(id).key }
+                if PlayerModel.shared.route == .playlist(id) { PlayerModel.shared.go(.home) }
+                rebuild()
+                if let name { PlayerModel.shared.notice = "Deleted \(name)" }
+            } catch {
+                status = .failed(error.localizedDescription)
+            }
+        }
+    }
+
     func togglePin(_ route: Route) {
         if let index = pinned.firstIndex(of: route.key) { pinned.remove(at: index) } else { pinned.append(route.key) }
     }

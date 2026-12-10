@@ -49,3 +49,17 @@ func shuffleChecks() {
     }
     check(late > 1800, "shuffle: a song just heard lands in the second half nearly always (\(late) of 2000)")
 }
+
+/// Editing a playlist by place (PlaylistEdit), as dragged and removed on its page.
+func playlistEditChecks() {
+    let ids = ["a", "b", "c", "d"]
+    check(PlaylistEdit.move(ids, from: 0, before: 2) == ["b", "a", "c", "d"], "playlist: a song dragged down lands before the one it was let go on")
+    check(PlaylistEdit.move(ids, from: 3, before: 1) == ["a", "d", "b", "c"], "playlist: a song dragged up lands before the one it was let go on")
+    check(PlaylistEdit.move(ids, from: 1, before: nil) == ["a", "c", "d", "b"], "playlist: let go under the last song, it goes to the end")
+    check(PlaylistEdit.move(ids, from: 1, before: 1) == ids && PlaylistEdit.move(ids, from: 1, before: 2) == ids, "playlist: let go on itself or just under, nothing moves")
+    check(PlaylistEdit.move(ids, from: 9, before: 0) == ids, "playlist: a place that is gone moves nothing")
+    let twice = ["a", "b", "a", "c"]
+    check(PlaylistEdit.place(of: "a", in: twice, hint: 2) == 2, "playlist: the row taken out is the one chosen, also when the song is in it twice")
+    check(PlaylistEdit.place(of: "a", in: ["b", "a"], hint: 0) == 1, "playlist: moved meanwhile, its place now is used")
+    check(PlaylistEdit.place(of: "z", in: twice, hint: 0) == nil, "playlist: a song taken out elsewhere is not taken out again")
+}

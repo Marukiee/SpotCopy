@@ -356,6 +356,11 @@ enum Debug {
             case "lyrics": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song, lyrics: true) }
             case "library": if let item = LibraryItem.all.first(where: { $0.title == parts[2] }) { entries = LibraryItemMenu.entries(for: item) }
             case "profile": entries = ProfileButton.entries()
+            case "playlistsong":
+                // `menu:playlistsong:<title>:<x>:<y>`: a song's menu on the page of the playlist that is open.
+                if case .playlist(let id) = model.route, let song = Library.shared.songs.first(where: { $0.title == parts[2] }) {
+                    entries = SongMenu.entries(for: song, playlist: PlaylistPlace(id: id, place: nil))
+                }
             default: break
             }
             MenuPresenter.shared.show(entries, at: point)
@@ -464,6 +469,23 @@ enum Debug {
                 lines.append("order\t\(mix.title)\t" + library.songs(for: mix).map(\.artist).joined(separator: " | "))
             }
             try? lines.joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "plremove", "plmove", "pledit", "pldelete":
+            // On a playlist's page: `plremove:<place>` takes out the song there, `plmove:<from>:<before or end>` drags one,
+            // `pledit:<name>:<description>` is Edit details, `pldelete` deletes it (the sheets that ask are skipped).
+            guard case .playlist(let id) = model.route else { break }
+            let songs = Library.shared.songs(for: model.route)
+            switch parts[0] {
+            case "plremove":
+                if let place = Int(value), songs.indices.contains(place) {
+                    await Library.shared.removeFromPlaylist(songs[place], playlistID: id, place: place)
+                }
+            case "plmove":
+                if let from = Int(value) { await Library.shared.movePlaylistSong(playlistID: id, from: from, before: parts.count > 2 ? Int(parts[2]) : nil) }
+            case "pledit":
+                await Library.shared.editPlaylist(id: id, name: value, comment: parts.count > 2 ? parts[2] : "")
+            default:
+                await Library.shared.deletePlaylist(id: id)
+            }
         case "private":
             // `private:1` starts a private session, `private:0` ends it.
             PrivateSession.shared.set(value == "1")

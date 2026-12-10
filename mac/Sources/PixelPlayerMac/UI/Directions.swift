@@ -1364,6 +1364,12 @@ enum LibraryItemMenu {
             },
             .item("Share", icon: .svg("share"), shortcut: "S") { Share.text(item.title) },
             .divider,
+        ]
+        // Your own playlist: Edit details and Delete, as Spotify's.
+        if case .playlist(let id) = item.route, !PlaylistPrompts.entries(for: id).isEmpty {
+            entries += PlaylistPrompts.entries(for: id) + [.divider]
+        }
+        entries += [
             // Green while pinned, as Spotify's, with its words: Pin album, Unpin playlist.
             .item(pinned ? "Unpin \(kind)" : "Pin \(kind)", icon: .svg("pin"), green: pinned) {
                 withAnimation(Motion.panel) { Library.shared.togglePin(item.route) }

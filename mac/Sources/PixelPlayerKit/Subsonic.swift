@@ -401,6 +401,13 @@ public struct SubsonicClient: Sendable {
                           key: nil, as: Empty.self)
     }
 
+    /// A new name and description (Spotify's Edit details), in one call.
+    public func updatePlaylist(id: String, name: String, comment: String) async throws {
+        _ = try await get("updatePlaylist", [.init(name: "playlistId", value: id), .init(name: "name", value: name),
+                                             .init(name: "comment", value: comment)],
+                          key: nil, as: Empty.self)
+    }
+
     public func deletePlaylist(id: String) async throws {
         _ = try await get("deletePlaylist", [.init(name: "id", value: id)], key: nil, as: Empty.self)
     }

@@ -1006,7 +1006,7 @@ enum SongMenu {
     /// Mark's order, the same as SpotCopy's on Android: Liked Songs, a playlist, the queue, the album, the artist, Share
     /// and the sleep timer. Song Info, which only the Mac has, comes last, then Remove from Queue in the queue. Spotify's
     /// letters on the right.
-    static func entries(for song: Song, remove: (() -> Void)? = nil, lyrics: Bool = false) -> [MenuEntry] {
+    static func entries(for song: Song, remove: (() -> Void)? = nil, lyrics: Bool = false, playlist: PlaylistPlace? = nil) -> [MenuEntry] {
         let model = PlayerModel.shared
         let liked = model.likedIDs.contains(song.id)
         let onServer = song.source.serverID != nil && Library.shared.client != nil
@@ -1031,6 +1031,14 @@ enum SongMenu {
                      help: song.source.serverID == nil ? "This song is only on this Mac, so it can't go into a Navidrome playlist." : nil) {
                 playlists(for: song)
             },
+        ]
+        // On the page of your own playlist, as Spotify's song menu there.
+        if let playlist, Library.shared.canEdit(playlistID: playlist.id) {
+            entries.append(.item("Remove from this playlist", icon: .svg("trash")) {
+                Task { await Library.shared.removeFromPlaylist(song, playlistID: playlist.id, place: playlist.place) }
+            })
+        }
+        entries += [
             .item("Add to queue", icon: .svg("m_addqueue"), shortcut: "Q") { model.addToQueue([song]) },
             .item("Go to album", icon: .svg("album"), shortcut: "A") { model.go(.album(song.album.id)) },
             .item("Go to artist", icon: .svg("artist"), shortcut: "⌥A") { model.go(.artist(song.artist)) },
@@ -1132,6 +1140,62 @@ enum SleepTimerMenu {
         }
         entries.append(.item("End of track") { timer.endOfTrack() })
         return entries
+    }
+}
+
+/// A song's place in a playlist of the page it is on: the playlist, and its place there when the page shows the
+/// playlist's own order (otherwise found by the song).
+struct PlaylistPlace: Hashable {
+    let id: String
+    let place: Int?
+}
+
+/// Spotify's Edit details and Delete for your own playlist, asked in the system's own small sheets, as New playlist is.
+@MainActor
+enum PlaylistPrompts {
+    static func editDetails(id: String) {
+        guard let details = Library.shared.details(ofPlaylist: id) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Edit details"
+        let name = NSTextField(string: details.name)
+        name.placeholderString = "Add a name"
+        let comment = NSTextField(string: details.comment)
+        comment.placeholderString = "Add an optional description"
+        let stack = NSStackView(views: [name, comment])
+        stack.orientation = .vertical
+        stack.spacing = 8
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 56)
+        for field in [name, comment] { field.widthAnchor.constraint(equalToConstant: 260).isActive = true }
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = name
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let newName = name.stringValue.trimmingCharacters(in: .whitespaces)
+        let newComment = comment.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newName.isEmpty, newName != details.name || newComment != details.comment else { return }
+        Task { await Library.shared.editPlaylist(id: id, name: newName, comment: newComment) }
+    }
+
+    /// Asks first: on Navidrome it is gone for good, in every app.
+    static func delete(id: String) {
+        guard let details = Library.shared.details(ofPlaylist: id) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Delete \u{201C}\(details.name)\u{201D}?"
+        alert.informativeText = "It is deleted on your Navidrome server, so it is gone in every app. This can\u{2019}t be undone."
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { await Library.shared.deletePlaylist(id: id) }
+    }
+
+    /// The two items, for the menus of your own playlist.
+    static func entries(for id: String) -> [MenuEntry] {
+        guard Library.shared.canEdit(playlistID: id) else { return [] }
+        return [
+            .item("Edit details", icon: .svg("pencil")) { editDetails(id: id) },
+            .item("Delete", icon: .svg("trash")) { delete(id: id) },
+        ]
     }
 }
 
