@@ -46,6 +46,16 @@ Spotify's settings, page by page, looked at on the Oppo. Same pages, rows, switc
 
 Left out, as they would do nothing here: Parental controls, Notifications, videos and Canvas, podcasts, explicit content (no such tag), App language (English only), social and messages, DJ, Google Maps and Waze, Spotify Connect control, In the car, Gapless playback (always on in Media3).
 
+## Same features as the Mac (Mark, 2026-12-10)
+- [ ] Filter chips in search (Songs, Artists, Albums, Playlists), as Spotify Android and the Mac
+- [ ] Tell Navidrome what plays now, with the position (reportPlayback, as the Mac)
+- [ ] Profile picture from Navidrome (getAvatar), the letter as fallback
+- [ ] Song info in the song menu: format, source, folder
+- [ ] Light mode, as on the Mac: ask Mark first, it is a rebuild of every colour
+
+## Jam (Mark, 2026-12-10)
+- [ ] Own jam between SpotCopy Android, SpotCopy Mac and PixelPlayer: devices offer themselves on the same wifi, invite or ask to join, friends too, everyone adds and the host decides about control. Waits for PixelPlayer and the Mac to agree on the protocol
+
 ## Later
 - [ ] Predictive back that follows the finger
 - [x] Queue screen, lyrics
