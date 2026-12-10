@@ -623,19 +623,25 @@ struct TrackListPage: View {
         let base = alternatives.first { $0.title == alternative }?.songs ?? self.songs
         let sorted = memo.sorted(base, order: showSort ? order : nil, reversed: reversed)
         // What a genre chip and the search leave of it; play and shuffle take that part, as on Spotify.
-        // A playlist can show only the songs you like, chosen above the saved checks.
-        let canFilterLiked = if case .playlist = model.route { true } else { false }
-        let likedOnly = canFilterLiked && model.likedOnly.contains(model.route)
+        // A playlist can show only the songs you like, or only those also in one of your own playlists, chosen above the
+        // saved checks.
+        let playlistID: String? = if case .playlist(let id) = model.route { id } else { nil }
+        let listFilter = playlistID == nil ? nil : model.listFilters[model.route]
+        let keep: Set<String>? = switch listFilter {
+        case .liked: model.likedIDs
+        case .playlist(let id): Set(Library.shared.songs(for: .playlist(id)).map(\.id))
+        case nil: nil
+        }
         let songs = sorted.filter { song in
             (genre.map { song.genres.contains($0) } ?? true) && (filterText.isEmpty || song.matches(filterText))
-                && (!likedOnly || model.likedIDs.contains(song.id))
+                && (keep?.contains(song.id) ?? true)
         }
         let indexWidth = TrackRow.indexWidth(for: songs.count)
         let genres = memo.genres(of: self.songs)
         // Your own playlist, and whether the page shows its own order: only then do songs drag to another place, as on
         // Spotify (sorted or filtered, a place on the page is not a place in the playlist).
         let editable: String? = if case .playlist(let id) = model.route, Library.shared.canEdit(playlistID: id) { id } else { nil }
-        let ownOrder = showSort && order == .custom && !reversed && genre == nil && filterText.isEmpty && alternative == nil && !likedOnly
+        let ownOrder = showSort && order == .custom && !reversed && genre == nil && filterText.isEmpty && alternative == nil && listFilter == nil
         // As on Spotify (measured at 100%, the app's zoom does the rest): the cover grows with the page from 128 to 232,
         // 232 at a panel of 1116 and 156 at 716. (A factor of 0.75 from before the zoom made it a quarter too small.)
         let cover = min(232, max(128, 128 + (width - 600) / 424 * 104))
@@ -724,7 +730,7 @@ struct TrackListPage: View {
                         .padding(.bottom, 14)
                 }
                 columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth,
-                        likedFilter: canFilterLiked ? likedOnly : nil)
+                        filter: playlistID.map { ListFilterChoice(current: listFilter, playlist: $0) })
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("tracklist")).minY } action: { columnsY = $0 }
                 // Spotify's line under the column titles: 1, white 10%, then 16 to the first row.
                 Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
@@ -742,8 +748,8 @@ struct TrackListPage: View {
                         Color.clear.frame(height: 14).contentShape(Rectangle())
                             .modifier(PlaylistDrag(playlistID: editable, place: songs.count, song: nil, target: $dropTarget))
                     }
-                    if songs.isEmpty && (genre != nil || !filterText.isEmpty || likedOnly) {
-                        Text(genre == nil && filterText.isEmpty ? "No songs you like in this playlist" : "No songs match")
+                    if songs.isEmpty && (genre != nil || !filterText.isEmpty || listFilter != nil) {
+                        Text(genre != nil || !filterText.isEmpty ? "No songs match" : listFilter.map(ListFilterChoice.emptyText) ?? "No songs match")
                             .font(.mix(14)).foregroundStyle(PP.subdued).padding(.vertical, 32)
                     }
                 }
@@ -813,12 +819,12 @@ struct TrackListPage: View {
         .onChange(of: model.findRequest) { withAnimation(Motion.panel) { searching = true } }
     }
 
-    private func columns(order: TrackOrder, reversed: Bool, compact: Bool, wide: Bool, indexWidth: CGFloat, likedFilter: Bool? = nil) -> some View {
+    private func columns(order: TrackOrder, reversed: Bool, compact: Bool, wide: Bool, indexWidth: CGFloat, filter: ListFilterChoice? = nil) -> some View {
         TrackColumns(showAlbum: showAlbum, showAdded: showAdded && wide, compact: compact,
-                     order: showSort ? order : nil, reversed: reversed, own: firstOrder, indexWidth: indexWidth, likedFilter: likedFilter,
-                     onLikedFilter: { on in
+                     order: showSort ? order : nil, reversed: reversed, own: firstOrder, indexWidth: indexWidth, filter: filter,
+                     onFilter: { chosen in
                          let route = model.route
-                         withAnimation(Motion.panel) { if on { model.likedOnly.insert(route) } else { model.likedOnly.remove(route) } }
+                         withAnimation(Motion.panel) { model.listFilters[route] = chosen }
                      }) { key in
             withAnimation(Motion.panel) { model.sortTracks(by: key, current: order, default: firstOrder) }
         }
@@ -846,9 +852,9 @@ struct TrackColumns: View {
     var own: TrackOrder? = nil
     /// As wide as the rows' numbers, so the titles stay above their columns.
     var indexWidth: CGFloat = 24
-    /// On a playlist: whether it shows only the songs you like; nil where that can't be chosen.
-    var likedFilter: Bool? = nil
-    var onLikedFilter: (Bool) -> Void = { _ in }
+    /// On a playlist: what it shows besides all songs; nil where nothing can be chosen.
+    var filter: ListFilterChoice? = nil
+    var onFilter: (PlayerModel.ListFilter?) -> Void = { _ in }
     var onSort: (TrackOrder) -> Void = { _ in }
     /// The pointer anywhere on the titles: only then does the liked filter's check show (Mark, 2026-12-10).
     @LocalState private var barHover = false
@@ -862,8 +868,8 @@ struct TrackColumns: View {
             if showAdded { header("Date added", .added).frame(width: 130, alignment: .leading) }
             // Above the saved checks: on a playlist the choice to show only the songs you like, else room. Then the clock
             // centred over the times, then room for the more button.
-            if let likedFilter {
-                LikedFilterHeader(on: likedFilter, barHover: barHover, set: onLikedFilter).frame(width: 24)
+            if let filter {
+                ListFilterHeader(choice: filter, barHover: barHover, set: onFilter).frame(width: 24)
             } else {
                 Color.clear.frame(width: 24)
             }
@@ -886,25 +892,67 @@ struct TrackColumns: View {
     }
 }
 
+/// What a playlist's filter above the saved checks can show, and what it shows now.
+struct ListFilterChoice {
+    let current: PlayerModel.ListFilter?
+    /// The playlist whose page it is, left out of the choices.
+    let playlist: String
+
+    /// Your own playlists to filter by (Mark, 2026-12-10): not the automatic ones (mixes, smart playlists) nor someone
+    /// else's, and not this one.
+    @MainActor var own: [Playlist] {
+        Library.shared.playlists.filter { $0.id != playlist && Library.shared.canEdit(playlistID: $0.id) }
+    }
+
+    @MainActor static func emptyText(_ filter: PlayerModel.ListFilter) -> String {
+        switch filter {
+        case .liked: "No songs you like in this playlist"
+        case .playlist(let id): "None of these songs are in \(Library.shared.playlists.first { $0.id == id }?.title ?? "that playlist")"
+        }
+    }
+}
+
 /// Above a playlist's saved checks (Mark, 2026-12-10): nothing until the pointer is on the column titles, then the round
-/// check, grey, for a menu that shows all songs or only the ones you like. While it shows only those, the check stays
-/// there in green to say so.
-private struct LikedFilterHeader: View {
-    let on: Bool
+/// check, grey. With playlists of your own it opens a menu: all songs, the ones you like, or those also in one of your
+/// playlists. With none there is nothing to choose, so a click shows only the songs you like, and a second all of them.
+/// While it filters, the check stays there in green to say so.
+private struct ListFilterHeader: View {
+    let choice: ListFilterChoice
     let barHover: Bool
-    let set: (Bool) -> Void
+    let set: (PlayerModel.ListFilter?) -> Void
     @LocalState private var hovering = false
 
     var body: some View {
-        MenuButton(entries: {
-            [
-                .header("Show"),
-                .item("All songs", icon: .svg("library"), checked: !on) { set(false) },
-                .item("Liked songs", icon: .likedCover, checked: on) { set(true) },
-            ]
-        }) {
+        let own = choice.own
+        Group {
+            if own.isEmpty {
+                Button { set(choice.current == nil ? .liked : nil) } label: { icon }
+                    .buttonStyle(.plain)
+            } else {
+                MenuButton(entries: { entries(own) }) { icon }
+                    .fixedSize()
+            }
+        }
+        .onHover { hovering = $0 && !Debug.active }
+        .animation(Motion.fade, value: hovering)
+        .animation(Motion.fade, value: barHover)
+        .help(choice.current == nil ? (own.isEmpty ? "Show only the songs you like" : "Show only some songs") : "Show all songs")
+    }
+
+    private func entries(_ own: [Playlist]) -> [MenuEntry] {
+        [
+            .header("Show"),
+            .item("All songs", icon: .svg("library"), checked: choice.current == nil) { set(nil) },
+            .item("Liked songs", icon: .likedCover, checked: choice.current == .liked) { set(.liked) },
+        ] + own.map { list in
+            .item(list.title, icon: .custom(AnyView(ArtworkView(art: .collage(list.songs.map(\.album)), radius: 2))),
+                  checked: choice.current == .playlist(list.id)) { set(.playlist(list.id)) }
+        }
+    }
+
+    private var icon: some View {
             ZStack {
-                if on {
+                if choice.current != nil {
                     PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
                 } else if barHover || hovering {
                     // Grey as the column titles, white under the pointer, as they are.
@@ -913,12 +961,6 @@ private struct LikedFilterHeader: View {
             }
             .frame(width: 24, height: 36)
             .contentShape(Rectangle())
-        }
-        .fixedSize()
-        .onHover { hovering = $0 && !Debug.active }
-        .animation(Motion.fade, value: hovering)
-        .animation(Motion.fade, value: barHover)
-        .help(on ? "Showing the songs you like" : "Show only the songs you like")
     }
 }
 

@@ -692,8 +692,14 @@ final class PlayerModel {
 
     /// The order each list of songs is shown in, once it was changed from the sort menu.
     var trackOrders: [Route: TrackOrder] = [:]
-    /// Playlists showing only the songs you like (Mark, 2026-12-10), chosen above the saved checks; kept while the app runs.
-    var likedOnly: Set<Route> = []
+    /// What a playlist's page shows besides all its songs (Mark, 2026-12-10): only the songs you like, or only those also in
+    /// one of your own playlists. Chosen above the saved checks; kept while the app runs.
+    enum ListFilter: Hashable {
+        case liked
+        case playlist(String)
+    }
+
+    var listFilters: [Route: ListFilter] = [:]
     /// Lists shown the other way round, after a second click on the column title.
     var trackReversed: [Route: Bool] = [:]
 
