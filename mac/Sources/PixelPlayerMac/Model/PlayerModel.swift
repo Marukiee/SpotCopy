@@ -275,6 +275,8 @@ final class PlayerModel {
     /// Add to queue. While a speaker is taken over its queue is the other app's, and the speaker would never play songs
     /// put here: they are not added, and a notice says why.
     func addToQueue(_ songs: [Song]) {
+        // In someone else's Jam, songs go to its queue.
+        if JamGuest.shared.active { JamGuest.shared.add(songs); return }
         if followedNotice({ "\($0) plays its own queue. Play your own music there to add songs." }) { return }
         userQueue.append(contentsOf: songs)
     }
@@ -434,6 +436,8 @@ final class PlayerModel {
     var playingRoute: Route?
 
     func play(_ song: Song, in context: [Song] = [], remember: Bool = true) {
+        // In someone else's Jam a song picked here is added to it, as on Android.
+        if JamGuest.shared.active { JamGuest.shared.add([song]); return }
         playingRoute = remember && !context.isEmpty ? Self.historyRoute(of: context) : nil
         // A list that starts is what Autoplay goes by when it ends; a song picked from Autoplay's own songs keeps the list.
         if !autoplayIDs.contains(song.id) { autoplaySeeds = context.isEmpty ? [song.id] : context.prefix(2000).map(\.id) }

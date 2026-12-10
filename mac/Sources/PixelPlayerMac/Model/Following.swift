@@ -29,6 +29,7 @@ protocol Followed: AnyObject {
 enum Following {
     /// The speaker or phone followed now, if any.
     static var current: Followed? {
+        if JamGuest.shared.active { return JamGuest.shared }
         if SonosFollower.shared.active { return SonosFollower.shared }
         if PhoneFollower.shared.active { return PhoneFollower.shared }
         return nil
@@ -40,5 +41,5 @@ enum Following {
 extension Song {
     /// A song a followed speaker or phone plays that is not in the library: nothing to like, save or go to, and never
     /// sent to Navidrome.
-    var isFromSpeaker: Bool { id.hasPrefix("sonos:") || id.hasPrefix("phone:") }
+    var isFromSpeaker: Bool { id.hasPrefix("sonos:") || id.hasPrefix("phone:") || id.hasPrefix("jam:") }
 }

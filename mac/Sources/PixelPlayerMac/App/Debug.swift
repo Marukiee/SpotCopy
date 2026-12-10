@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import PixelPlayerKit
+import Network
 
 /// Scripted captures of the prototype, so every direction is shown in the same state. Only active
 /// with `PP_DEBUG_DIR` set. Screenshots are made with `screencapture -l` of the app's own windows,
@@ -486,6 +487,37 @@ enum Debug {
             default:
                 await Library.shared.deletePlaylist(id: id)
             }
+        case "jamlisten":
+            // The Jam listener on PP_JAM_PORT, as when SpotCopy comes to the front.
+            JamNearby.shared.update()
+        case "jamstart": JamHost.shared.start()
+        case "jamend": JamHost.shared.end()
+        case "jamlet":
+            // `jamlet` lets in the first one asking, `jamno` turns them away.
+            if let first = JamHost.shared.asking.first { JamHost.shared.letIn(first) }
+        case "jamno":
+            if let first = JamHost.shared.asking.first { JamHost.shared.refuse(first) }
+        case "jamcontrol": JamHost.shared.setControl(value == "1")
+        case "jamjoin":
+            // `jamjoin:<host>:<port>:<who>` asks to join that Jam over TCP.
+            if parts.count >= 3, let port = UInt16(parts[2]), let nwPort = NWEndpoint.Port(rawValue: port) {
+                let who = parts.count > 3 ? parts[3] : "Host"
+                JamGuest.shared.join(.init(key: value, who: who, name: "\(who)'s phone", app: "spotcopy-android",
+                                           endpoint: .hostPort(host: NWEndpoint.Host(value), port: nwPort)))
+            }
+        case "jamleave": JamGuest.shared.leave()
+        case "jamadd":
+            // `jamadd:<title>` adds one of this Mac's songs to the Jam it is in.
+            if let song = Library.shared.songs.first(where: { $0.title == value }) { model.addToQueue([song]) }
+        case "jamstate":
+            // `jamstate:<name>` writes the Jam as this Mac sees it, host or guest.
+            let host = JamHost.shared, guest = JamGuest.shared
+            var lines = ["host on=\(host.on) port=\(JamNearby.shared.port) control=\(host.control) guests=\(host.guests.map { "\($0.gid):\($0.who)" }.joined(separator: ",")) asking=\(host.asking.map(\.who).joined(separator: ","))"]
+            lines.append("queue current=\(model.current.title) by=\(host.currentBy?.who ?? guest.currentBy?.who ?? "-")")
+            lines += model.userQueue.enumerated().map { "user \($0.offset) \($0.element.title) by=\(host.addedBy[$0.offset]?.who ?? "-")" }
+            lines += model.upNext.enumerated().map { "next \($0.offset) \($0.element.title) by=\(guest.aheadBy.indices.contains($0.offset) ? guest.aheadBy[$0.offset]?.who ?? "-" : "-")" }
+            lines.append("guest in=\(guest.host ?? "-") waiting=\(guest.waiting?.who ?? "-") you=\(guest.you) control=\(guest.control) people=\(guest.people.map(\.who).joined(separator: ",")) playing=\(model.isPlaying) notice=\(model.notice ?? "")")
+            try? lines.joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "likedonly":
             // `likedonly:1` shows only the songs you like on the playlist that is open, `likedonly:0` all of them.
             model.listFilters[model.route] = value == "1" ? .liked : nil

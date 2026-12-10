@@ -235,6 +235,9 @@ actor CoverCache {
     nonisolated func cached(for album: Album) -> NSImage? { quick.object(forKey: Self.key(for: album) as NSString) }
 
     private func keep(_ image: NSImage, _ key: String) { quick.setObject(image, forKey: key as NSString) }
+
+    /// A cover that came from elsewhere (a Jam's host), kept in memory for that album.
+    nonisolated func put(_ image: NSImage, for album: Album) { quick.setObject(image, forKey: Self.key(for: album) as NSString) }
     private let folder: URL = {
         // A scripted run keeps its covers to itself, apart from the real app's.
         let url = ProcessInfo.processInfo.environment["PP_DEBUG_DIR"].map { URL(fileURLWithPath: $0).appendingPathComponent("covers", isDirectory: true) }

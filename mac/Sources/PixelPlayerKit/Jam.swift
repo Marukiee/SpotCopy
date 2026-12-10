@@ -220,8 +220,10 @@ public enum JamMessage: Sendable, Equatable {
         JamBy(gid: String((raw["gid"] as? String ?? "").prefix(16)), who: String((raw["who"] as? String ?? "").prefix(40)))
     }
 
-    // MARK: Writing
+}
 
+/// The lines this Mac writes, ready to send (with the newline).
+public enum JamOut {
     public static func encode(_ object: [String: Any]) -> Data { RemoteMessage.encode(object) }
 
     static func track(_ track: RemoteTrack) -> [String: Any] {

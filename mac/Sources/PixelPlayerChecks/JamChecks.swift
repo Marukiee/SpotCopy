@@ -27,12 +27,12 @@ func jamChecks() {
     // Writing: what goes out reads back the same.
     let state = JamState(rev: 2, playing: false, positionMs: 5, song: RemoteTrack(id: "s1", path: "/Users/x/Music/A/B/c.flac", title: "T", artist: "Ar", album: "Al", durationMs: 9),
                          control: true, people: [JamPerson(gid: "h", who: "Mark", name: "Mac", app: JamWire.app)])
-    check(JamMessage.parse(JamMessage.state(state).dropLast()) == .state(state), "jam: state written and read")
+    check(JamMessage.parse(JamOut.state(state).dropLast()) == .state(state), "jam: state written and read")
     check(state.song?.p == "A/B/c.flac", "jam: only the last three parts of a path go out")
     let queue = JamQueue(rev: 1, index: 0, offset: 0, total: 1, items: [JamItem(track: state.song!, by: JamBy(gid: "g2", who: "Sam"))])
-    check(JamMessage.parse(JamMessage.queue(queue).dropLast()) == .queue(queue), "jam: queue written and read")
-    check(JamMessage.parse(JamMessage.cover(id: "x", jpg: Data([1, 2, 3])).dropLast()) == .cover(id: "x", jpg: Data([1, 2, 3])), "jam: a cover goes as base64")
-    if let json = try? JSONSerialization.jsonObject(with: JamMessage.hello(name: "Mac", who: "Mark").dropLast()) as? [String: Any] {
+    check(JamMessage.parse(JamOut.queue(queue).dropLast()) == .queue(queue), "jam: queue written and read")
+    check(JamMessage.parse(JamOut.cover(id: "x", jpg: Data([1, 2, 3])).dropLast()) == .cover(id: "x", jpg: Data([1, 2, 3])), "jam: a cover goes as base64")
+    if let json = try? JSONSerialization.jsonObject(with: JamOut.hello(name: "Mac", who: "Mark").dropLast()) as? [String: Any] {
         check(json["app"] as? String == "spotcopy-mac" && json["v"] as? Int == 1 && json["invite"] == nil, "jam: the Mac's hello")
     }
     // Lines: whole lines out of pieces, a line over 64 KB dropped as it comes in.
