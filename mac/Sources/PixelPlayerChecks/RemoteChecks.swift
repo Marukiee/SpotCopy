@@ -66,6 +66,19 @@ func remoteChecks() {
         check(hint == RemoteServerHint(url: "https://music.example.com", user: "listener", home: "http://navidrome.example:4533", cover: "https://music.example.com"),
               "server: a hello carries the phone's login, cleaned up, without anything else")
     } else { check(false, "server: a hello with a login is read") }
+    // Exactly what PixelPlayer mod.57 sends (Android writes "/" as "\\/"), full, without home and cover, and without server.
+    let sentA = #"{"t":"hello","v":1,"name":"Xperia 1 VI","role":"player","caps":["own"],"server":{"url":"https:\/\/music.example.com","user":"listener","home":"http:\/\/192.168.1.10:4533","cover":"https:\/\/covers.example.com"}}"#
+    let sentB = #"{"t":"hello","v":1,"name":"Xperia 1 VI","role":"player","caps":["own"],"server":{"url":"https:\/\/music.example.com","user":"listener"}}"#
+    let sentC = #"{"t":"hello","v":1,"name":"Xperia 1 VI","role":"player","caps":["own"]}"#
+    check(RemoteMessage.parse(sentA) == .hello(name: "Xperia 1 VI", role: "player", caps: ["own"],
+                                               server: RemoteServerHint(url: "https://music.example.com", user: "listener",
+                                                                        home: "http://192.168.1.10:4533", cover: "https://covers.example.com")),
+          "server: PixelPlayer's full hello is read with all four")
+    check(RemoteMessage.parse(sentB) == .hello(name: "Xperia 1 VI", role: "player", caps: ["own"],
+                                               server: RemoteServerHint(url: "https://music.example.com", user: "listener")),
+          "server: PixelPlayer's hello without home and cover gives only the address and user")
+    check(RemoteMessage.parse(sentC) == .hello(name: "Xperia 1 VI", role: "player", caps: ["own"], server: nil),
+          "server: PixelPlayer's hello without server is the hello it always was")
     func hint(_ server: String) -> RemoteServerHint? {
         if case .hello(_, _, _, let hint) = RemoteMessage.parse(#"{"t":"hello","name":"P","role":"player","server":"# + server + "}") { return hint }
         return nil
