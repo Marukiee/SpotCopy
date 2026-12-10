@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,7 @@ object SpotifySetup {
 @Composable
 fun SpotifySetupScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     var opened by remember { mutableStateOf(Store.flag("spotifyDashboard", false)) }
     val dashboardDone = opened || Spotify.clientId.isNotBlank()
     val idDone = Spotify.clientId.isNotBlank()
@@ -102,7 +105,8 @@ fun SpotifySetupScreen(onBack: () -> Unit) {
                 } else {
                     Note(Spotify.problem ?: if (Spotify.loggingIn) "Logging in…" else "Opens Spotify's login page. Tap Agree there.")
                     Spacer(Modifier.height(10.dp))
-                    GreenPill("Log in", enabled = idDone) { if (idDone) Spotify.logIn(context) else Toast.show("Paste the Client ID first") }
+                    // The Client ID field lets go first, so its keyboard doesn't come back with Spotify's answer.
+                    GreenPill("Log in", enabled = idDone) { focus.clearFocus(); if (idDone) Spotify.logIn(context) else Toast.show("Paste the Client ID first") }
                 }
             }
 
@@ -191,6 +195,7 @@ private fun Copyable(label: String, value: String, context: android.content.Cont
 /** The Client ID: typed or pasted, saved as it changes; Paste takes it from the clipboard. */
 @Composable
 private fun ClientIdField(context: android.content.Context) {
+    val focus = LocalFocusManager.current
     var text by remember { mutableStateOf(Spotify.clientId.takeIf { Spotify.builtIn.isEmpty() || it != Spotify.builtIn }.orEmpty()) }
     fun save(v: String) { text = v.filter { it.isLetterOrDigit() }; Spotify.setClient(text) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -201,6 +206,7 @@ private fun ClientIdField(context: android.content.Context) {
                 textStyle = TextStyle(color = C.text, fontSize = 15.sp, fontFamily = Sans, textGeometricTransform = narrow),
                 cursorBrush = SolidColor(C.green),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             )
         }
         OutlinePill("Paste") {
