@@ -96,6 +96,8 @@ fun OnboardingScreen(starts: Starts) {
                 art = { Welcome() }, title = "All your music.\nIn one place.", text = null,
                 yes = "Get started", onYes = { next(Onboarding.Page.Welcome) },
                 no = "Log in to Navidrome", outlined = true, onNo = { login(Onboarding.Page.Welcome) },
+                // A friend who only came to add songs to someone's Jam needs no music or server of their own.
+                link = "Join a Jam nearby", onLink = { Onboarding.show(null); Ask.open = Ask.Kind.JamJoin },
             )
             Onboarding.Page.Music -> Step(
                 art = { PhoneArt() }, title = "Music on this phone",
@@ -158,7 +160,7 @@ fun OnboardingScreen(starts: Starts) {
  * (your name) the words and the field stand in the middle of the screen.
  */
 @Composable
-private fun Step(art: (@Composable () -> Unit)?, title: String, text: String?, extra: (@Composable () -> Unit)? = null, yes: String, onYes: () -> Unit, no: String, outlined: Boolean = false, onNo: () -> Unit) {
+private fun Step(art: (@Composable () -> Unit)?, title: String, text: String?, extra: (@Composable () -> Unit)? = null, yes: String, onYes: () -> Unit, no: String, outlined: Boolean = false, link: String? = null, onLink: () -> Unit = {}, onNo: () -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
@@ -182,6 +184,11 @@ private fun Step(art: (@Composable () -> Unit)?, title: String, text: String?, e
                 .then(if (outlined) Modifier.border(1.dp, Color(0xFF7C7C7C), CircleShape) else Modifier).then(if (no.isEmpty()) Modifier else Modifier.press(0.97f, onNo)),
             contentAlignment = Alignment.Center,
         ) { if (no.isNotEmpty()) Txt(no, 16f, weight = Bold) }
+        // A third, quieter way in, as Spotify's text links under its buttons. Its room stays on every step, so the pills
+        // don't move from one step to the next.
+        Box(Modifier.padding(top = 8.dp).height(40.dp).padding(horizontal = 24.dp).then(if (link != null) Modifier.press(0.96f, onLink) else Modifier), contentAlignment = Alignment.Center) {
+            if (link != null) Txt(link, 15f, weight = Bold)
+        }
     }
 }
 

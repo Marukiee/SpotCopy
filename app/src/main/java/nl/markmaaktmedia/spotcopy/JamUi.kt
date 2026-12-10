@@ -154,3 +154,30 @@ private fun PersonRow(who: String, sub: String, remove: (() -> Unit)? = null) {
         else Spacer(Modifier.width(8.dp))
     }
 }
+
+/**
+ * Jams on this Wi-Fi, to join without music of your own (from the welcome screen): tap one to ask its host, tap again to
+ * stop asking. Closes once you're in.
+ */
+@Composable
+fun JamJoinSheet(done: () -> Unit) {
+    androidx.compose.runtime.DisposableEffect(Unit) { JamNearby.look(true); onDispose { JamNearby.look(false) } }
+    LaunchedEffect(Jam.guest) { if (Jam.guest) done() }
+    val jams = Jam.nearby.filter { it.jam != null }
+    Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+        Txt("Jams nearby", 20f, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp), weight = Bold)
+        Txt("Add songs to the queue of whoever plays, on this Wi-Fi.", 14f, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), color = C.sub, lines = 2)
+        jams.forEach { n ->
+            val waiting = Jam.waiting?.key == n.key
+            Row(Modifier.fillMaxWidth().height(64.dp).press(0.98f) { if (waiting) Jam.leave() else Jam.join(n) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(40.dp, n.who.take(1).uppercase(), scale = 0.5f, photo = null)
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Txt(Jam.title(n.who), 16f)
+                    Txt(if (waiting) "Waiting for ${n.who} to let you in" else "${n.name.ifBlank { n.who }} \u00b7 ${jamApp(n.app)}", 13f, color = C.sub)
+                }
+                if (!waiting) OutlinePill("Join") { Jam.join(n) }
+            }
+        }
+        if (jams.isEmpty()) Txt("No Jams on this Wi-Fi yet. Ask whoever plays to start one in Connect.", 14f, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = C.sub, lines = 3)
+    }
+}
