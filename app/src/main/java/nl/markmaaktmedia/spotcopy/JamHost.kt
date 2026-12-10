@@ -120,7 +120,7 @@ object JamHost {
     /** Ends the Jam for everyone; your music plays on. */
     fun end() {
         if (!on) return
-        (guests + asking).forEach { it.link.send(JSONObject().put("t", Jam.BYE).put("why", "ended")); it.link.close() }
+        (guests + asking).forEach { it.link.finish(JSONObject().put("t", Jam.BYE).put("why", "ended")) }
         guests = emptyList(); asking = emptyList()
         on = false
         loop?.cancel(); loop = null
@@ -131,10 +131,10 @@ object JamHost {
     fun changeControl(v: Boolean) { control = v; tick(force = true) }
 
     fun let(g: Guest) { asking = asking - g; welcome(g) }
-    fun refuse(g: Guest) { asking = asking - g; g.link.send(JSONObject().put("t", Jam.BYE).put("why", "declined")); g.link.close() }
+    fun refuse(g: Guest) { asking = asking - g; g.link.finish(JSONObject().put("t", Jam.BYE).put("why", "declined")) }
     fun kick(g: Guest) {
         guests = guests - g
-        g.link.send(JSONObject().put("t", Jam.BYE).put("why", "removed")); g.link.close()
+        g.link.finish(JSONObject().put("t", Jam.BYE).put("why", "removed"))
         tick(force = true)
     }
 
@@ -177,7 +177,7 @@ object JamHost {
     }
 
     private fun hello(link: JamLink, m: JSONObject): Guest? {
-        fun bye(why: String): Guest? { link.send(JSONObject().put("t", Jam.BYE).put("why", why)); link.close(); return null }
+        fun bye(why: String): Guest? { link.finish(JSONObject().put("t", Jam.BYE).put("why", why)); return null }
         if (m.optInt("v") != 1) return bye("version")
         if (!on) return bye("nojam")
         if (guests.size >= GUESTS_MAX) return bye("full")

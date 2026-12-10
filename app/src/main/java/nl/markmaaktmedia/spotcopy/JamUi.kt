@@ -109,7 +109,8 @@ fun JamSheet(done: () -> Unit) {
             Jam.people.forEach { p -> PersonRow(p.who, if (p.gid == "h") "Host" else if (p.gid == Jam.you) "You" else jamApp(p.app)) }
         }
         if (hosting) {
-            val invitable = Jam.nearby.filter { it.jam == null }
+            // Not who is in it already: the same name and device, or the same address.
+            val invitable = Jam.nearby.filter { n -> n.jam == null && JamHost.guests.none { g -> (g.who == n.who && g.name == n.name) || g.link.address == n.address.substringBeforeLast(':').trim('[', ']') } }
             Head("Invite people nearby")
             if (invitable.isEmpty()) Txt("Nobody with SpotCopy or PixelPlayer open on this Wi-Fi.", 14f, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = C.sub, lines = 2)
             invitable.forEach { n ->
@@ -119,7 +120,8 @@ fun JamSheet(done: () -> Unit) {
                         Txt(n.who, 16f)
                         Txt("${n.name.ifBlank { n.who }} · ${jamApp(n.app)}", 13f, color = C.sub)
                     }
-                    OutlinePill("Invite") { Jam.invite(n) }
+                    if (n.key in Jam.invitedNow) Txt("Invited", 13f, Modifier.padding(end = 15.dp), color = C.sub, weight = Bold)
+                    else OutlinePill("Invite") { Jam.invite(n) }
                 }
             }
             Spacer(Modifier.height(12.dp))

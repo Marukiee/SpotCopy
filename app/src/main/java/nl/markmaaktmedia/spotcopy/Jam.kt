@@ -46,7 +46,7 @@ class JamLink(private val socket: Socket) {
                 val w = socket.getOutputStream().bufferedWriter(Charsets.UTF_8)
                 while (open) {
                     val line = outbox.take()
-                    if (!open) break
+                    if (!open || line === LAST) break
                     w.write(line); w.write("\n"); w.flush()
                 }
             } catch (_: Exception) {
@@ -82,6 +82,12 @@ class JamLink(private val socket: Socket) {
         return true
     }
 
+    /** Sends [m] as the last message, then closes once it has gone out (a bye that arrives instead of a cut line). */
+    fun finish(m: JSONObject) {
+        if (!open) return
+        if (!outbox.offer(m.toString()) || !outbox.offer(LAST)) close()
+    }
+
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         outbox.offer("")
@@ -91,6 +97,8 @@ class JamLink(private val socket: Socket) {
 
     companion object {
         const val MAX_LINE = 64 * 1024
+        /** In the outbox: close after what came before it went out. */
+        private val LAST = String(charArrayOf('\u0000'))
 
         suspend fun open(address: String, timeoutMs: Int = 5000): JamLink = withContext(Dispatchers.IO) {
             val socket = Socket()
@@ -157,15 +165,20 @@ object Jam {
         muted += i.who + "|" + i.name
     }
 
+    /** Who you invited in the last two minutes (as long as the token lasts), by their key. */
+    var invitedNow by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     /** Invites an app on this Wi-Fi to the Jam you host: a short line with a one-time token. */
     fun invite(n: Nearby) {
+        invitedNow = invitedNow + n.key
+        scope.launch { delay(120_000); invitedNow = invitedNow - n.key }
         scope.launch {
             val line = runCatching { JamLink.open(n.address) }.getOrNull() ?: run { Toast.show("Can't reach ${n.who}"); return@launch }
             line.send(JSONObject().put("t", INVITE).put("v", 1).put("jam", JamHost.jam).put("host", me()).put("name", deviceName()).put("app", APP)
                 .put("port", JamHost.port).put("invite", JamHost.token()))
             delay(800)
             line.close()
-            Toast.show("Invited ${n.who}")
         }
     }
 
@@ -242,7 +255,7 @@ object Jam {
 
     /** Out of the Jam (or no longer asking): the host's music plays on there. */
     fun leave() {
-        link?.let { it.send(JSONObject().put("t", BYE)); it.close() }
+        link?.finish(JSONObject().put("t", BYE))
         reset()
     }
 
