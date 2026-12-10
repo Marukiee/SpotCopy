@@ -119,7 +119,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
 
     val barPx = with(density) { (top + 56.dp).toPx() }
     val title = when { artist -> Spot("artist-head", top + 306.dp); plain -> Spot("head", top + 80.8.dp); else -> Spot("head", 46.9.dp) }
-    val playAt = when { artist -> Spot("artist-actions", 65.5.dp); plain -> Spot("head", top + 148.5.dp); else -> Spot("head", 155.6.dp) }
+    val playAt = when { artist -> Spot("artist-actions", 38.dp); plain -> Spot("head", top + 148.5.dp); else -> Spot("head", 155.6.dp) }
     val playEnd = when { artist -> 16.dp; plain -> 20.2.dp; else -> 14.2.dp }
     val headerPx = with(density) { (if (artist) 320.dp else 266.dp).toPx() }
     // How far the cover has gone: 0 at rest, 1 once it has passed under the bar.
@@ -545,16 +545,13 @@ private fun LazyListScope.artistPage(
 ) {
     item(key = "artist-head") { ArtistHeader(c, top, gone) }
     item(key = "artist-actions") {
-        // Spotify keeps the dots only at the top right; without Follow the left of this row stays empty.
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Spacer(Modifier.height(12.dp))
-            Txt(meta(c), 14f, Modifier.height(17.5.dp), color = C.sub)
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                ShuffleButton(Now.shuffle && playingHere, shuffle)
-                Spacer(Modifier.width(1.6.dp))
-                Spacer(Modifier.size(48.dp))
-            }
+        // Without Follow the left of Spotify's row would stay empty: the numbers stand there, beside shuffle and play, so
+        // play sits right under the picture (Mark, 2026-12-10: the plays alone on a line and play far below looked bare).
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(meta(c), 14f, Modifier.weight(1f), color = C.sub, lines = 1)
+            ShuffleButton(Now.shuffle && playingHere, shuffle)
+            Spacer(Modifier.width(1.6.dp))
+            Spacer(Modifier.size(48.dp))
         }
     }
     item(key = "artist-liked") {
