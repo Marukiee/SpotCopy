@@ -148,19 +148,12 @@ struct TopBar: View {
 /// The account in a round button at the right of the band, as Spotify's (measured: 48 px round in #1F1F1F with a 32 px
 /// picture, 8 px from the edge). A click says who is signed in and opens the settings.
 struct ProfileButton: View {
-    @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
 
     var body: some View {
-        let account = Library.shared.account
-        MenuButton(entries: {
-            [
-                .header(account.map { "Signed in as \($0.username)" } ?? "Not signed in"),
-                .item(account == nil ? "Connect to Navidrome…" : "Account…", icon: .svg("account")) { open(.sources) },
-                .item("Settings…", icon: .svg("settings")) { open(.general) },
-            ]
-        }) {
+        MenuButton(entries: { Self.entries() }) {
             AccountPicture(size: 32)
+                .overlay(alignment: .bottomTrailing) { if PrivateSession.shared.on { PrivateBadge().offset(x: 4, y: 4) } }
                 .frame(width: 48, height: 48)
                 .background(Circle().fill(hovering ? PP.fieldHover : PP.field))
                 .scaleEffect(hovering ? 1.04 : 1)
@@ -169,12 +162,37 @@ struct ProfileButton: View {
         .fixedSize()
         .onHover { hovering = $0 && !Debug.active }
         .animation(.easeInOut(duration: 0.2 * Motion.slow), value: hovering)
-        .help(account?.username ?? "Account")
+        .help(Library.shared.account?.username ?? "Account")
     }
 
-    private func open(_ tab: SettingsTab) {
-        model.settingsTab = tab
-        model.settingsRequest += 1
+    static func entries() -> [MenuEntry] {
+        let account = Library.shared.account
+        return [
+            .header(account.map { "Signed in as \($0.username)" } ?? "Not signed in"),
+            .item(account == nil ? "Connect to Navidrome…" : "Account…", icon: .svg("account")) { open(.sources) },
+            // Where Spotify has it, between the account and Settings.
+            .item("Private session", icon: .svg("private"), checked: PrivateSession.shared.on) { PrivateSession.toggle() },
+            .item("Settings…", icon: .svg("settings")) { open(.general) },
+        ]
+    }
+
+    private static func open(_ tab: SettingsTab) {
+        PlayerModel.shared.settingsTab = tab
+        PlayerModel.shared.settingsRequest += 1
+    }
+}
+
+/// The private session on the account's photo: Spotify's blue, the same icon as the menu, ringed in the button's grey.
+struct PrivateBadge: View {
+    var body: some View {
+        SpotifyIcon(name: "private")
+            .fill(.white, style: FillStyle(eoFill: true))
+            .frame(width: 10, height: 10)
+            .frame(width: 16, height: 16)
+            .background(Circle().fill(Color(hex: 0x509BF5)))
+            .padding(2)
+            .background(Circle().fill(PP.field))
+            .help("Private session")
     }
 }
 

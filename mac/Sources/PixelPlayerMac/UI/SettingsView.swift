@@ -40,6 +40,12 @@ private struct GeneralPane: View {
                 Toggle("Player in the menu bar", isOn: menuBar)
                 Toggle("Hide the sidebar while lyrics show", isOn: $hideSidebarForLyrics)
             }
+            Section("Privacy") {
+                Toggle(isOn: Binding(get: { PrivateSession.shared.on }, set: { _ in PrivateSession.toggle() })) {
+                    Text("Private session")
+                    Text("Temporarily hides your listening activity everywhere, and ends after 6 hours.")
+                }
+            }
             Section("Updates") {
                 Toggle("Check for updates automatically", isOn: $updater.autoCheck)
                     .disabled(Updater.isDevelopmentBuild)
@@ -54,7 +60,7 @@ private struct GeneralPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 300)
+        .frame(height: 390)
     }
 
     private var updaterStatus: String {

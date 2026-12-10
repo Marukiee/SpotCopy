@@ -294,7 +294,7 @@ final class Playback {
 
     /// What plays now, for the server's now playing list. Never counts a listen; that is the queue's job.
     private func report(_ state: String, positionMs: Int? = nil) {
-        guard let id = model.current.source.serverID, let client = Library.shared.client else { return }
+        guard let id = model.current.source.serverID, let client = Library.shared.client, !PrivateSession.shared.active else { return }
         lastReport = .now
         let position = positionMs ?? Int(model.position * 1000)
         Task.detached {

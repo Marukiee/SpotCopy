@@ -556,6 +556,7 @@ final class PlayerModel {
     }
 
     func notePlayed(_ route: Route) {
+        guard !PrivateSession.shared.active else { return }
         var keys = recentLists.filter { $0 != route.key }
         keys.insert(route.key, at: 0)
         recentLists = Array(keys.prefix(60))

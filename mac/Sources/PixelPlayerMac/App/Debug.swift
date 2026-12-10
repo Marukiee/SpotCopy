@@ -347,6 +347,7 @@ enum Debug {
             case "queuesong": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song, remove: {}) }
             case "lyrics": if let song = Library.shared.songs.first(where: { $0.title == parts[2] }) { entries = SongMenu.entries(for: song, lyrics: true) }
             case "library": if let item = LibraryItem.all.first(where: { $0.title == parts[2] }) { entries = LibraryItemMenu.entries(for: item) }
+            case "profile": entries = ProfileButton.entries()
             default: break
             }
             MenuPresenter.shared.show(entries, at: point)
@@ -455,6 +456,9 @@ enum Debug {
                 lines.append("order\t\(mix.title)\t" + library.songs(for: mix).map(\.artist).joined(separator: " | "))
             }
             try? lines.joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+        case "private":
+            // `private:1` starts a private session, `private:0` ends it.
+            PrivateSession.shared.set(value == "1")
         case "historystate":
             // `historystate:<name>` writes Recently played as the queue column shows it: day, title, artist.
             let entries = ListenHistory.shared.entries

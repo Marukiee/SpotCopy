@@ -16,7 +16,7 @@ final class ListenHistory {
 
     /// A song starts: it goes to the top of Recently played, under the page it plays from (`source`, a route key).
     func record(_ song: Song, from source: String?) {
-        guard !song.id.isEmpty, !Library.shared.isSample else { return }
+        guard !song.id.isEmpty, !Library.shared.isSample, !PrivateSession.shared.active else { return }
         played[song.id] = Date.now.timeIntervalSince1970
         from[song.id] = source
         Store.defaults.set(from, forKey: "history.from")
