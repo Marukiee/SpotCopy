@@ -9,8 +9,11 @@ playCount and played. Anything else that writes is refused.
 Playback reports (reportPlayback, what plays now) are printed. FAKE_NAVIDROME_OLD=1 acts as a server without that call.
 FAKE_GRAVATAR=1 sends getAvatar on to a pretend Gravatar (a sample cover), as Navidrome does with Gravatar on; without it,
 getAvatar sends a stand-in, as Navidrome does by default.
+getTopSongs gives a made-up "world" order (as Navidrome gets it from Last.fm): the artist's songs mixed by a hash of their
+title, the last third left out as songs Last.fm doesn't know. FAKE_TOP_DELAY=2 answers it after 2 seconds, as a server
+asking Last.fm the first time.
 """
-import hashlib, json, os, sys, urllib.parse
+import hashlib, json, os, sys, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -125,6 +128,13 @@ class Handler(BaseHTTPRequestHandler):
             hits = [s for s, _ in SONGS.values() if not query or query in (s["title"] + s["artist"] + s["album"]).lower()]
             n, off = int(q.get("songCount", 20)), int(q.get("songOffset", 0))
             return self.reply({"searchResult3": {"song": hits[off:off + n]}})
+        if name == "getTopSongs":
+            time.sleep(float(os.environ.get("FAKE_TOP_DELAY", "0")))
+            by = sorted((s for s, _ in SONGS.values() if s["artist"].lower() == q.get("artist", "").lower()),
+                        key=lambda s: hashlib.md5(s["title"].encode()).hexdigest())
+            by = by[:max(1, len(by) - len(by) // 3)] if by else []
+            print(f"top songs of {q.get('artist')}: {[s['title'] for s in by]}", flush=True)
+            return self.reply({"topSongs": {"song": by[:int(q.get("count", 50))]}})
         if name == "stream" and q.get("id") in SONGS:
             return self.file(SONGS[q["id"]][1], "audio/mpeg")
         if name == "getCoverArt":

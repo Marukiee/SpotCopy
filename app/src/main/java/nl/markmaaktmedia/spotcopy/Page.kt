@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,6 +66,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where something sits in the page's list: the item it is in (by key) and how far down that item. */
 private class Spot(val key: String, val at: Dp)
@@ -560,14 +564,30 @@ private fun LazyListScope.artistPage(
     }
     item(key = "artist-popular") {
         var more by remember(c.ref) { mutableStateOf(false) }
-        val popular = c.items.withIndex().sortedByDescending { playsOf(it.value) }
+        // In the world's order when the server knows it (TopSongs), else by your plays. The first time the rows wait
+        // unseen, their room kept, until the server answers (1.5 s at most), then fade in; the order then stays while the
+        // page is open, so no row jumps when an answer comes late.
+        val ask = remember(c.items) { c.items.any { it.key.startsWith("nd:") } } && Navidrome.connected && !Prefs.offline
+        var top by remember(c.ref) { mutableStateOf(TopSongs.known[c.title] ?: if (ask) null else emptyList()) }
+        LaunchedEffect(c.ref) {
+            if (ask) TopSongs.want(c.title)
+            if (top == null) top = withTimeoutOrNull(1500) {
+                snapshotFlow { TopSongs.known[c.title] ?: if (c.title in TopSongs.asking) null else emptyList() }.filterNotNull().first()
+            } ?: emptyList()
+        }
+        val seen by animateFloatAsState(if (top == null) 0f else 1f, Motion.fadeIn, label = "popular")
+        val popular = remember(c.items, top) {
+            popularOrder(c.items, top.orEmpty(), { it.key }, { it.track.title }, ::playsOf).map { IndexedValue(it, c.items[it]) }
+        }
         Column {
             Txt("Popular", 22f, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp), weight = Bold)
-            popular.take(if (more) 10 else 5).forEachIndexed { n, (i, item) -> TrackRow(c, i, item, number = n + 1) }
-            if (popular.size > 5) Txt(
-                if (more) "Show less" else "See more", 14f,
-                Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp).press(0.95f) { more = !more }, color = C.sub, weight = Bold,
-            )
+            Column(Modifier.graphicsLayer { alpha = seen }) {
+                popular.take(if (more) 10 else 5).forEachIndexed { n, (i, item) -> TrackRow(c, i, item, number = n + 1) }
+                if (popular.size > 5) Txt(
+                    if (more) "Show less" else "See more", 14f,
+                    Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp).press(0.95f) { more = !more }, color = C.sub, weight = Bold,
+                )
+            }
         }
     }
     item(key = "artist-releases") { PopularReleases(c.title, open) }

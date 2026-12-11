@@ -447,6 +447,22 @@ object Navidrome {
         }.getOrNull()
     }
 
+    /**
+     * An artist's most popular songs as the server knows them (getTopSongs: Navidrome asks Last.fm, and without an answer
+     * there gives your own starred songs by play count), most popular first, as key and title; null when it can't be
+     * asked. Reads only.
+     */
+    suspend fun topSongs(artist: String): List<Pair<String, String>>? = withContext(Dispatchers.IO) {
+        val base = server ?: return@withContext null
+        runCatching {
+            val found = get(base, user, token, salt, "getTopSongs", "artist" to artist, "count" to "50")
+            if (found?.optString("status") != "ok") return@runCatching null
+            val songs = found.optJSONObject("topSongs")?.optJSONArray("song") ?: return@runCatching emptyList<Pair<String, String>>()
+            (0 until songs.length()).map { songs.getJSONObject(it) }.filter { it.optString("id").isNotEmpty() }
+                .map { "nd:" + it.getString("id") to it.optString("title") }
+        }.getOrNull()
+    }
+
     /** Forget the copy of the library saved on this phone (Developer options); the next read starts from nothing. */
     fun forgetCache() { saved?.delete() }
 

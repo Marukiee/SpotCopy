@@ -30,6 +30,7 @@ class App : Application(), ImageLoaderFactory {
         JamNearby.init(this)
         MixSync.init()
         Similar.init()
+        TopSongs.init()
         Tints.init(this, images)
         OwnFont.init(this)
         Loudness.init(this)
