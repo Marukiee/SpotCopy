@@ -63,6 +63,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -97,6 +105,8 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
     val artist = c.kind == Kind.Artist
     // Out here, not in Popular's own row, so the order stays while the page is open even when Popular scrolls away.
     val world = if (artist) rememberTopSongs(c) else null
+    // The artist page's tab (Songs or Albums), out here so it stays while the tabs scroll out of sight.
+    var tab by remember(c.ref) { mutableStateOf(0) }
     // Spotify's Liked Songs has no cover: the title straight on the colour.
     val plain = c.ref == Ref.Liked || c.ref is Ref.LikedBy || c.ref == Ref.WithChords
     val chordsList = c.ref == Ref.WithChords
@@ -125,7 +135,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
 
     val barPx = with(density) { (top + 56.dp).toPx() }
     val title = when { artist -> Spot("artist-head", top + 306.dp); plain -> Spot("head", top + 80.8.dp); else -> Spot("head", 46.9.dp) }
-    val playAt = when { artist -> Spot("artist-actions", 38.dp); plain -> Spot("head", top + 148.5.dp); else -> Spot("head", 155.6.dp) }
+    val playAt = when { artist -> Spot("artist-actions", 62.4.dp); plain -> Spot("head", top + 148.5.dp); else -> Spot("head", 155.6.dp) }
     val playEnd = when { artist -> 16.dp; plain -> 20.2.dp; else -> 14.2.dp }
     val headerPx = with(density) { (if (artist) 320.dp else 266.dp).toPx() }
     // How far the cover has gone: 0 at rest, 1 once it has passed under the bar.
@@ -186,7 +196,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
             state = list, contentPadding = PaddingValues(bottom = 190.dp),
         ) {
             when {
-                artist -> artistPage(c, top, { gone }, playingHere, shuffle, open, world)
+                artist -> artistPage(c, top, { gone }, playingHere, shuffle, open, world, tab) { tab = it }
                 plain -> {
                     item(key = "head") {
                         LikedHead(c, top, playingHere, shuffle, genres, genre, { genre = it }, if (c.ref == Ref.Liked) ({ Layer.page = Layer.Page.Add(c.ref) }) else null, headColor)
@@ -466,7 +476,7 @@ private fun GenreChip(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun meta(c: Collection) = when (c.kind) {
     Kind.Album -> listOf("Album", c.album!!.year, if (c.local) "On this phone" else "Navidrome").filter { it.isNotEmpty() }.joinToString(" • ")
     Kind.Playlist -> "${Lib.songs(c.items.size)} • ${hours(c.minutes)}"
-    Kind.Artist -> plays(c.items.sumOf { playsOf(it) }) + " plays"
+    Kind.Artist -> c.items.sumOf { playsOf(it) }.let { n -> plays(n) + if (n == 1) " play" else " plays" }
 }
 
 private fun hours(min: Int) = if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
@@ -561,24 +571,34 @@ private fun rememberTopSongs(c: Collection): List<TopSongs.Top>? {
 }
 
 /**
- * The artist page, with only what is useful for your own music: your liked songs by them, their popular songs (in the
- * world's order when the server knows it, else by your plays with the counts), their releases, and your playlists the
- * artist is in. No follow, no events, no about.
+ * The artist page, with only what is useful for your own music, under two tabs: Songs (your liked songs by them, their
+ * popular songs in the world's order when the server knows it, else by your plays with the counts, and your playlists the
+ * artist is in) and Albums (all their releases). No follow, no events, no about.
  */
 private fun LazyListScope.artistPage(
     c: Collection, top: Dp, gone: () -> Float, playingHere: Boolean, shuffle: () -> Unit, open: (Ref) -> Unit,
-    world: List<TopSongs.Top>?,
+    world: List<TopSongs.Top>?, tab: Int, onTab: (Int) -> Unit,
 ) {
     item(key = "artist-head") { ArtistHeader(c, top, gone) }
     item(key = "artist-actions") {
-        // Without Follow the left of Spotify's row would stay empty: the numbers stand there, beside shuffle and play, so
-        // play sits right under the picture (Mark, 2026-12-10: the plays alone on a line and play far below looked bare).
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(meta(c), 14f, Modifier.weight(1f), color = C.sub, lines = 1)
-            ShuffleButton(Now.shuffle && playingHere, shuffle)
-            Spacer(Modifier.width(1.6.dp))
-            Spacer(Modifier.size(48.dp))
+        // As Spotify (Division 7, Mark 2026-12-11): the numbers right under the picture, 13.3 dp to the tops of the letters
+        // and 16 sp as there. Below them Spotify's row as far down as there (play's middle 62.4 dp under the picture), with
+        // the tabs (Songs, Albums) where Spotify has Follow, their words level with play and the green line level with its
+        // bottom (Mark, 2026-12-11: the tabs as a row of their own under the buttons were too far below the plays, and
+        // right under the plays too close).
+        Box(Modifier.fillMaxWidth().height(91.4.dp)) {
+            Txt(meta(c), 16f, Modifier.padding(start = 16.dp, top = 8.6.dp, end = 124.dp), color = C.sub, lines = 1)
+            ArtistTabs(tab, onTab, Modifier.padding(top = 45.9.dp))
+            Row(Modifier.align(Alignment.TopEnd).padding(top = 30.4.dp, end = 16.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                ShuffleButton(Now.shuffle && playingHere, shuffle)
+                Spacer(Modifier.width(1.6.dp))
+                Spacer(Modifier.size(48.dp))
+            }
         }
+    }
+    if (tab == 1) {
+        item(key = "artist-albums") { Releases(c.title, open) }
+        return
     }
     item(key = "artist-liked") {
         val liked = Lib.likedBy(c.title)
@@ -605,7 +625,6 @@ private fun LazyListScope.artistPage(
             }
         }
     }
-    item(key = "artist-releases") { PopularReleases(c.title, open) }
     // Appears on: your own playlists with songs by this artist.
     item(key = "artist-appears") {
         val mine = Lists.yours().map { Lib.open(Ref.Playlist(it.first)) }.filter { p -> p.items.any { it.album.artist == c.title || it.track.artist.contains(c.title) } }
@@ -638,20 +657,17 @@ private fun LikedByRow(artist: String, count: Int, onClick: () -> Unit) {
 }
 
 /**
- * Spotify's "Popular releases": the releases under each other (cover, title, "2024 • Album"), the newest first as
- * "Latest release", then the most played; "See discography" shows the rest.
+ * The Albums tab: all the artist's releases under each other (cover, title, "2024 • Album"), the newest first as
+ * "Latest release", then the ones you play most, as Spotify's "Popular releases" orders them.
  */
 @Composable
-private fun PopularReleases(artist: String, open: (Ref) -> Unit) {
+private fun Releases(artist: String, open: (Ref) -> Unit) {
     val albums = Lib.albumsBy(artist)
     if (albums.isEmpty()) return
-    var all by remember(artist) { mutableStateOf(false) }
     val latest = albums.maxWithOrNull(compareBy<Album>({ it.year }, { it.added }))
     val rest = albums.filter { it !== latest }.sortedByDescending { a -> Lib.items(a).sumOf { playsOf(it) } }
-    val ordered = listOfNotNull(latest) + rest
-    Column {
-        Txt("Popular releases", 22f, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp), weight = Bold)
-        ordered.take(if (all) ordered.size else 4).forEach { a ->
+    Column(Modifier.padding(top = 8.dp)) {
+        (listOfNotNull(latest) + rest).forEach { a ->
             Row(Modifier.fillMaxWidth().height(80.dp).press(0.98f) { open(Ref.AlbumOf(a.id)) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Cover(a.cover, 64.dp, 4.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -660,9 +676,41 @@ private fun PopularReleases(artist: String, open: (Ref) -> Unit) {
                 }
             }
         }
-        if (!all && ordered.size > 4) Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
-            OutlinePill("See discography") { all = true }
+    }
+}
+
+/**
+ * Spotify's tabs (Music and Merch there; Mark, 2026-12-11: songs and albums here), measured on Division 7: 16 sp bold,
+ * the chosen one white and the other grey, a green line 1.8 dp high 18 dp under the words, 3.5 dp wider than its word on
+ * each side, that slides to the other one. The words 16.5 dp apart.
+ */
+@Composable
+private fun ArtistTabs(chosen: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val names = listOf("Songs", "Albums")
+    val spots = remember { mutableStateListOf(*Array(names.size) { 0f to 0f }) }
+    // The first place is taken without sliding; after that the line slides.
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { withFrameNanos { }; withFrameNanos { }; ready = true }
+    val spec: androidx.compose.animation.core.AnimationSpec<Float> = if (ready && !Prefs.reduce) tween(250, easing = Motion.tap) else snap()
+    val x by animateFloatAsState(spots[chosen].first, spec, label = "tab x")
+    val w by animateFloatAsState(spots[chosen].second, spec, label = "tab width")
+    val density = LocalDensity.current
+    Box(modifier.height(41.dp)) {
+        Row(Modifier.padding(start = 16.dp).height(33.dp), verticalAlignment = Alignment.CenterVertically) {
+            names.forEachIndexed { i, name ->
+                if (i > 0) Spacer(Modifier.width(16.5.dp))
+                Box(
+                    Modifier.fillMaxHeight().onPlaced { spots[i] = it.positionInParent().x to it.size.width.toFloat() }
+                        .semantics { role = androidx.compose.ui.semantics.Role.Tab; selected = i == chosen }
+                        .tap { onChoose(i) }.padding(horizontal = 3.5.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Txt(name, 16f, color = if (i == chosen) C.text else C.sub, weight = Bold) }
+            }
         }
+        Box(
+            Modifier.padding(start = 16.dp, top = 38.7.dp).offset { IntOffset(x.roundToInt(), 0) }
+                .size(with(density) { w.toDp() }, 1.8.dp).background(C.green),
+        )
     }
 }
 
