@@ -95,6 +95,8 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
     CloseWhenGone(c.ref) { back() }
 
     val artist = c.kind == Kind.Artist
+    // Out here, not in Popular's own row, so the order stays while the page is open even when Popular scrolls away.
+    val world = if (artist) rememberTopSongs(c) else null
     // Spotify's Liked Songs has no cover: the title straight on the colour.
     val plain = c.ref == Ref.Liked || c.ref is Ref.LikedBy || c.ref == Ref.WithChords
     val chordsList = c.ref == Ref.WithChords
@@ -184,7 +186,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
             state = list, contentPadding = PaddingValues(bottom = 190.dp),
         ) {
             when {
-                artist -> artistPage(c, top, { gone }, playingHere, shuffle, open)
+                artist -> artistPage(c, top, { gone }, playingHere, shuffle, open, world)
                 plain -> {
                     item(key = "head") {
                         LikedHead(c, top, playingHere, shuffle, genres, genre, { genre = it }, if (c.ref == Ref.Liked) ({ Layer.page = Layer.Page.Add(c.ref) }) else null, headColor)
@@ -541,11 +543,31 @@ private fun AlbumFooter(c: Collection, open: (Ref) -> Unit) {
 }
 
 /**
- * The artist page, with only what is useful for your own music: your liked songs by them, the most played songs with
- * their play counts, their releases, and your playlists the artist is in. No follow, no events, no about.
+ * The order for an artist's Popular: the server's top songs (TopSongs), an empty list for your plays alone, or null
+ * while the server is first asked (1.5 s at most). Once known it stays while the page is open, so no row jumps when an
+ * answer comes late; the next visit has it at once.
+ */
+@Composable
+private fun rememberTopSongs(c: Collection): List<TopSongs.Top>? {
+    val ask = remember(c.items) { c.items.any { it.key.startsWith("nd:") } } && Navidrome.connected && !Prefs.offline
+    var top by remember(c.ref) { mutableStateOf(TopSongs.known[c.title] ?: if (ask) null else emptyList()) }
+    LaunchedEffect(c.ref) {
+        if (ask) TopSongs.want(c.title)
+        if (top == null) top = withTimeoutOrNull(1500) {
+            snapshotFlow { TopSongs.known[c.title] ?: if (c.title in TopSongs.asking) null else emptyList() }.filterNotNull().first()
+        } ?: emptyList()
+    }
+    return top
+}
+
+/**
+ * The artist page, with only what is useful for your own music: your liked songs by them, their popular songs (in the
+ * world's order when the server knows it, else by your plays with the counts), their releases, and your playlists the
+ * artist is in. No follow, no events, no about.
  */
 private fun LazyListScope.artistPage(
     c: Collection, top: Dp, gone: () -> Float, playingHere: Boolean, shuffle: () -> Unit, open: (Ref) -> Unit,
+    world: List<TopSongs.Top>?,
 ) {
     item(key = "artist-head") { ArtistHeader(c, top, gone) }
     item(key = "artist-actions") {
@@ -564,25 +586,18 @@ private fun LazyListScope.artistPage(
     }
     item(key = "artist-popular") {
         var more by remember(c.ref) { mutableStateOf(false) }
-        // In the world's order when the server knows it (TopSongs), else by your plays. The first time the rows wait
-        // unseen, their room kept, until the server answers (1.5 s at most), then fade in; the order then stays while the
-        // page is open, so no row jumps when an answer comes late.
-        val ask = remember(c.items) { c.items.any { it.key.startsWith("nd:") } } && Navidrome.connected && !Prefs.offline
-        var top by remember(c.ref) { mutableStateOf(TopSongs.known[c.title] ?: if (ask) null else emptyList()) }
-        LaunchedEffect(c.ref) {
-            if (ask) TopSongs.want(c.title)
-            if (top == null) top = withTimeoutOrNull(1500) {
-                snapshotFlow { TopSongs.known[c.title] ?: if (c.title in TopSongs.asking) null else emptyList() }.filterNotNull().first()
-            } ?: emptyList()
+        // In the world's order when the server knows it (rememberTopSongs), else by your plays. Rows wait unseen, their
+        // room kept, while the server is first asked, then fade in. In the world's order the album stands under each
+        // song: your own plays under it would contradict the order (a 6 under number 3, a 1 under number 2).
+        val seen by animateFloatAsState(if (world == null) 0f else 1f, Motion.fadeIn, label = "popular")
+        val popular = remember(c.items, world) {
+            popularOrder(c.items, world.orEmpty(), { it.key }, { it.track.title }, ::playsOf).map { IndexedValue(it, c.items[it]) }
         }
-        val seen by animateFloatAsState(if (top == null) 0f else 1f, Motion.fadeIn, label = "popular")
-        val popular = remember(c.items, top) {
-            popularOrder(c.items, top.orEmpty(), { it.key }, { it.track.title }, ::playsOf).map { IndexedValue(it, c.items[it]) }
-        }
+        val ownOrder = world.isNullOrEmpty()
         Column {
             Txt("Popular", 22f, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp), weight = Bold)
             Column(Modifier.graphicsLayer { alpha = seen }) {
-                popular.take(if (more) 10 else 5).forEachIndexed { n, (i, item) -> TrackRow(c, i, item, number = n + 1) }
+                popular.take(if (more) 10 else 5).forEachIndexed { n, (i, item) -> TrackRow(c, i, item, number = n + 1, ownPlays = ownOrder) }
                 if (popular.size > 5) Txt(
                     if (more) "Show less" else "See more", 14f,
                     Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp).press(0.95f) { more = !more }, color = C.sub, weight = Bold,
@@ -667,7 +682,7 @@ private fun ArtistHeader(c: Collection, top: Dp, gone: () -> Float) {
 
 /** A song: 64 dp as Spotify's, title 16 sp, the line under it 14 sp, the dots at the right. */
 @Composable
-private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null) {
+private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null, ownPlays: Boolean = true) {
     val current = Now.from == c.ref && Now.item?.key == item.key
     // Swipe right to add the song to the queue, as in Spotify.
     Swipe(back = C.bg, right = queueSwipe(item)) {
@@ -688,7 +703,7 @@ private fun TrackRow(c: Collection, i: Int, item: Item, number: Int? = null) {
             }
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val under = if (number != null) playsOf(item).takeIf { it > 0 }?.let { plays(it) } ?: item.album.title else item.track.artistLine()
+                val under = if (number != null) playsOf(item).takeIf { ownPlays && it > 0 }?.let { plays(it) } ?: item.album.title else item.track.artistLine()
                 Txt(under, 14f, color = C.sub)
             }
         }
