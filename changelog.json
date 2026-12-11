@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.7.7",
+    "date": "2026-12-11",
+    "en": {
+      "title": "Artist pages",
+      "new": [
+        "Popular in real-world order",
+        "Songs and Albums tabs on artists",
+        "Plays right under the artist picture",
+        "Shuffle and play sit higher",
+        "Smoother filter chips at the top"
+      ]
+    },
+    "nl": {
+      "title": "Artiestpagina's",
+      "new": [
+        "Populair in de echte volgorde",
+        "Tabs Songs en Albums bij artiesten",
+        "Plays direct onder de artiestfoto",
+        "Shuffle en play staan hoger",
+        "Soepelere filterchips bovenaan"
+      ]
+    }
+  },
+  {
     "version": "0.7.6",
     "date": "2026-12-10",
     "en": {

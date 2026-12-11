@@ -65,3 +65,8 @@ Left out, as they would do nothing here: Parental controls, Notifications, video
 - [x] Queue screen, lyrics
 - [ ] Pause icon traced from Spotify (needs a playing screen)
 - [ ] Release workflow, signing and the update card
+
+## Artist page (Mark, 2026-12-10 and 11)
+- [x] Popular in the real-world order: the server's top songs (Navidrome asks Last.fm), kept a week, the album under each song; Spotify, Deezer and Last.fm can't give play counts here (Spotify removed them in February 2026, Deezer needs an approved developer, Last.fm Pro)
+- [x] The plays right under the picture, Songs and Albums tabs where Spotify has Follow, shuffle and play beside them (measured on Spotify Android)
+- [ ] The same artist page on the Mac (the Mac session decides; the measurements are in the shared notes, ARTIESTCIJFERS.md)
