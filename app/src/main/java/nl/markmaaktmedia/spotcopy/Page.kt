@@ -135,7 +135,7 @@ fun CollectionScreen(c: Collection, onBack: () -> Unit, open: (Ref) -> Unit) {
 
     val barPx = with(density) { (top + 56.dp).toPx() }
     val title = when { artist -> Spot("artist-head", top + 306.dp); plain -> Spot("head", top + 80.8.dp); else -> Spot("head", 46.9.dp) }
-    val playAt = when { artist -> Spot("artist-actions", 62.4.dp); plain -> Spot("head", top + 148.5.dp); else -> Spot("head", 155.6.dp) }
+    val playAt = when { artist -> Spot("artist-actions", 50.dp); plain -> Spot("head", top + 148.5.dp); else -> Spot("head", 155.6.dp) }
     val playEnd = when { artist -> 16.dp; plain -> 20.2.dp; else -> 14.2.dp }
     val headerPx = with(density) { (if (artist) 320.dp else 266.dp).toPx() }
     // How far the cover has gone: 0 at rest, 1 once it has passed under the bar.
@@ -582,14 +582,14 @@ private fun LazyListScope.artistPage(
     item(key = "artist-head") { ArtistHeader(c, top, gone) }
     item(key = "artist-actions") {
         // As Spotify (Division 7, Mark 2026-12-11): the numbers right under the picture, 13.3 dp to the tops of the letters
-        // and 16 sp as there. Below them Spotify's row as far down as there (play's middle 62.4 dp under the picture), with
-        // the tabs (Songs, Albums) where Spotify has Follow, their words level with play and the green line level with its
-        // bottom (Mark, 2026-12-11: the tabs as a row of their own under the buttons were too far below the plays, and
-        // right under the plays too close).
+        // and 16 sp as there. Below them the tabs (Songs, Albums) where Spotify has Follow, as far down as Spotify's row
+        // (their words' middle 62.4 dp under the picture; Mark, 2026-12-11: as a row of their own under the buttons too far
+        // below the plays, right under the plays too close). Shuffle and play a little higher than Spotify's, play's middle
+        // 50 dp under the picture (Mark, 2026-12-11: level with the tabs "maar dan wel iets omhoog"; at 38 dp too high).
         Box(Modifier.fillMaxWidth().height(91.4.dp)) {
             Txt(meta(c), 16f, Modifier.padding(start = 16.dp, top = 8.6.dp, end = 124.dp), color = C.sub, lines = 1)
             ArtistTabs(tab, onTab, Modifier.padding(top = 45.9.dp))
-            Row(Modifier.align(Alignment.TopEnd).padding(top = 30.4.dp, end = 16.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 16.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 ShuffleButton(Now.shuffle && playingHere, shuffle)
                 Spacer(Modifier.width(1.6.dp))
                 Spacer(Modifier.size(48.dp))
