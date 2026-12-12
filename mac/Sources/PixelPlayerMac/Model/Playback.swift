@@ -56,7 +56,8 @@ final class Playback {
     func url(for song: Song) -> URL? {
         if let local = song.source.localURL, FileManager.default.fileExists(atPath: local.path) { return local }
         guard let id = song.source.serverID, let client = Library.shared.client else { return nil }
-        return client.streamURL(id: id)
+        // To the address that answers now (home or Tailscale); a speaker gets its own (see SonosOutput).
+        return client.reach(client.streamURL(id: id))
     }
 
     /// Starts a song, with the rest of the list it came from as what plays after it.

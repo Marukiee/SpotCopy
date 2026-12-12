@@ -282,14 +282,14 @@ actor CoverCache {
         }
         var url = album.coverURL
         if url == nil { url = await MainActor.run(body: { Library.shared.coverURL(for: album) }) }
-        guard let url, var (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        guard let url, var data = await fetch(url) else { return nil }
         // Navidrome sends its blue record when it finds no cover for the album, also when the album's files have one
         // inside: then the first song's own cover, as PixelPlayer shows (Mark, 2026-12-05). Without that either, plain
         // grey rather than the record.
         if isServerPlaceholder(data) {
             guard let songCover = album.songCoverID,
                   let songURL = await MainActor.run(body: { Library.shared.coverURL(id: songCover) }),
-                  let (songData, _) = try? await URLSession.shared.data(from: songURL), !isServerPlaceholder(songData) else {
+                  let songData = await fetch(songURL), !isServerPlaceholder(songData) else {
                 try? FileManager.default.removeItem(at: file)
                 return nil
             }
@@ -298,6 +298,13 @@ actor CoverCache {
         guard let image = decoded(data) else { return nil }
         try? data.write(to: file, options: .atomic)
         return image
+    }
+
+    /// A cover from the server goes to the address that answers now, home or Tailscale, and tries the other one when it
+    /// gets no answer; another address is fetched as it is.
+    private static func fetch(_ url: URL) async -> Data? {
+        if let client = await MainActor.run(body: { Library.shared.client }) { return try? await client.data(from: url).0 }
+        return try? await URLSession.shared.data(from: url).0
     }
 
     /// Navidrome's picture for an album without a cover: a blue record, 1024 by 1024 in WebP, the same whatever size is

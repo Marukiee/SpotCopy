@@ -231,6 +231,12 @@ enum Debug {
             try? model.recentLists.prefix(8).joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "shuffle":
             model.shuffle = value == "1"
+        case "away":
+            // `away:<address>` saves a second address as the Tailscale field in Settings does; `away:` clears it.
+            if let problem = Library.shared.changeAway(parts.dropFirst().joined(separator: ":")) { try? problem.write(to: file("away-problem.txt"), atomically: true, encoding: .utf8) }
+        case "reload":
+            // Reads the server's library again, which first picks home or the second address.
+            await Library.shared.reload()
         case "reloadsaved":
             // What a restart brings back: the queue and shuffle are saved, forgotten, and read back as at launch.
             model.saveNowPlaying()

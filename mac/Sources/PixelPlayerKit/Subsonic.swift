@@ -260,10 +260,84 @@ public struct SubsonicTranscodeDecision: Decodable, Sendable, Equatable {
 public struct SubsonicClient: Sendable {
     public let config: SubsonicConfig
     private let session: URLSession
+    /// Where requests go: the login address or a second one such as Tailscale. Shared by every copy of this client, so
+    /// a switch counts for all of them. Nil: always the login address.
+    public let route: ServerRoute?
 
-    public init(config: SubsonicConfig, session: URLSession = .shared) {
+    public init(config: SubsonicConfig, session: URLSession = .shared, route: ServerRoute? = nil) {
         self.config = config
         self.session = session
+        self.route = route
+    }
+
+    /// A short wait for the pings that pick the address: away from home the home address often doesn't refuse but
+    /// stays silent, and the usual wait is a minute.
+    private static let probe: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 4
+        configuration.timeoutIntervalForResource = 5
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }()
+
+    /// Where an address built on the login goes now (see `ServerRoute`). For what this Mac fetches itself: a speaker
+    /// gets the login address, moved to its home address.
+    public func reach(_ url: URL) -> URL { route?.reach(url) ?? url }
+
+    /// Fetches an address of this server (a cover, say) the way the calls go, trying the other address when the first
+    /// gives no answer. Other addresses are fetched as they are.
+    public func data(from url: URL) async throws -> (Data, URLResponse) {
+        try await send(URLRequest(url: url), changes: false)
+    }
+
+    /// Sends a request built on the login address to where requests go now. Without an answer it goes once to the other
+    /// address, and requests keep going there when that one answers. A request that `changes` something goes again only
+    /// when it surely never arrived, so a lost answer never adds a song twice.
+    private func send(_ request: URLRequest, changes: Bool) async throws -> (Data, URLResponse) {
+        guard let route, let asked = request.url, route.isServer(asked), route.away != nil else { return try await session.data(for: request) }
+        let first = route.reach(asked)
+        var attempt = request
+        attempt.url = first
+        // Not a minute of waiting at an address that stays silent when there is another to try.
+        attempt.timeoutInterval = min(request.timeoutInterval, 15)
+        do {
+            return try await session.data(for: attempt)
+        } catch {
+            guard ServerRoute.noAnswer(error), !changes || ServerRoute.unsent(error),
+                  let other = route.alternative(to: asked, after: first) else {
+                // A request that may have arrived is not sent again, but the next one should find the server.
+                if ServerRoute.noAnswer(error) { Task { await pickRoute() } }
+                throw error
+            }
+            attempt.url = other
+            guard let answer = try? await session.data(for: attempt) else { throw error }
+            route.use(away: other != asked)
+            return answer
+        }
+    }
+
+    /// Picks where requests go: both addresses are asked at once, the login address wins when it answers, and the
+    /// second one is taken as soon as it answers while the login hasn't. Returns once that is clear; a login address
+    /// that answers later still takes over. When neither answers nothing changes.
+    public func pickRoute() async {
+        guard let route else { return }
+        guard let away = route.away else { route.use(away: false); return }
+        let login = route.login
+        let client = self
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let gate = PickGate(route: route, done: done)
+            Task { gate.home(await client.answers(base: login)) }
+            Task { gate.away(await client.answers(base: away)) }
+        }
+    }
+
+    /// True when a Navidrome answers a ping at this base address, within a few seconds.
+    func answers(base: String) async -> Bool {
+        guard let start = URL(string: base) else { return false }
+        var components = URLComponents(url: start.appendingPathComponent("rest/ping"), resolvingAgainstBaseURL: false)!
+        components.queryItems = authItems()
+        guard let url = components.url, let (data, _) = try? await Self.probe.data(from: url) else { return false }
+        return (try? Self.decode(data, key: nil, as: Empty.self)) != nil
     }
 
     /// md5(password + salt), as the Subsonic API wants it. With a saved token (the app keeps no password) the same salt
@@ -293,8 +367,9 @@ public struct SubsonicClient: Sendable {
     }
 
     /// Calls an endpoint and decodes the part of the answer under `key` (for example `albumList2`).
-    func get<T: Decodable>(_ endpoint: String, _ params: [URLQueryItem] = [], key: String?, as type: T.Type) async throws -> T {
-        let (data, response) = try await session.data(from: url(endpoint, params))
+    /// `changes`: the call changes something on the server and is not the same when it goes twice (see `send`).
+    func get<T: Decodable>(_ endpoint: String, _ params: [URLQueryItem] = [], key: String?, as type: T.Type, changes: Bool = false) async throws -> T {
+        let (data, response) = try await send(URLRequest(url: url(endpoint, params)), changes: changes)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw SubsonicError.http(http.statusCode) }
         return try Self.decode(data, key: key, as: type)
     }
@@ -387,7 +462,8 @@ public struct SubsonicClient: Sendable {
     /// Navidrome answers with the new playlist (Subsonic 1.14 and later); older servers answer with nothing.
     @discardableResult
     public func createPlaylist(name: String, songIDs: [String]) async throws -> SubsonicPlaylist? {
-        let (data, response) = try await session.data(from: url("createPlaylist", [.init(name: "name", value: name)] + songIDs.map { .init(name: "songId", value: $0) }))
+        let (data, response) = try await send(URLRequest(url: url("createPlaylist", [.init(name: "name", value: name)] + songIDs.map { .init(name: "songId", value: $0) })),
+                                              changes: true)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw SubsonicError.http(http.statusCode) }
         // A failed answer throws here; an answer without the playlist is no failure.
         _ = try Self.decode(data, key: nil, as: Empty.self)
@@ -409,7 +485,7 @@ public struct SubsonicClient: Sendable {
     }
 
     public func deletePlaylist(id: String) async throws {
-        _ = try await get("deletePlaylist", [.init(name: "id", value: id)], key: nil, as: Empty.self)
+        _ = try await get("deletePlaylist", [.init(name: "id", value: id)], key: nil, as: Empty.self, changes: true)
     }
 
     /// Replaces all songs of an existing playlist.
@@ -427,14 +503,14 @@ public struct SubsonicClient: Sendable {
         _ = try await get("updatePlaylist", [.init(name: "playlistId", value: id)]
                           + adding.map { .init(name: "songIdToAdd", value: $0) }
                           + removingIndexes.map { .init(name: "songIndexToRemove", value: "\($0)") },
-                          key: nil, as: Empty.self)
+                          key: nil, as: Empty.self, changes: !adding.isEmpty || !removingIndexes.isEmpty)
     }
 
     /// `submission: false` is "now playing", `true` counts a play.
     public func scrobble(id: String, time: Date, submission: Bool) async throws {
         _ = try await get("scrobble", [.init(name: "id", value: id), .init(name: "time", value: "\(Int(time.timeIntervalSince1970 * 1000))"),
                                        .init(name: "submission", value: submission ? "true" : "false")],
-                          key: nil, as: Empty.self)
+                          key: nil, as: Empty.self, changes: submission)
     }
 
     /// OpenSubsonic playback report: shows what plays now on the server without counting a listen (ignoreScrobble).
@@ -479,7 +555,7 @@ public struct SubsonicClient: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = clientInfo
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await send(request, changes: false)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw SubsonicError.http(http.statusCode) }
         return try Self.decode(data, key: "transcodeDecision", as: SubsonicTranscodeDecision.self)
     }
@@ -492,5 +568,43 @@ public struct SubsonicClient: Sendable {
 
     public func coverArtURL(id: String, size: Int? = nil) -> URL {
         url("getCoverArt", [.init(name: "id", value: id)] + (size.map { [.init(name: "size", value: "\($0)")] } ?? []))
+    }
+}
+
+/// The two pings of `pickRoute`, decided under one lock: the login address wins whenever it answers, the second address
+/// only while the login hasn't, and the wait ends at the first answer or when both gave none.
+private final class PickGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let route: ServerRoute
+    private var done: CheckedContinuation<Void, Never>?
+    private var homeAnswered = false
+    private var heard = 0
+
+    init(route: ServerRoute, done: CheckedContinuation<Void, Never>) {
+        self.route = route
+        self.done = done
+    }
+
+    func home(_ answered: Bool) {
+        lock.withLock {
+            heard += 1
+            homeAnswered = answered
+            if answered { route.use(away: false) }
+            finish(if: answered)
+        }
+    }
+
+    func away(_ answered: Bool) {
+        lock.withLock {
+            heard += 1
+            if answered, !homeAnswered { route.use(away: true) }
+            finish(if: answered)
+        }
+    }
+
+    private func finish(if decided: Bool) {
+        guard decided || heard == 2, let done else { return }
+        self.done = nil
+        done.resume()
     }
 }

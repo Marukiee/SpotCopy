@@ -86,7 +86,10 @@ private struct SourcesPane: View {
     @LocalState private var sonosHome = UserDefaults.standard.string(forKey: "sonos.home") ?? ""
     @LocalState private var sonosCover = UserDefaults.standard.string(forKey: "sonos.cover") ?? ""
     @LocalState private var remoteHosts = UserDefaults.standard.string(forKey: "remote.hosts") ?? ""
+    @LocalState private var away = ""
+    @LocalState private var awayProblem = ""
     @FocusState private var passwordFocused: Bool
+    @FocusState private var awayFocused: Bool
     @AppStorage("favorites.stars") private var likesAsStars = true
 
     private var library: Library { Library.shared }
@@ -125,6 +128,14 @@ private struct SourcesPane: View {
                 TextField("User", text: $user)
                 SecureField("Password", text: $password, prompt: Text(ServerSettings(server: server, user: user).savedAuth != nil ? "Saved" : ""))
                     .focused($passwordFocused)
+                // Saved on Return or when the field is left, not on every key: each change asks both addresses.
+                TextField("Tailscale address", text: $away, prompt: Text("100.101.102.103"))
+                    .focused($awayFocused)
+                    .onSubmit { saveAway() }
+                    .onChange(of: awayFocused) { if !awayFocused { saveAway() } }
+                if !awayProblem.isEmpty {
+                    Text(awayProblem).foregroundStyle(.red)
+                }
                 LabeledContent("Status") {
                     HStack(spacing: 8) {
                         statusText
@@ -150,7 +161,7 @@ private struct SourcesPane: View {
             } header: {
                 Text("Navidrome")
             } footer: {
-                Text("\(Text.path("Navidrome", "Settings", "Users")). Only a login token is kept, not the password itself.")
+                Text("\(Text.path("Navidrome", "Settings", "Users")). Only a login token is kept, not the password itself. Tailscale address: used when the server's own address can't be reached, such as away from home.")
                     .foregroundStyle(.secondary)
             }
             SpotifySettings()
@@ -189,10 +200,28 @@ private struct SourcesPane: View {
             } else if let saved = ServerSettings.saved {
                 // The password is not kept, so the field stays empty; Reconnect uses the saved token.
                 server = saved.server; user = saved.user; password = ""
+            } else if Debug.active, let client = library.client {
+                // A scripted run against a fake server shows the login it was given.
+                server = client.config.server.absoluteString; user = client.config.user
             }
+            away = Self.shown(library.away)
             if ServerSettings.saved == nil, !library.isSample { PhoneWatch.shared.askServer(true) }
         }
-        .onDisappear { PhoneWatch.shared.askServer(false) }
+        .onDisappear {
+            PhoneWatch.shared.askServer(false)
+            saveAway()
+        }
+    }
+
+    /// The second address as it is typed: without the http:// the app adds.
+    private static func shown(_ address: String) -> String {
+        address.hasPrefix("http://") ? String(address.dropFirst("http://".count)) : address
+    }
+
+    private func saveAway() {
+        guard !library.isSample, Self.shown(library.away) != away else { awayProblem = ""; return }
+        awayProblem = library.changeAway(away) ?? ""
+        if awayProblem.isEmpty { away = Self.shown(library.away) }
     }
 
     /// Takes a phone's login into the fields, and its Sonos addresses where none were typed (kept at once, as typed ones
@@ -213,7 +242,10 @@ private struct SourcesPane: View {
         case .loading(let what): HStack(spacing: 6) { ProgressView().controlSize(.small); Text(what).foregroundStyle(.secondary) }
         case .ready:
             Text(library.client == nil ? "\(library.songs.count.formatted()) songs on this Mac"
-                 : "Connected · \(library.serverSongCount.formatted()) songs on the server").foregroundStyle(.secondary)
+                 // Over Tailscale shorter, so it still fits beside Reconnect.
+                 : library.viaAway ? "Connected over Tailscale · \(library.serverSongCount.formatted()) songs"
+                 : "Connected · \(library.serverSongCount.formatted()) songs on the server")
+                .foregroundStyle(.secondary)
         case .failed(let message): Text(message).foregroundStyle(.red).lineLimit(2)
         }
     }

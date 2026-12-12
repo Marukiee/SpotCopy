@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import Network
 import PixelPlayerKit
 
 enum LibraryStatus: Equatable {
@@ -274,6 +275,81 @@ final class Library {
         if let index = pinned.firstIndex(of: route.key) { pinned.remove(at: index) } else { pinned.append(route.key) }
     }
     private(set) var client: SubsonicClient?
+
+    // MARK: A second address (Mark, 2026-12-12: "doe hetzelfde tailscale veld ook in de mac app", as SpotCopy 0.7.8)
+
+    /// The server's second address, such as its Tailscale address, cleaned up; empty when none. Used when the login
+    /// address can't be reached, such as away from home.
+    private(set) var away: String = Store.defaults.string(forKey: Library.awayKey) ?? ""
+    /// True while requests go to the second address, for the status line in Settings.
+    private(set) var viaAway = false
+    private static let awayKey = "navidrome.away"
+    /// The address that worked last, so a start away from home goes there at once. Only kept when it is the second one.
+    private static let viaKey = "navidrome.via"
+
+    /// The route of a new login: to the second address at once when that is where requests went last time.
+    private func route(for login: URL) -> ServerRoute {
+        let route = ServerRoute(login: login, away: away, viaAway: !away.isEmpty && Store.defaults.string(forKey: Self.viaKey) == away)
+        viaAway = route.viaAway
+        let id = ObjectIdentifier(route)
+        route.onChange = { via in
+            Task { @MainActor in
+                let library = Library.shared
+                guard library.client?.route.map(ObjectIdentifier.init) == id else { return }
+                library.viaAway = via
+                Store.defaults.set(via ? library.away : "", forKey: Library.viaKey)
+                SonosLog.write("navidrome: requests go to the \(via ? "second" : "login") address")
+            }
+        }
+        return route
+    }
+
+    /// The second address from the field in Settings. Returns a line to show when it isn't an address.
+    func changeAway(_ typed: String) -> String? {
+        let login = client?.config.server.absoluteString ?? ServerSettings.saved?.server
+        guard let clean = ServerRoute.awayAddress(typed, login: login) else { return "That isn't an address" }
+        guard clean != away else { return nil }
+        away = clean
+        Store.defaults.set(clean, forKey: Self.awayKey)
+        guard let client, let route = client.route else { return nil }
+        route.away = clean.isEmpty ? nil : clean
+        Task {
+            await client.pickRoute()
+            if case .failed = status { await reload() }
+        }
+        return nil
+    }
+
+    @ObservationIgnored private var network: NWPathMonitor?
+    @ObservationIgnored private var networkSeen = false
+    @ObservationIgnored private var networkPick: Task<Void, Never>?
+
+    /// Another network, or Tailscale turned on or off: the address is picked again, and a library that failed to load
+    /// tries again.
+    private func watchNetwork() {
+        guard network == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            let up = path.status == .satisfied
+            Task { @MainActor in Library.shared.networkChanged(up: up) }
+        }
+        monitor.start(queue: .global(qos: .utility))
+        network = monitor
+    }
+
+    private func networkChanged(up: Bool) {
+        // The first report is the network at the start, which the start itself handles.
+        guard networkSeen else { networkSeen = true; return }
+        guard up, let client, client.route?.away != nil else { return }
+        networkPick?.cancel()
+        networkPick = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            await client.pickRoute()
+            if case .failed = status { await reload() }
+        }
+    }
+
     /// What the server and the music folder gave, kept so the merged library can be rebuilt when either changes.
     private var serverAlbums: [SubsonicAlbum] = []
     private var serverSongs: [SubsonicSong] = []
@@ -675,7 +751,11 @@ final class Library {
         let env = ProcessInfo.processInfo.environment
         if Debug.active, let server = env["PP_LIVE_SERVER"], let url = URL(string: server) {
             // A scripted run against a fake server: the login comes from the run, not the saved settings.
-            client = SubsonicClient(config: SubsonicConfig(server: url, user: env["PP_LIVE_USER"] ?? "test", password: env["PP_LIVE_PASSWORD"] ?? "test"))
+            // PP_LIVE_AWAY: a second address for the same server, as the Tailscale address in Settings.
+            if let second = env["PP_LIVE_AWAY"] { away = second; Store.defaults.set(second, forKey: Self.awayKey) }
+            client = SubsonicClient(config: SubsonicConfig(server: url, user: env["PP_LIVE_USER"] ?? "test", password: env["PP_LIVE_PASSWORD"] ?? "test"),
+                                    route: route(for: url))
+            watchNetwork()
             FavoritesSync.shared.use(account: "\(server)|test")
             Task { await loadServerCache(account: "\(server)|test"); await scanLocal(); await reload() }
         } else if Debug.active, env["PP_MUSIC_FOLDER"] != nil {
@@ -686,7 +766,8 @@ final class Library {
             // turns hovering off).
             loadSample()
         } else if let settings = ServerSettings.saved, let config = settings.config {
-            client = SubsonicClient(config: config)
+            client = SubsonicClient(config: config, route: route(for: config.server))
+            watchNetwork()
             FavoritesSync.shared.use(account: "\(settings.server)|\(settings.user)")
             Task { await loadServerCache(account: "\(settings.server)|\(settings.user)"); await scanLocal(); await reload() }
         } else if !Debug.active {
@@ -746,7 +827,7 @@ final class Library {
     func loadAccount() async {
         guard let client else { account = nil; avatar = nil; return }
         account = (try? await client.account()) ?? SubsonicUser(username: client.config.user)
-        avatar = await Self.photo(from: client.avatarURL())
+        avatar = await Self.photo(from: client.reach(client.avatarURL()))
     }
 
     /// Only a real photo. Navidrome sends a stand-in of its own unless its admin turned on Gravatar; then it sends the
@@ -774,14 +855,19 @@ final class Library {
             guard let auth = settings.savedAuth else { status = .failed("Type the password for this server."); return }
             config.savedAuth = auth
         }
-        let candidate = SubsonicClient(config: config)
+        let candidate = SubsonicClient(config: config, route: route(for: url))
         status = .loading("Connecting")
         do {
+            // Away from home the second address answers for the server.
+            await candidate.pickRoute()
             try await candidate.ping()
             settings.save(password: password)
             SonosOutput.shared.addressesChanged()
             FavoritesSync.shared.use(account: "\(settings.server)|\(settings.user)")
             client = candidate
+            viaAway = candidate.route?.viaAway ?? false
+            Store.defaults.set(viaAway ? away : "", forKey: Self.viaKey)
+            watchNetwork()
             await reload()
         } catch {
             status = .failed(error.localizedDescription)
@@ -791,6 +877,8 @@ final class Library {
     /// Reads the whole library from the server. Only reads: nothing on the server changes here.
     func reload() async {
         guard let client else { status = .notConnected; return }
+        // Home or away: the address that answers, before the library is read.
+        if client.route?.away != nil { await client.pickRoute() }
         Task { await loadAccount() }
         status = .loading("Loading your library")
         let started = Date()
