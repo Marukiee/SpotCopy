@@ -10,7 +10,8 @@ class App : Application(), ImageLoaderFactory {
     private val images by lazy {
         ImageLoader.Builder(this).crossfade(180).respectCacheHeaders(false)
             // Navidrome's placeholder record counts as no cover: the plain grey square shows instead.
-            .okHttpClient { okhttp3.OkHttpClient.Builder().addInterceptor(CoverPlaceholder).build() }
+            // Covers keep their login address (and their place in the cache) and go where the server is reached now.
+            .okHttpClient { okhttp3.OkHttpClient.Builder().addInterceptor(Navidrome.routeCalls).addInterceptor(CoverPlaceholder).build() }
             // The cover inside the file on this phone first, Navidrome's only when it has none.
             .components {
                 add(PhoneFirst.Map)

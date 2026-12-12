@@ -12,6 +12,8 @@ getAvatar sends a stand-in, as Navidrome does by default.
 getTopSongs gives a made-up "world" order (as Navidrome gets it from Last.fm): the artist's songs mixed by a hash of their
 title, the last third left out as songs Last.fm doesn't know. FAKE_TOP_DELAY=2 answers it after 2 seconds, as a server
 asking Last.fm the first time.
+FAKE_LOG_CALLS=1 prints every call by name (streams and covers too), to see which address the app uses: run two, one as
+the login address and one as the Tailscale address, and stop the first.
 """
 import hashlib, json, os, sys, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -109,6 +111,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         name = url.path.rsplit("/", 1)[-1].removesuffix(".view")
+        if os.environ.get("FAKE_LOG_CALLS") == "1":
+            print(f"call {name} id={q.get('id', '')}", flush=True)
         if url.path.startswith("/fakegravatar/"):
             # Gravatar: with d=404 an email without a picture gives 404; this pretend one always has one.
             print(f"gravatar asked, d={q.get('d')}", flush=True)

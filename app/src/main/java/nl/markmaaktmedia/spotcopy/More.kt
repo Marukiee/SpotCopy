@@ -624,6 +624,8 @@ object Ask {
         data object Name : Kind
         data object SonosHost : Kind
         data object SonosHome : Kind
+        /** Navidrome's second address, such as its Tailscale one. */
+        data object Away : Kind
         data object SonosCover : Kind
         data object Sleep : Kind
         data object Sort : Kind
@@ -719,6 +721,10 @@ fun AskSheet(kind: Ask.Kind, open: (Ref) -> Unit) {
             // Empty clears it.
             Ask.Kind.SonosHome -> NameField("Home address", "192.168.1.10:4533", "Save", Prefs.sonosHome) { v ->
                 if (v.isBlank() || SonosAddresses.normalize(v) != null) { Prefs.changeSonosHome(v); done() } else Toast.show("That isn't an address")
+            }
+            // Empty clears it.
+            Ask.Kind.Away -> NameField("Tailscale address", "100.101.102.103", "Save", Navidrome.away.removePrefix("http://")) { v ->
+                Navidrome.changeAway(v)?.let(Toast::show) ?: done()
             }
             Ask.Kind.SonosCover -> NameField("Cover address", "music.example.com", "Save", Prefs.sonosCover) { v ->
                 if (v.isBlank() || SonosAddresses.normalizeCover(v) != null) { Prefs.changeSonosCover(v); done() } else Toast.show("Covers need an https address")

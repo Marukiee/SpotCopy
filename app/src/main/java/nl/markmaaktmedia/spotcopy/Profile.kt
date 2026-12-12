@@ -274,6 +274,7 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit) {
             Line(Navidrome.user, Navidrome.server.orEmpty() + " • " + when {
                 Navidrome.loading -> "reading library"
                 Navidrome.problem != null -> Navidrome.problem!!
+                Navidrome.viaAway -> "${Navidrome.albums.size} albums, over Tailscale"
                 else -> "${Navidrome.albums.size} albums"
             })
             Line("Read the library again", "Picks up what was added to the server.") { scope.launch { Navidrome.refresh() } }

@@ -36,10 +36,17 @@ class PlaybackService : MediaSessionService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
+        val routed = androidx.media3.datasource.ResolvingDataSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(this)) { spec ->
+            val asked = spec.uri.toString()
+            val to = Navidrome.reach(asked)
+            if (to == asked) spec else spec.withUri(android.net.Uri.parse(to))
+        }
         val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // Server songs keep their login address and go out where the server is reached now (home or Tailscale).
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(routed))
             .build()
         // The equalizer in Settings opens Android's own for this player's audio.
         Companion.session = player.audioSessionId
@@ -60,6 +67,8 @@ class PlaybackService : MediaSessionService() {
         val shown = SessionPlayer(player, packageName)
         session = MediaSession.Builder(this, shown)
             .setSessionActivity(open)
+            // The cover on the lock screen and in the notification goes the same way as the songs.
+            .setBitmapLoader(androidx.media3.session.CacheBitmapLoader(androidx.media3.datasource.DataSourceBitmapLoader.Builder(this).setDataSourceFactory(routed).build()))
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session)

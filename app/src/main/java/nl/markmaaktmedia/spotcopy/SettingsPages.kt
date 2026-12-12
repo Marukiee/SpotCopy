@@ -191,9 +191,11 @@ private fun AccountPage(onLogin: () -> Unit) {
             Prefs.offline -> "Offline mode is on"
             Navidrome.loading -> "Reading your library"
             Navidrome.problem != null -> "Can't reach the server right now. Tries again by itself."
+            Navidrome.viaAway -> "Connected over Tailscale"
             else -> "Connected"
         }
         SettingRow("Server", "${Navidrome.user} • $host\n$state")
+        SettingRow("Tailscale address", Navidrome.away.removePrefix("http://").ifBlank { "Used when the server's own address can't be reached, such as away from home." }, onClick = { Ask.open = Ask.Kind.Away })
         val songs = Navidrome.albums.sumOf { it.tracks.size }
         val read = when {
             Navidrome.lastRead == 0L -> "Not read yet"
@@ -596,6 +598,7 @@ private val INDEX = listOf(
     Found("Make mixes again now", "Works out today's Daily Mixes again and saves them to Navidrome.", Section.Developer, "Mixes", "daily mix regenerate sync"),
     Found("Clear the Navidrome cache", "Forgets the saved copy of your library and reads it again.", Section.Developer, "Navidrome", "cache reload"),
     Found("Likes as stars", "Your likes are stars on the server, and its stars show in Liked Songs.", Section.Account, "Navidrome", "favourites favorites liked heart"),
+    Found("Tailscale address", "Used when the server's own address can't be reached.", Section.Account, "Navidrome", "tailscale vpn away remote second address"),
     Found("Log out", "Forgets the server and your login on this phone.", Section.Account, "Navidrome", "sign out logout"),
     Found("Content and display", "", null),
     Found("Font", "Import your own font, such as Spotify Mix, or use the default.", Section.Content, "Display preferences", "typeface letter mix figtree import"),

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -38,8 +39,78 @@ object Navidrome {
     private var playlistsFound: List<NdPlaylist> = emptyList()
     private var salt = ""
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+    /** For asking quickly which address answers: an address that isn't there (home's, away from home) mostly just hangs. */
+    private val probe = OkHttpClient.Builder().connectTimeout(3, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).callTimeout(5, TimeUnit.SECONDS).build()
 
     val connected get() = server != null
+
+    /**
+     * A second address of the same server, such as its Tailscale one (Mark, 2026-12-12: away from home a like gave
+     * "didn't take the change", as the app knew only the home address it logged in with). Requests go to the login
+     * address, or to this one when that can't be reached. [server] stays the login address: the library kept on the
+     * phone, the songs' and covers' addresses and the speakers' all go by it, and [reach] moves an address onto this
+     * one as it goes out, so nothing has to load again when the route changes. Empty when not set.
+     */
+    var away by mutableStateOf("")
+        private set
+    /** Requests go to [away] now (the login address didn't answer). */
+    var viaAway by mutableStateOf(false)
+        private set
+    /** Where requests go: null for the login address, else [away]. Read from the player's and image loader's threads too. */
+    @Volatile private var route: String? = null
+
+    private fun use(to: String?) {
+        route = to
+        main.launch { viaAway = to != null }
+    }
+
+    /** An address built on the login address, moved to where the server is reached now. */
+    fun reach(url: String): String {
+        val to = route ?: return url
+        val home = server ?: return url
+        return SonosAddresses.rebase(url, home, to)
+    }
+
+    /** For the image loader: covers keep their login address (and their place in the cache) and go out over [reach]. */
+    val routeCalls = okhttp3.Interceptor { chain ->
+        val r = chain.request()
+        val to = reach(r.url.toString())
+        chain.proceed(if (to == r.url.toString()) r else r.newBuilder().url(to).build())
+    }
+
+    /** Sets the second address; gives back what's wrong in words, or null. Empty clears it. */
+    fun changeAway(typed: String): String? {
+        val clean = if (typed.isBlank()) "" else awayAddress(typed, server) ?: return "That isn't an address"
+        away = clean
+        Store.setText(AWAY, clean)
+        if (clean.isEmpty()) use(null)
+        main.launch { if (problem != null && !loading) refresh() else pick() }
+        return null
+    }
+    private const val AWAY = "nd.away"
+
+    /** Asks both addresses at once and sends requests to the one that answers, the login address when both do. */
+    private suspend fun pick() {
+        val home = server ?: return
+        val other = away
+        if (other.isEmpty()) { use(null); return }
+        if (Prefs.offline) return
+        kotlinx.coroutines.coroutineScope {
+            val h = async(Dispatchers.IO) { ping(home) }
+            val o = async(Dispatchers.IO) { ping(other) }
+            when {
+                h.await() -> use(null)
+                o.await() -> use(other)
+            }
+        }
+    }
+
+    /** Whether a Subsonic server answers at [base]. Reads only. */
+    private fun ping(base: String) = runCatching {
+        probe.newCall(Request.Builder().url(url(base, user, token, salt, "ping")).build()).execute().use { r ->
+            JSONObject(r.body.string()).optJSONObject("subsonic-response") != null
+        }
+    }.getOrDefault(false)
 
     /** Settings, as PixelPlayer has them: server music mixed into the library, likes as stars, and streaming quality. */
     var library by mutableStateOf(true)
@@ -65,11 +136,18 @@ object Navidrome {
         library = Store.flag("nd.library", true)
         likes = Store.flag("nd.likes", true)
         lastRead = Store.number("nd.read", 0)
+        away = Store.text(AWAY)
         saved = java.io.File(context.filesDir, "navidrome.json")
         // When the server couldn't be reached, try again as soon as there is a network (wifi after 5G, the VPN coming up);
-        // one that comes while a read is still trying makes it try once more if that read fails.
+        // one that comes while a read is still trying makes it try once more if that read fails. With a second address,
+        // a new network also picks the address that answers there (home's on wifi at home, Tailscale away).
         context.getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) { main.launch { if (loading) again = true else wake() } }
+            override fun onAvailable(network: android.net.Network) {
+                main.launch {
+                    if (connected && away.isNotEmpty() && !loading) pick()
+                    if (loading) again = true else wake()
+                }
+            }
         })
     }
 
@@ -129,6 +207,7 @@ object Navidrome {
             return if (error?.optInt("code") == 40) "Wrong username or password." else error?.optString("message")?.ifBlank { null } ?: "The server said no."
         }
         server = base; user = username; token = t; salt = s
+        use(null)
         Store.saveNavidrome(base, username, t, s)
         keepPhoto()
         refresh()
@@ -140,6 +219,7 @@ object Navidrome {
         retry?.cancel()
         saved?.delete()
         server = null; user = ""; token = ""; salt = ""
+        away = ""; Store.setText(AWAY, ""); use(null)
         photo = null
         Store.setText(PHOTO, "")
         albums = emptyList()
@@ -154,6 +234,7 @@ object Navidrome {
         if (Prefs.offline) return
         loading = true
         problem = null
+        if (away.isNotEmpty()) pick()
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val info = HashMap<String, JSONObject>()
@@ -300,7 +381,10 @@ object Navidrome {
     // Changes you make, sent to the server. Each one says in words what went wrong, or gives back null.
     private suspend fun write(endpoint: String, vararg params: Pair<String, String>): String? = withContext(Dispatchers.IO) {
         val base = server ?: return@withContext "Not connected to Navidrome."
-        val answer = runCatching { get(base, user, token, salt, endpoint, *params) }.getOrNull()
+        val asked = runCatching { get(base, user, token, salt, endpoint, *params) }
+        // No answer at all is a server out of reach, not one that said no (Mark, 2026-12-12).
+        if (asked.isFailure) return@withContext "Can't reach your Navidrome server right now."
+        val answer = asked.getOrNull()
         if (answer?.optString("status") == "ok") null else answer?.optJSONObject("error")?.optString("message")?.ifBlank { null } ?: "Navidrome didn't take the change."
     }
 
@@ -420,7 +504,7 @@ object Navidrome {
         val base = server ?: return@withContext Result.failure(IllegalStateException("signed out"))
         runCatching {
             val asked = url(base, user, token, salt, "getAvatar", "username" to user, "size" to "256")
-            val final = http.newCall(Request.Builder().url(asked).build()).execute().use { it.request.url }
+            val final = http.newCall(Request.Builder().url(reach(asked.toString())).build()).execute().use { it.request.url }
             val picture = gravatarOf(final) ?: return@runCatching null
             http.newCall(Request.Builder().url(picture).build()).execute().use { r ->
                 picture.toString().takeIf { r.code == 200 && r.body.contentType()?.type == "image" }
@@ -528,7 +612,7 @@ object Navidrome {
         (if (mp3) url(it, user, token, salt, "stream", "id" to id, "maxBitRate" to "320", "format" to "mp3") else url(it, user, token, salt, "stream", "id" to id, "format" to "raw")).toString()
     }
     /** The song's own file as it is on the server (Subsonic "download": never transcoded), for a copy on this phone. Reads only. */
-    fun downloadUrl(id: String): String? = server?.let { url(it, user, token, salt, "download", "id" to id).toString() }
+    fun downloadUrl(id: String): String? = server?.let { reach(url(it, user, token, salt, "download", "id" to id).toString()) }
 
     /** What the server knows about a song's file: format, bit rate, sample rate, bit depth and size. Reads only. */
     suspend fun fileInfo(item: Item): FileInfo? = withContext(Dispatchers.IO) {
@@ -597,8 +681,23 @@ object Navidrome {
         return b.build()
     }
 
-    /** One call; the "subsonic-response" object, or null when the answer is not Subsonic at all. */
+    /**
+     * One call; the "subsonic-response" object, or null when the answer is not Subsonic at all. A call for the login
+     * address goes where the server is reached now; when that gives no answer and there is a second address, the other
+     * one is asked once, and kept when it answers (a network change not seen yet).
+     */
     private fun get(base: String, user: String, token: String, salt: String, endpoint: String, vararg params: Pair<String, String>): JSONObject? {
+        if (base != server) return ask(base, user, token, salt, endpoint, *params)
+        val now = route ?: base
+        val first = runCatching { ask(now, user, token, salt, endpoint, *params) }
+        first.getOrNull()?.let { return it }
+        val other = (if (now == base) away else base).ifEmpty { null } ?: return first.getOrThrow()
+        val second = runCatching { ask(other, user, token, salt, endpoint, *params) }.getOrNull() ?: return first.getOrThrow()
+        use(if (other == base) null else other)
+        return second
+    }
+
+    private fun ask(base: String, user: String, token: String, salt: String, endpoint: String, vararg params: Pair<String, String>): JSONObject? {
         http.newCall(Request.Builder().url(url(base, user, token, salt, endpoint, *params)).build()).execute().use { r ->
             val text = r.body.string()
             return runCatching { JSONObject(text).optJSONObject("subsonic-response") }.getOrNull()
@@ -615,6 +714,19 @@ object Navidrome {
 internal fun gravatarOf(final: HttpUrl): HttpUrl? {
     if (final.pathSegments.lastOrNull()?.removeSuffix(".view") == "getAvatar") return null
     return final.newBuilder().removeAllQueryParameters("d").addQueryParameter("d", "404").build()
+}
+
+/**
+ * A typed second address, cleaned up: http:// added when no scheme was typed, and the login address's port when no port
+ * was typed either (Navidrome's 4533 usually), so "100.101.102.103" is enough. Null when it isn't an address.
+ */
+internal fun awayAddress(typed: String, login: String?): String? {
+    val raw = typed.trim()
+    val bare = "://" !in raw
+    val host = raw.substringAfter("://").substringBefore('/')
+    val port = login?.toHttpUrlOrNull()?.takeIf { it.port != HttpUrl.defaultPort(it.scheme) }?.port
+    val withPort = if (bare && host.isNotEmpty() && ':' !in host && port != null) host + ":" + port + raw.removePrefix(host) else raw
+    return SonosAddresses.normalize(withPort)
 }
 
 /** A playlist on the Navidrome server: its songs as keys ("nd:<id>"), in order. */

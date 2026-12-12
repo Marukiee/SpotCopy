@@ -119,7 +119,7 @@ object Loudness {
     private fun measure(context: Context, uri: String): Pair<Float, Float>? {
         val ex = MediaExtractor()
         try {
-            if (uri.startsWith("http")) ex.setDataSource(uri, emptyMap()) else ex.setDataSource(context, Uri.parse(uri), null)
+            if (uri.startsWith("http")) ex.setDataSource(Navidrome.reach(uri), emptyMap()) else ex.setDataSource(context, Uri.parse(uri), null)
             val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: return null
             ex.selectTrack(track)
             val format = ex.getTrackFormat(track)
