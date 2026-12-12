@@ -33,6 +33,9 @@ func routeChecks() async {
     check(!route.viaAway && client.reach(stream) == stream, "clearing the second address goes home")
     route.use(away: true)
     check(!route.viaAway, "no second address, nowhere else to go")
+    // A start away from home: the second address at once when that is where requests went last time, never without one.
+    check(ServerRoute(login: URL(string: login)!, away: "http://100.101.102.103:4533", viaAway: true).viaAway, "a kept route goes away at once")
+    check(!ServerRoute(login: URL(string: login)!, away: nil, viaAway: true).viaAway, "no kept route without a second address")
     let plain = SubsonicClient(config: SubsonicConfig(server: URL(string: login)!, user: "listener", password: "secret"))
     check(plain.reach(stream) == stream, "a client without a route never moves")
 
