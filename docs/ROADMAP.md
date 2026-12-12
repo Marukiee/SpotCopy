@@ -59,6 +59,7 @@ Left out, as they would do nothing here: Parental controls, Notifications, video
 
 ## Smoother (Mark, 2026-12-10)
 - [x] Switching the chips at the top (All, On this phone, Navidrome; Your Library, Search and genres too): the chosen chip slides to the front, the others fade where they stand, nothing is cut off and the gaps no longer jump; the label turns colour with the chip; Home's page fades out before the next fades in; tapping a chosen chip again takes it away, as Spotify
+- [x] Opening the lyrics from the card in the player hitched (still there in 0.7.8, Mark 2026-12-12). Three causes, all fixed in 0.7.9: the page was costly to build (each line is now one plain node drawn as one paragraph, the list starts at the line being sung, and the chords on the lyrics are worked out in the background while the player shows); each time the page opened the chords folder was read again and every sheet matched to the song again, in the middle of opening; and while a song plays the player and the lyrics page were built again four times a second for the position line and the time, so a tick always fell in the growing page (now only those small parts follow). Looks the same; closing with chords on now always folds them before the page shrinks, as meant on 2026-12-01 (before, only after the page had happened to be built again)
 
 ## Later
 - [ ] Predictive back that follows the finger

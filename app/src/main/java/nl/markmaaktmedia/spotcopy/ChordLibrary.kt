@@ -28,7 +28,7 @@ object Names {
 
     /** Like fold, but without anything in brackets and without "feat." and what follows. */
     fun loose(text: String): String {
-        var value = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
+        var value = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD).replace(MARKS, "")
         for ((open, close) in listOf('(' to ')', '[' to ']', '{' to '}')) {
             while (true) {
                 val start = value.indexOf(open)

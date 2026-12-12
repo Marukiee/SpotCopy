@@ -77,7 +77,9 @@ fun PlayerScreen(
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val words = (Lyrics.of(item) as? Lyrics.State.Found)?.words
-    val line = words?.takeIf { it.synced }?.lines?.lastOrNull { it.ms <= Now.millis + 300 }?.text?.takeIf { it.isNotBlank() }
+    // Only a new line builds the player again, not every tick of the position (four a second while playing): that made
+    // the lyrics page hitch as it grew out of the card (Mark, 2026-12-12).
+    val line by remember(words) { derivedStateOf { words?.takeIf { it.synced }?.lines?.lastOrNull { it.ms <= Now.millis + 300 }?.text?.takeIf { it.isNotBlank() } } }
     // Past the controls, a bar with the song and a play button takes the top, as on Spotify.
     val compact by remember { derivedStateOf { scroll.value > with(density) { 640.dp.toPx() } } }
     // Where the finger has the position line (a share of the song), so the time follows it as on Spotify. Kept a moment
@@ -92,7 +94,7 @@ fun PlayerScreen(
         // Unless the finger took the line again meanwhile.
         if (seekAt == at) seekAt = null
     }
-    val shownMs = seekAt?.let { (it * item.track.seconds * 1000).toLong() } ?: Now.millis
+    val shownMs = { seekAt?.let { (it * item.track.seconds * 1000).toLong() } ?: Now.millis }
 
     // Pulled down from the top, the whole player follows the finger; let go and it goes down or back up.
     val pull = remember {
@@ -167,7 +169,7 @@ fun PlayerScreen(
                 Spacer(Modifier.height(11.9.dp))
                 Seek(seekAt, onMove = { seekAt = it }, onDrop = { seekAt = it; dropped++ })
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 2.dp)) {
-                    Txt(duration((shownMs / 1000).toInt()), 11f, Modifier.weight(1f), color = Color.White.copy(alpha = 0.7f))
+                    Elapsed(Modifier.weight(1f), 11f, Color.White.copy(alpha = 0.7f), shownMs)
                     Txt(duration(item.track.seconds.coerceAtLeast(0)), 11f, color = Color.White.copy(alpha = 0.7f))
                 }
                 Spacer(Modifier.height(15.2.dp))
@@ -390,6 +392,17 @@ private fun Toggle(icon: G, height: Float, on: Boolean, one: Boolean = false, la
         }
         if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 1.dp).size(4.dp).clip(CircleShape).background(C.green))
     }
+}
+
+/**
+ * The time played so far, in a part of its own that is built again once a second: read in the player or the lyrics
+ * page itself, every tick of the position built the whole page again.
+ */
+@Composable
+fun Elapsed(modifier: Modifier, size: Float, color: Color, ms: () -> Long) {
+    val now by androidx.compose.runtime.rememberUpdatedState(ms)
+    val seconds by remember { derivedStateOf { (now() / 1000).toInt() } }
+    Txt(duration(seconds), size, modifier, color = color)
 }
 
 /**

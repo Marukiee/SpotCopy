@@ -439,10 +439,13 @@ object ChordText {
     }
 }
 
+/** Accents left over after splitting letters from them; made once, as building it costs more than using it. */
+val MARKS = Regex("\\p{M}")
+
 /** Lowercase, no accents, no apostrophes, every run of other signs one space: the Mac's TextMatch.fold. */
 fun foldWords(text: String): List<String> {
     val replacements = mapOf('ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ß' to "ss", 'ł' to "l", 'đ' to "d", 'ð' to "d", 'þ' to "th", 'ı' to "i")
-    val stripped = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
+    val stripped = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD).replace(MARKS, "")
     val out = StringBuilder()
     for (c in stripped) {
         if (c in "'`´‘’ʼ") continue

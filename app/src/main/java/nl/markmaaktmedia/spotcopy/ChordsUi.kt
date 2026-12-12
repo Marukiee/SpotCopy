@@ -139,10 +139,11 @@ object Chords {
     fun reload() {
         val ctx = context ?: return
         val known = cache
+        val shown = entries
         reading = true
         watch()
         scope.launch {
-            val (read, kept) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val (read, kept, same) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val kept = HashMap<String, Pair<Long, ChordEntry?>>()
                 val files = ChordFolder.files(ctx).filter { f ->
                     f.name.substringAfterLast('.', "").lowercase() in ChordMatch.extensions && !f.name.startsWith(".") && !f.name.contains(".sync-conflict-")
@@ -152,11 +153,16 @@ object Chords {
                     kept[f.ref] = if (before != null && before.first == f.changed && f.changed != 0L) before
                     else f.changed to ChordFolder.read(ctx, f.ref)?.let { ChordEntry(f.name, f.ref, ChordPro.parse(it), ChordEntry.isAuto(it)) }?.takeIf { !it.sheet.isEmpty }
                 }
-                kept.values.mapNotNull { it.second }.sortedBy { it.name } to kept
+                val read = kept.values.mapNotNull { it.second }.sortedBy { it.name }
+                Triple(read, kept, read == shown)
             }
             cache = kept
-            found.clear()
-            entries = read
+            // Only when a file came, went or changed: the lyrics page reads the folder each time it opens, and matching
+            // every sheet to the song again on the next open made it hitch (Mark, 2026-12-12).
+            if (!same || entries !== shown) {
+                found.clear()
+                entries = read
+            }
             // Capo and transposition of all devices, and this phone's own file (also the first time a folder is picked).
             sharedPlays = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChordFolder.readPlays(ctx) }
             writePlays()

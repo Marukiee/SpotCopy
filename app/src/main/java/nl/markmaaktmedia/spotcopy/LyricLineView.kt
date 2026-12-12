@@ -1,6 +1,5 @@
 package nl.markmaaktmedia.spotcopy
 
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +43,7 @@ fun LyricLineView(
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer(cacheSize = 48)
     val shown = text.ifBlank { "♪" }
-    val spans = remember(shown) { Regex("\\S+").findAll(shown).map { it.range.first to it.range.last + 1 }.toList().ifEmpty { listOf(0 to shown.length) } }
+    val spans = remember(shown) { WORD.findAll(shown).map { it.range.first to it.range.last + 1 }.toList().ifEmpty { listOf(0 to shown.length) } }
     val style = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size * 1.14f).sp, textGeometricTransform = narrow)
     val chordStyle = ChordOverStyle.let { it.copy(fontSize = (it.fontSize.value * size / 20.7f).sp) }
     val reflow = remember(shown) { Reflow() }
@@ -60,97 +59,100 @@ fun LyricLineView(
         swap.progress.animateTo(1f, androidx.compose.animation.core.tween(240))
         swap.before = null
     }
-    BoxWithConstraints(modifier.fillMaxWidth().semantics { contentDescription = shown }) {
-        val width = constraints.maxWidth
-        val para = measurer.measure(shown, style, constraints = Constraints(maxWidth = width))
-        val words = spans.map { (s, e) -> measurer.measure(shown.substring(s, e), style) }
-        val rows = spans.map { para.getLineForOffset(it.first) }
-        // A word went to another line of text: from where everything is drawn now, glide to the new places.
-        if (reflow.rows != null && reflow.rows != rows && !Prefs.reduce) {
-            reflow.from = spans.indices.map { reflow.drawn[it] }
-            reflow.fromHeight = reflow.drawnHeight
-            reflow.progress.floatValue = 0f
-            reflow.generation++
+    // Only once a word has gone to another line (it never goes back to 0), so a line that never rewraps starts no work.
+    if (reflow.generation > 0) LaunchedEffect(reflow.generation) {
+        val start = androidx.compose.runtime.withFrameNanos { it }
+        while (reflow.progress.floatValue < 1f) {
+            val t = androidx.compose.runtime.withFrameNanos { it }
+            reflow.progress.floatValue = ((t - start) / 340_000_000f).coerceIn(0f, 1f)
         }
-        reflow.rows = rows
-        LaunchedEffect(reflow.generation) {
-            if (reflow.generation == 0) return@LaunchedEffect
-            val start = androidx.compose.runtime.withFrameNanos { it }
-            while (reflow.progress.floatValue < 1f) {
-                val t = androidx.compose.runtime.withFrameNanos { it }
-                reflow.progress.floatValue = ((t - start) / 340_000_000f).coerceIn(0f, 1f)
-            }
-        }
-        val roomFull = with(density) { (CHORD_ROOM_SP * size / 20.7f).sp.toPx() }
-        val gap = with(density) { 6.dp.toPx() }
-        val current = swap.now
-        val earlier = swap.before
-        val has = current.isNotEmpty() || !earlier.isNullOrEmpty()
-        val chordTexts = current.map { measurer.measure(it.chord, chordStyle) }
-        val earlierTexts = earlier?.map { measurer.measure(it.chord, chordStyle) }
-        fun eased() = androidx.compose.animation.core.FastOutSlowInEasing.transform(reflow.progress.floatValue)
-        fun room() = if (has) roomFull * unfold() else 0f
-        /** Where word [i] belongs now (top left of its own text), with the room the chords have opened. */
-        fun target(i: Int, room: Float): Offset {
-            val row = rows[i]
-            return Offset(para.getHorizontalPosition(spans[i].first, true), para.getLineBaseline(row) - words[i].firstBaseline + room * (row + 1))
-        }
-        fun height(room: Float) = para.size.height + room * para.lineCount
-        androidx.compose.foundation.layout.Box(
-            Modifier.fillMaxWidth()
-                .layout { measurable, c ->
-                    val p = measurable.measure(c)
-                    val e = eased()
-                    val goal = height(room())
-                    val from = reflow.fromHeight
-                    val h = if (e < 1f && from > 0f) from + (goal - from) * e else goal
-                    reflow.drawnHeight = h
-                    layout(p.width, h.roundToInt()) { p.place(0, 0) }
+    }
+    val roomFull = with(density) { (CHORD_ROOM_SP * size / 20.7f).sp.toPx() }
+    val gap = with(density) { 6.dp.toPx() }
+    val current = swap.now
+    val earlier = swap.before
+    val has = current.isNotEmpty() || !earlier.isNullOrEmpty()
+    fun eased() = androidx.compose.animation.core.FastOutSlowInEasing.transform(reflow.progress.floatValue)
+    fun room() = if (has) roomFull * unfold() else 0f
+    // One plain node, laid out and drawn by hand: no layout within the layout per line, so the lyrics page builds its
+    // first frame fast (Mark felt a hitch opening it, 2026-12-10). The words are only laid out one by one while they
+    // glide to another line or while chords are shown; otherwise the line is drawn as the one paragraph it is, which
+    // puts every word in the very same place.
+    androidx.compose.foundation.layout.Spacer(
+        modifier.fillMaxWidth().semantics { contentDescription = shown }
+            .layout { measurable, c ->
+                val para = measurer.measure(shown, style, constraints = Constraints(maxWidth = c.maxWidth))
+                val width = if (c.hasBoundedWidth) c.maxWidth else para.size.width
+                val rows = spans.map { para.getLineForOffset(it.first) }
+                // A word went to another line of text: from where everything is drawn now, glide to the new places.
+                if (reflow.rows != null && reflow.rows != rows && !Prefs.reduce) {
+                    reflow.from = spans.indices.map { reflow.drawn[it] }
+                    reflow.fromHeight = reflow.drawnHeight
+                    reflow.progress.floatValue = 0f
+                    reflow.generation++
                 }
-                .drawBehind {
-                    val e = eased()
-                    val k = if (has) unfold() else 0f
-                    val room = roomFull * k
-                    val placed = ArrayList<Offset>(words.size)
-                    for (i in words.indices) {
-                        val goal = target(i, room)
-                        val from = reflow.from.getOrNull(i)
-                        val at = if (e < 1f && from != null) Offset(from.x + (goal.x - from.x) * e, from.y + (goal.y - from.y) * e) else goal
-                        placed += at
-                        reflow.drawn[i] = at
-                        drawText(words[i], color = color, topLeft = at)
-                    }
-                    if (!has || k <= 0f) return@drawBehind
-                    val hits = ArrayList<Pair<Rect, String>>(current.size)
-                    val p = swap.progress.value
-                    fun layer(list: List<ChordLyrics.Placed>, texts: List<TextLayoutResult>, alpha: Float, collect: Boolean) {
+                reflow.rows = rows
+                reflow.para = para
+                val e = eased()
+                val goal = para.size.height + room() * para.lineCount
+                val from = reflow.fromHeight
+                val h = (if (e < 1f && from > 0f) from + (goal - from) * e else goal).also { reflow.drawnHeight = it }.roundToInt()
+                val p = measurable.measure(Constraints.fixed(width, h))
+                layout(width, h) { p.place(0, 0) }
+            }
+            .drawBehind {
+                val para = reflow.para ?: return@drawBehind
+                val rows = reflow.rows ?: return@drawBehind
+                val e = eased()
+                val k = if (has) unfold() else 0f
+                val room = roomFull * k
+                val gliding = e < 1f && reflow.from.isNotEmpty()
+                // Where each word stands now, as the left end of its baseline (with the room the chords have opened).
+                val placed = ArrayList<Offset>(spans.size)
+                for (i in spans.indices) {
+                    val row = rows[i]
+                    val goal = Offset(para.getHorizontalPosition(spans[i].first, true), para.getLineBaseline(row) + room * (row + 1))
+                    val from = reflow.from.getOrNull(i)
+                    val at = if (gliding && from != null) Offset(from.x + (goal.x - from.x) * e, from.y + (goal.y - from.y) * e) else goal
+                    placed += at
+                    reflow.drawn[i] = at
+                }
+                if (!gliding && k <= 0f) { drawText(para, color = color); return@drawBehind }
+                val words = reflow.words(measurer, shown, spans)
+                for (i in words.indices) drawText(words[i], color = color, topLeft = Offset(placed[i].x, placed[i].y - words[i].firstBaseline))
+                if (!has || k <= 0f) return@drawBehind
+                val hits = ArrayList<Pair<Rect, String>>(current.size)
+                val p = swap.progress.value
+                fun layer(list: List<ChordLyrics.Placed>, alpha: Float, collect: Boolean) {
                     var lastRow = -1
                     var right = Float.NEGATIVE_INFINITY
-                    list.forEachIndexed { n, c ->
+                    list.forEach { c ->
                         val w = spans.indexOfLast { it.first <= c.at }.coerceAtLeast(0)
                         val within = (c.at - spans[w].first).coerceAtLeast(0)
                         val word = words[w]
                         val length = spans[w].second - spans[w].first
                         val dx = if (within >= length) word.size.width + gap else word.getHorizontalPosition(within, true)
-                        val t = texts[n]
+                        val t = measurer.measure(c.chord, chordStyle)
                         var x = placed[w].x + dx
                         if (rows[w] != lastRow) { lastRow = rows[w]; right = Float.NEGATIVE_INFINITY }
                         if (x < right + gap) x = right + gap
                         right = x + t.size.width
-                        val rowTop = placed[w].y + word.firstBaseline - (para.getLineBaseline(rows[w]) - para.getLineTop(rows[w])) - room
+                        val rowTop = placed[w].y - (para.getLineBaseline(rows[w]) - para.getLineTop(rows[w])) - room
                         // In the upper part of its room, so there is air between a chord and its word.
                         val y = rowTop - roomFull * (1f - k) + (roomFull - t.size.height) * 0.25f
                         if (alpha > 0f) drawText(t, color = chordColor, topLeft = Offset(x, y), alpha = k * k * alpha)
                         if (collect) hits += Rect(x, y, x + t.size.width, y + t.size.height) to c.chord
                     }
-                    }
-                    if (earlier != null && earlierTexts != null && p < 1f) layer(earlier, earlierTexts, 1f - p, false)
-                    layer(current, chordTexts, if (earlier != null) p else 1f, true)
-                    spots?.invoke(hits)
-                },
-        )
-    }
+                }
+                if (earlier != null && p < 1f) layer(earlier, 1f - p, false)
+                layer(current, if (earlier != null) p else 1f, true)
+                spots?.invoke(hits)
+            },
+    )
 }
+
+/** A word of a line: anything between spaces (made once, not for every line). */
+private val WORD = Regex("\\S+")
 
 /** The chords a line shows now, the ones it showed before while they fade into each other, and how far that is. */
 private class Swap(first: List<ChordLyrics.Placed>) {
@@ -168,4 +170,15 @@ private class Reflow {
     var drawnHeight = 0f
     val progress = mutableFloatStateOf(1f)
     var generation by mutableIntStateOf(0)
+    /** The line as one paragraph, as last laid out. */
+    var para: TextLayoutResult? = null
+    private var words: List<TextLayoutResult> = emptyList()
+    private var wordsOf: TextLayoutResult? = null
+
+    /** Each word on its own, in the paragraph's style; only made when they are drawn one by one. */
+    fun words(measurer: androidx.compose.ui.text.TextMeasurer, shown: String, spans: List<Pair<Int, Int>>): List<TextLayoutResult> {
+        val p = para ?: return emptyList()
+        if (wordsOf !== p) { words = spans.map { (s, e) -> measurer.measure(shown.substring(s, e), p.layoutInput.style) }; wordsOf = p }
+        return words
+    }
 }

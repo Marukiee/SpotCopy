@@ -215,8 +215,14 @@ fun MiniPlayer(onOpen: () -> Unit, onDevices: () -> Unit, onPull: (Float) -> Uni
             }
         }
         Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
-        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp).fillMaxWidth(Now.position.coerceIn(0.01f, 1f)).height(2.dp).clip(CircleShape).background(Color.White))
+        Played(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp))
     }
+}
+
+/** The played part of the mini player's line, in a part of its own: read in the mini player, every tick built it again. */
+@Composable
+private fun Played(modifier: Modifier) {
+    Box(modifier.fillMaxWidth(Now.position.coerceIn(0.01f, 1f)).height(2.dp).clip(CircleShape).background(Color.White))
 }
 
 /**
