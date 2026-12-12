@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.7.8",
+    "date": "2026-12-12",
+    "en": {
+      "title": "Away from home",
+      "new": [
+        "Tailscale address for your server",
+        "Switches by itself away from home",
+        "Likes and playlists work while away",
+        "Clearer message for an unreachable server"
+      ]
+    },
+    "nl": {
+      "title": "Buiten de deur",
+      "new": [
+        "Tailscale-adres voor je server",
+        "Wisselt vanzelf als thuis onbereikbaar is",
+        "Likes en playlists werken onderweg",
+        "Duidelijkere melding bij onbereikbare server"
+      ]
+    }
+  },
+  {
     "version": "0.7.7",
     "date": "2026-12-11",
     "en": {

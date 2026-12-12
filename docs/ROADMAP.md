@@ -70,3 +70,7 @@ Left out, as they would do nothing here: Parental controls, Notifications, video
 - [x] Popular in the real-world order: the server's top songs (Navidrome asks Last.fm), kept a week, the album under each song; Spotify, Deezer and Last.fm can't give play counts here (Spotify removed them in February 2026, Deezer needs an approved developer, Last.fm Pro)
 - [x] The plays right under the picture, Songs and Albums tabs where Spotify has Follow, shuffle and play beside them (measured on Spotify Android)
 - [ ] The same artist page on the Mac (the Mac session decides; the measurements are in the shared notes, ARTIESTCIJFERS.md)
+
+## Away from home (Mark, 2026-12-12)
+- [x] A Tailscale address beside the server's own (Settings, Account, Navidrome): the app asks the login address first and the Tailscale one when that doesn't answer, on every new network and when a call gets no answer; songs, covers, likes and playlists go the same way, the speakers keep the home address. Away from home a like said "didn't take the change", as the app only knew the home address
+- [ ] The same second address on the Mac (the Mac session decides)
