@@ -60,9 +60,13 @@ object Navidrome {
     @Volatile private var route: String? = null
 
     private fun use(to: String?) {
+        if (route == to) return
         route = to
+        // Kept, so the next start goes straight to the address that worked (away from home, home's only hangs).
+        Store.setText(VIA, to.orEmpty())
         main.launch { viaAway = to != null }
     }
+    private const val VIA = "nd.via"
 
     /** An address built on the login address, moved to where the server is reached now. */
     fun reach(url: String): String {
@@ -74,8 +78,19 @@ object Navidrome {
     /** For the image loader: covers keep their login address (and their place in the cache) and go out over [reach]. */
     val routeCalls = okhttp3.Interceptor { chain ->
         val r = chain.request()
-        val to = reach(r.url.toString())
-        chain.proceed(if (to == r.url.toString()) r else r.newBuilder().url(to).build())
+        val asked = r.url.toString()
+        val to = reach(asked)
+        try {
+            chain.proceed(if (to == asked) r else r.newBuilder().url(to).build())
+        } catch (e: java.io.IOException) {
+            // No answer there: the other address once (a cover is only read), kept when it answers. The other one of
+            // the address it went to, as the route may have changed while it waited.
+            val home = server; val second = away
+            if (home == null || second.isEmpty()) throw e
+            val alt = if (to == asked) SonosAddresses.rebase(asked, home, second) else asked
+            if (alt == to) throw e
+            chain.proceed(r.newBuilder().url(alt).build()).also { if (it.isSuccessful) use(if (alt == asked) null else second) }
+        }
     }
 
     /** Sets the second address; gives back what's wrong in words, or null. Empty clears it. */
@@ -98,6 +113,9 @@ object Navidrome {
         kotlinx.coroutines.coroutineScope {
             val h = async(Dispatchers.IO) { ping(home) }
             val o = async(Dispatchers.IO) { ping(other) }
+            // The second address as soon as it answers while home hasn't yet (a home address that isn't there takes
+            // seconds to give up); home takes over when it answers too.
+            launch { if (o.await() && !h.isCompleted) use(other) }
             when {
                 h.await() -> use(null)
                 o.await() -> use(other)
@@ -137,6 +155,7 @@ object Navidrome {
         likes = Store.flag("nd.likes", true)
         lastRead = Store.number("nd.read", 0)
         away = Store.text(AWAY)
+        Store.text(VIA).takeIf { it.isNotEmpty() && it == away }?.let { route = it; viaAway = true }
         saved = java.io.File(context.filesDir, "navidrome.json")
         // When the server couldn't be reached, try again as soon as there is a network (wifi after 5G, the VPN coming up);
         // one that comes while a read is still trying makes it try once more if that read fails. With a second address,
@@ -381,7 +400,7 @@ object Navidrome {
     // Changes you make, sent to the server. Each one says in words what went wrong, or gives back null.
     private suspend fun write(endpoint: String, vararg params: Pair<String, String>): String? = withContext(Dispatchers.IO) {
         val base = server ?: return@withContext "Not connected to Navidrome."
-        val asked = runCatching { get(base, user, token, salt, endpoint, *params) }
+        val asked = runCatching { get(base, user, token, salt, endpoint, *params, repeat = false) }
         // No answer at all is a server out of reach, not one that said no (Mark, 2026-12-12).
         if (asked.isFailure) return@withContext "Can't reach your Navidrome server right now."
         val answer = asked.getOrNull()
@@ -454,7 +473,7 @@ object Navidrome {
      */
     suspend fun scrobble(id: String, startedAtMs: Long): Sent = withContext(Dispatchers.IO) {
         val base = server ?: return@withContext Sent.Later
-        val answer = runCatching { get(base, user, token, salt, "scrobble", "id" to id, "time" to "$startedAtMs", "submission" to "true") }.getOrNull()
+        val answer = runCatching { get(base, user, token, salt, "scrobble", "id" to id, "time" to "$startedAtMs", "submission" to "true", repeat = false) }.getOrNull()
             ?: return@withContext Sent.Later
         if (answer.optString("status") == "ok") return@withContext Sent.Done
         val code = answer.optJSONObject("error")?.optInt("code") ?: 0
@@ -572,7 +591,7 @@ object Navidrome {
     suspend fun writeMix(id: String?, name: String, comment: String, keys: List<String>): Result<String> = withContext(Dispatchers.IO) {
         val base = server ?: return@withContext Result.failure(Exception("Not connected to Navidrome."))
         val songs = ids(keys).map { "songId" to it }.toTypedArray()
-        val made = runCatching { get(base, user, token, salt, "createPlaylist", *(if (id == null) arrayOf("name" to name) else arrayOf("playlistId" to id)), *songs) }.getOrNull()
+        val made = runCatching { get(base, user, token, salt, "createPlaylist", *(if (id == null) arrayOf("name" to name) else arrayOf("playlistId" to id)), *songs, repeat = false) }.getOrNull()
         if (made?.optString("status") != "ok") return@withContext Result.failure(Exception(made?.optJSONObject("error")?.optString("message")?.ifBlank { null } ?: "Navidrome didn't take the mix."))
         val newId = id ?: made.optJSONObject("playlist")?.optString("id")?.ifBlank { null }
             ?: return@withContext Result.failure(Exception("Navidrome made the playlist but didn't say which."))
@@ -684,13 +703,15 @@ object Navidrome {
     /**
      * One call; the "subsonic-response" object, or null when the answer is not Subsonic at all. A call for the login
      * address goes where the server is reached now; when that gives no answer and there is a second address, the other
-     * one is asked once, and kept when it answers (a network change not seen yet).
+     * one is asked once, and kept when it answers (a network change not seen yet). A change ([repeat] false) is only
+     * asked again when it can't have reached the server, so a playlist never loses two songs or gets one twice.
      */
-    private fun get(base: String, user: String, token: String, salt: String, endpoint: String, vararg params: Pair<String, String>): JSONObject? {
+    private fun get(base: String, user: String, token: String, salt: String, endpoint: String, vararg params: Pair<String, String>, repeat: Boolean = true): JSONObject? {
         if (base != server) return ask(base, user, token, salt, endpoint, *params)
         val now = route ?: base
         val first = runCatching { ask(now, user, token, salt, endpoint, *params) }
         first.getOrNull()?.let { return it }
+        if (!repeat) first.exceptionOrNull()?.let { if (!unsent(it)) throw it }
         val other = (if (now == base) away else base).ifEmpty { null } ?: return first.getOrThrow()
         val second = runCatching { ask(other, user, token, salt, endpoint, *params) }.getOrNull() ?: return first.getOrThrow()
         use(if (other == base) null else other)
@@ -714,6 +735,22 @@ object Navidrome {
 internal fun gravatarOf(final: HttpUrl): HttpUrl? {
     if (final.pathSegments.lastOrNull()?.removeSuffix(".view") == "getAvatar") return null
     return final.newBuilder().removeAllQueryParameters("d").addQueryParameter("d", "404").build()
+}
+
+/**
+ * Whether a call that failed with [e] can't have reached the server: no connection was made (refused, no route, no such
+ * name, or no answer while connecting). Only then is a change sent again to the other address.
+ */
+internal fun unsent(e: Throwable): Boolean {
+    var c: Throwable? = e
+    while (c != null) {
+        when {
+            c is java.net.ConnectException || c is java.net.NoRouteToHostException || c is java.net.UnknownHostException -> return true
+            c is java.net.SocketTimeoutException && c.message.orEmpty().contains("connect", ignoreCase = true) -> return true
+        }
+        c = c.cause
+    }
+    return false
 }
 
 /**
