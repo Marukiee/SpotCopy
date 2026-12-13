@@ -850,8 +850,62 @@ struct LibraryItems: View {
     @Environment(PlayerModel.self) private var model
 
     var body: some View {
-        let shown = LibraryItem.all.filter { model.filter == .all || $0.kind == model.filter }
-        LibraryList(items: LibraryItem.sorted(shown, by: LibrarySort(rawValue: sort) ?? .recents), view: LibraryView(rawValue: view) ?? .list)
+        if Library.shared.arriving {
+            // Still on its way at launch: grey rows, not Liked Songs and All Songs with 0 songs alone.
+            LibraryPlaceholders(view: LibraryView(rawValue: view) ?? .list)
+        } else {
+            let shown = LibraryItem.all.filter { model.filter == .all || $0.kind == model.filter }
+            LibraryList(items: LibraryItem.sorted(shown, by: LibrarySort(rawValue: sort) ?? .recents), view: LibraryView(rawValue: view) ?? .list)
+        }
+    }
+}
+
+/// Your Library while the music is still on its way at launch, as Spotify's: grey covers and lines in the shape of its
+/// rows, the same size as the rows that follow, so nothing moves when they come in.
+struct LibraryPlaceholders: View {
+    let view: LibraryView
+    /// The two lines of each row, as parts of the room beside the cover: no two rows alike, as titles are not.
+    private static let lines: [(CGFloat, CGFloat)] = [(0.62, 0.4), (0.46, 0.3), (0.72, 0.44), (0.54, 0.34), (0.66, 0.28), (0.4, 0.36),
+                                                      (0.58, 0.42), (0.5, 0.26), (0.68, 0.38), (0.44, 0.32), (0.6, 0.3), (0.52, 0.4)]
+    private let tone = PP.adaptive(0xE8E8E8, 0x2A2A2A)
+
+    var body: some View {
+        switch view {
+        case .compact:
+            LazyVStack(spacing: 0) {
+                ForEach(0..<16, id: \.self) { index in
+                    bar(Self.lines[index % Self.lines.count].0, height: 10).frame(height: 18).padding(8)
+                }
+            }
+        case .list:
+            LazyVStack(spacing: 0) {
+                ForEach(0..<12, id: \.self) { index in
+                    let line = Self.lines[index % Self.lines.count]
+                    HStack(spacing: 12) {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tone).frame(width: 48, height: 48)
+                        VStack(alignment: .leading, spacing: 10) {
+                            bar(line.0, height: 12)
+                            bar(line.1, height: 10)
+                        }
+                    }
+                    .padding(8)
+                }
+            }
+        case .grid, .largeGrid:
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: view == .grid ? 92 : 140), spacing: 2, alignment: .top)], spacing: 2) {
+                ForEach(0..<12, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tone).aspectRatio(1, contentMode: .fit).padding(8)
+                }
+            }
+        }
+    }
+
+    /// A grey line as long as that part of the room it has.
+    private func bar(_ part: CGFloat, height: CGFloat) -> some View {
+        Color.clear.frame(height: height).frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                GeometryReader { room in Capsule().fill(tone).frame(width: room.size.width * part, height: height) }
+            }
     }
 }
 

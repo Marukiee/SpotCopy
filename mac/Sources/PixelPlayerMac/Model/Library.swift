@@ -276,6 +276,16 @@ final class Library {
     }
     private(set) var client: SubsonicClient?
 
+    /// From launch until the first music is in, with a server set up: Your Library shows grey rows meanwhile, as Spotify's
+    /// (Mark, 2026-12-13). Not once the server answered with nothing or failed.
+    var arriving: Bool {
+        guard client != nil, songs.isEmpty else { return false }
+        switch status {
+        case .notConnected, .loading: return true
+        default: return false
+        }
+    }
+
     // MARK: A second address (Mark, 2026-12-12: "doe hetzelfde tailscale veld ook in de mac app", as SpotCopy 0.7.8)
 
     /// The server's second address, such as its Tailscale address, cleaned up; empty when none. Used when the login
@@ -757,7 +767,12 @@ final class Library {
                                     route: route(for: url))
             watchNetwork()
             FavoritesSync.shared.use(account: "\(server)|test")
-            Task { await loadServerCache(account: "\(server)|test"); await scanLocal(); await reload() }
+            // PP_LIBRARY_DELAY=<seconds>: the music comes in that much later, to see Your Library while it waits.
+            let delay = Double(env["PP_LIBRARY_DELAY"] ?? "") ?? 0
+            Task {
+                if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+                await loadServerCache(account: "\(server)|test"); await scanLocal(); await reload()
+            }
         } else if Debug.active, env["PP_MUSIC_FOLDER"] != nil {
             // A scripted run against a music folder and no server: the live app as it is with only local files.
             Task { await scanLocal() }
