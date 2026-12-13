@@ -62,6 +62,7 @@ Left out, as they would do nothing here: Parental controls, Notifications, video
 - [x] Opening the lyrics from the card in the player hitched (still there in 0.7.8, Mark 2026-12-12). Three causes, all fixed in 0.7.9: the page was costly to build (each line is now one plain node drawn as one paragraph, the list starts at the line being sung, and the chords on the lyrics are worked out in the background while the player shows); each time the page opened the chords folder was read again and every sheet matched to the song again, in the middle of opening; and while a song plays the player and the lyrics page were built again four times a second for the position line and the time, so a tick always fell in the growing page (now only those small parts follow). Looks the same; closing with chords on now always folds them before the page shrinks, as meant on 2026-12-01 (before, only after the page had happened to be built again)
 - [ ] Opening the lyrics from the card in the player still hitched on Mark's phone on 2026-12-13, seen before 0.7.9 was out: look again on the phone once 0.7.9 is on it, and measure there if it still drops a frame
 - [ ] In the lyrics page the progress bar doesn't follow the finger live when you drag it to another place, as the one in the player does (Mark, 2026-12-13)
+- [ ] The sung lyric line grows, so words jump to the next line, and that drops a few frames too: keep every line the same size and give the sung line a bit more room above and below instead (Mark, 2026-12-13)
 
 ## Later
 - [ ] Predictive back that follows the finger
