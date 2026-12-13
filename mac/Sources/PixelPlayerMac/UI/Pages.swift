@@ -696,14 +696,14 @@ struct TrackListPage: View {
         let base = alternatives.first { $0.title == alternative }?.songs ?? self.songs
         let sorted = memo.sorted(base, order: showSort ? order : nil, reversed: reversed)
         // What a genre chip and the search leave of it; play and shuffle take that part, as on Spotify.
-        // A playlist can show only the songs you like, or only those also in one of your own playlists, chosen above the
+        // A list can show only the songs you like, or only those also in one of your own playlists, chosen above the
         // saved checks.
-        // Also on a mix. Not on Liked Songs: everything there is liked, and filtering it by a playlist read as liked songs
-        // missing (Mark, 2026-12-13).
+        // On every list of songs (Mark, 2026-12-13: a mix, All Songs, Songs with chords, an album, an artist, a genre), but
+        // not on Liked Songs: everything there is liked, and filtering it by a playlist read as liked songs missing.
         let filterChoice: ListFilterChoice? = switch model.route {
         case .playlist(let id): ListFilterChoice(current: model.listFilters[model.route], playlist: id).offered
-        case .mix: ListFilterChoice(current: model.listFilters[model.route], playlist: nil).offered
-        default: nil
+        case .liked, .home, .search, .shelf: nil
+        default: ListFilterChoice(current: model.listFilters[model.route], playlist: nil).offered
         }
         let listFilter = filterChoice?.current
         let keep: Set<String>? = switch listFilter {
@@ -930,7 +930,7 @@ struct TrackColumns: View {
     var own: TrackOrder? = nil
     /// As wide as the rows' numbers, so the titles stay above their columns.
     var indexWidth: CGFloat = 24
-    /// On a playlist or a mix: what it shows besides all songs; nil where nothing can be chosen.
+    /// On a list of songs: what it shows besides all songs; nil where nothing can be chosen (Liked Songs).
     var filter: ListFilterChoice? = nil
     var onFilter: (PlayerModel.ListFilter?) -> Void = { _ in }
     var onSort: (TrackOrder) -> Void = { _ in }
@@ -944,7 +944,7 @@ struct TrackColumns: View {
             if compact { header("Artist", .artist).frame(maxWidth: .infinity, alignment: .leading) }
             if showAlbum { header("Album", .album).frame(maxWidth: .infinity, alignment: .leading) }
             if showAdded { header("Date added", .added).frame(width: 130, alignment: .leading) }
-            // Above the saved checks: on a playlist or a mix the choice to show only some songs, else room. Then the clock
+            // Above the saved checks: on a list the choice to show only some songs, else room. Then the clock
             // centred over the times, then room for the more button.
             if let filter {
                 ListFilterHeader(choice: filter, barHover: barHover, set: onFilter).frame(width: 24)
@@ -958,8 +958,9 @@ struct TrackColumns: View {
         .padding(.horizontal, 12)
         .frame(height: 36)
         .contentShape(Rectangle())
-        // A scripted run keeps the pointer it was given (PP_HOVER), whatever the real one does meanwhile.
-        .onHover { if !Debug.active { barHover = $0 } }
+        // A scripted run keeps the pointer it was given (PP_HOVER), whatever the real one does meanwhile. Not onHover: under
+        // the window's zoom that misses the right part of the bar, where the check is.
+        .background(PointerInside { inside in if !Debug.active { barHover = inside } })
         .onAppear { if Debug.hovered("liked-filter") { barHover = true } }
     }
 
@@ -996,7 +997,7 @@ struct ListFilterChoice {
 
     @MainActor static func emptyText(_ filter: PlayerModel.ListFilter) -> String {
         switch filter {
-        case .liked: "No songs you like in this playlist"
+        case .liked: "No songs you like here"
         case .playlist(let id): "None of these songs are in \(Library.shared.playlists.first { $0.id == id }?.title ?? "that playlist")"
         }
     }
@@ -1025,7 +1026,7 @@ private struct ListFilterHeader: View {
             }
         }
         // White under the pointer with the clock's fade, as the column titles (Mark, 2026-12-13).
-        .onHover { if !Debug.active { hovering = $0 } }
+        .background(PointerInside { inside in if !Debug.active { hovering = inside } })
         .onAppear { if Debug.hovered("liked-filter-icon") { hovering = true } }
         .animation(Motion.fade, value: hovering)
         .animation(Motion.fade, value: barHover)

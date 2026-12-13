@@ -701,3 +701,55 @@ struct PlayingBars: View {
         return block + (1 - block) * value / 3
     }
 }
+
+/// Whether the pointer is over a view (Mark, 2026-12-13). The window's zoom is a scale effect, and under it SwiftUI's
+/// onHover and AppKit's tracking areas put a view's hover too small and off to the top left: at 83% the right part of a
+/// column bar, with the filter's check, never counted as under the pointer. So this follows the pointer itself, on every
+/// move and scroll in the window, and measures it against where the view really is. Put it in a background.
+struct PointerInside: NSViewRepresentable {
+    let changed: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackingView {
+        let view = TrackingView()
+        view.changed = changed
+        return view
+    }
+
+    func updateNSView(_ view: TrackingView, context: Context) { view.changed = changed }
+
+    final class TrackingView: NSView {
+        var changed: (Bool) -> Void = { _ in }
+        private var inside = false
+        private var monitor: Any?
+
+        // Only watches: clicks go to what lies on top.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard let window else { return set(false) }
+            window.acceptsMouseMovedEvents = true
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .scrollWheel, .mouseExited]) { [weak self] event in
+                self?.check()
+                return event
+            }
+            check()
+        }
+
+        /// In this view, in its window, with no other window in front there.
+        private func check() {
+            guard let window, window.isVisible, NSApp.isActive else { return set(false) }
+            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            set(bounds.contains(point)
+                && NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber)
+        }
+
+        private func set(_ value: Bool) {
+            guard value != inside else { return }
+            inside = value
+            changed(value)
+        }
+    }
+}
