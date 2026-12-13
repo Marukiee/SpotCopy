@@ -625,11 +625,11 @@ struct TrackListPage: View {
         // What a genre chip and the search leave of it; play and shuffle take that part, as on Spotify.
         // A playlist can show only the songs you like, or only those also in one of your own playlists, chosen above the
         // saved checks.
-        // Also on a mix, and on Liked Songs with only your own playlists to choose (Mark, 2026-12-13: not there on Liked Songs).
+        // Also on a mix. Not on Liked Songs: everything there is liked, and filtering it by a playlist read as liked songs
+        // missing (Mark, 2026-12-13).
         let filterChoice: ListFilterChoice? = switch model.route {
-        case .playlist(let id): ListFilterChoice(current: model.listFilters[model.route], playlist: id, liked: true).offered
-        case .mix: ListFilterChoice(current: model.listFilters[model.route], playlist: nil, liked: true).offered
-        case .liked: ListFilterChoice(current: model.listFilters[model.route], playlist: nil, liked: false).offered
+        case .playlist(let id): ListFilterChoice(current: model.listFilters[model.route], playlist: id).offered
+        case .mix: ListFilterChoice(current: model.listFilters[model.route], playlist: nil).offered
         default: nil
         }
         let listFilter = filterChoice?.current
@@ -857,7 +857,7 @@ struct TrackColumns: View {
     var own: TrackOrder? = nil
     /// As wide as the rows' numbers, so the titles stay above their columns.
     var indexWidth: CGFloat = 24
-    /// On a playlist, a mix or Liked Songs: what it shows besides all songs; nil where nothing can be chosen.
+    /// On a playlist or a mix: what it shows besides all songs; nil where nothing can be chosen.
     var filter: ListFilterChoice? = nil
     var onFilter: (PlayerModel.ListFilter?) -> Void = { _ in }
     var onSort: (TrackOrder) -> Void = { _ in }
@@ -871,7 +871,7 @@ struct TrackColumns: View {
             if compact { header("Artist", .artist).frame(maxWidth: .infinity, alignment: .leading) }
             if showAlbum { header("Album", .album).frame(maxWidth: .infinity, alignment: .leading) }
             if showAdded { header("Date added", .added).frame(width: 130, alignment: .leading) }
-            // Above the saved checks: on a playlist, a mix or Liked Songs the choice to show only some songs, else room. Then the clock
+            // Above the saved checks: on a playlist or a mix the choice to show only some songs, else room. Then the clock
             // centred over the times, then room for the more button.
             if let filter {
                 ListFilterHeader(choice: filter, barHover: barHover, set: onFilter).frame(width: 24)
@@ -903,8 +903,6 @@ struct ListFilterChoice {
     let current: PlayerModel.ListFilter?
     /// The playlist whose page it is, left out of the choices.
     let playlist: String?
-    /// Whether it offers the songs you like: not on Liked Songs itself.
-    let liked: Bool
 
     /// Your own playlists to filter by (Mark, 2026-12-10): not the automatic ones (mixes, smart playlists) nor someone
     /// else's, and not this one.
@@ -914,15 +912,13 @@ struct ListFilterChoice {
 
     /// What can be chosen besides all songs.
     @MainActor var choices: [PlayerModel.ListFilter] {
-        (liked ? [.liked] : []) + own.map { .playlist($0.id) }
+        [.liked] + own.map { .playlist($0.id) }
     }
 
-    /// Itself when there is something to choose (Liked Songs without playlists of your own has nothing), with a choice
-    /// that is no longer there (a playlist since deleted) let go.
+    /// Itself, with a choice that is no longer there (a playlist since deleted) let go.
     @MainActor var offered: ListFilterChoice? {
         let choices = self.choices
-        guard !choices.isEmpty else { return nil }
-        return ListFilterChoice(current: current.flatMap { choices.contains($0) ? $0 : nil }, playlist: playlist, liked: liked)
+        return ListFilterChoice(current: current.flatMap { choices.contains($0) ? $0 : nil }, playlist: playlist)
     }
 
     @MainActor static func emptyText(_ filter: PlayerModel.ListFilter) -> String {
@@ -974,8 +970,8 @@ private struct ListFilterHeader: View {
         [
             .header("Show"),
             .item("All songs", icon: .svg("library"), checked: choice.current == nil) { set(nil) },
-        ] + (choice.liked ? [.item("Liked songs", icon: .likedCover, checked: choice.current == .liked) { set(.liked) }] : [])
-          + own.map { list in
+            .item("Liked songs", icon: .likedCover, checked: choice.current == .liked) { set(.liked) },
+        ] + own.map { list in
             .item(list.title, icon: .custom(AnyView(ArtworkView(art: .collage(list.songs.map(\.album)), radius: 2))),
                   checked: choice.current == .playlist(list.id)) { set(.playlist(list.id)) }
         }
