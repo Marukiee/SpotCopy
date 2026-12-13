@@ -625,8 +625,14 @@ struct TrackListPage: View {
         // What a genre chip and the search leave of it; play and shuffle take that part, as on Spotify.
         // A playlist can show only the songs you like, or only those also in one of your own playlists, chosen above the
         // saved checks.
-        let playlistID: String? = if case .playlist(let id) = model.route { id } else { nil }
-        let listFilter = playlistID == nil ? nil : model.listFilters[model.route]
+        // Also on a mix, and on Liked Songs with only your own playlists to choose (Mark, 2026-12-13: not there on Liked Songs).
+        let filterChoice: ListFilterChoice? = switch model.route {
+        case .playlist(let id): ListFilterChoice(current: model.listFilters[model.route], playlist: id, liked: true).offered
+        case .mix: ListFilterChoice(current: model.listFilters[model.route], playlist: nil, liked: true).offered
+        case .liked: ListFilterChoice(current: model.listFilters[model.route], playlist: nil, liked: false).offered
+        default: nil
+        }
+        let listFilter = filterChoice?.current
         let keep: Set<String>? = switch listFilter {
         case .liked: model.likedIDs
         case .playlist(let id): Set(Library.shared.songs(for: .playlist(id)).map(\.id))
@@ -729,8 +735,7 @@ struct TrackListPage: View {
                         .padding(.horizontal, margin)
                         .padding(.bottom, 14)
                 }
-                columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth,
-                        filter: playlistID.map { ListFilterChoice(current: listFilter, playlist: $0) })
+                columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth, filter: filterChoice)
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("tracklist")).minY } action: { columnsY = $0 }
                 // Spotify's line under the column titles: 1, white 10%, then 16 to the first row.
                 Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
@@ -813,7 +818,7 @@ struct TrackListPage: View {
         // 16 from the edge, the title 24 bold 8 beside it), and the column titles held under it on #1F1F1F.
         .overlay(alignment: .top) {
             TrackListBar(past: past, header: header, songs: songs,
-                         columns: columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth))
+                         columns: columns(order: order, reversed: reversed, compact: compact, wide: wide, indexWidth: indexWidth, filter: filterChoice))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: model.findRequest) { withAnimation(Motion.panel) { searching = true } }
@@ -852,7 +857,7 @@ struct TrackColumns: View {
     var own: TrackOrder? = nil
     /// As wide as the rows' numbers, so the titles stay above their columns.
     var indexWidth: CGFloat = 24
-    /// On a playlist: what it shows besides all songs; nil where nothing can be chosen.
+    /// On a playlist, a mix or Liked Songs: what it shows besides all songs; nil where nothing can be chosen.
     var filter: ListFilterChoice? = nil
     var onFilter: (PlayerModel.ListFilter?) -> Void = { _ in }
     var onSort: (TrackOrder) -> Void = { _ in }
@@ -866,7 +871,7 @@ struct TrackColumns: View {
             if compact { header("Artist", .artist).frame(maxWidth: .infinity, alignment: .leading) }
             if showAlbum { header("Album", .album).frame(maxWidth: .infinity, alignment: .leading) }
             if showAdded { header("Date added", .added).frame(width: 130, alignment: .leading) }
-            // Above the saved checks: on a playlist the choice to show only the songs you like, else room. Then the clock
+            // Above the saved checks: on a playlist, a mix or Liked Songs the choice to show only some songs, else room. Then the clock
             // centred over the times, then room for the more button.
             if let filter {
                 ListFilterHeader(choice: filter, barHover: barHover, set: onFilter).frame(width: 24)
@@ -880,7 +885,8 @@ struct TrackColumns: View {
         .padding(.horizontal, 12)
         .frame(height: 36)
         .contentShape(Rectangle())
-        .onHover { barHover = $0 && !Debug.active }
+        // A scripted run keeps the pointer it was given (PP_HOVER), whatever the real one does meanwhile.
+        .onHover { if !Debug.active { barHover = $0 } }
         .onAppear { if Debug.hovered("liked-filter") { barHover = true } }
     }
 
@@ -892,16 +898,31 @@ struct TrackColumns: View {
     }
 }
 
-/// What a playlist's filter above the saved checks can show, and what it shows now.
+/// What a list's filter above the saved checks can show, and what it shows now.
 struct ListFilterChoice {
     let current: PlayerModel.ListFilter?
     /// The playlist whose page it is, left out of the choices.
-    let playlist: String
+    let playlist: String?
+    /// Whether it offers the songs you like: not on Liked Songs itself.
+    let liked: Bool
 
     /// Your own playlists to filter by (Mark, 2026-12-10): not the automatic ones (mixes, smart playlists) nor someone
     /// else's, and not this one.
     @MainActor var own: [Playlist] {
         Library.shared.playlists.filter { $0.id != playlist && Library.shared.canEdit(playlistID: $0.id) }
+    }
+
+    /// What can be chosen besides all songs.
+    @MainActor var choices: [PlayerModel.ListFilter] {
+        (liked ? [.liked] : []) + own.map { .playlist($0.id) }
+    }
+
+    /// Itself when there is something to choose (Liked Songs without playlists of your own has nothing), with a choice
+    /// that is no longer there (a playlist since deleted) let go.
+    @MainActor var offered: ListFilterChoice? {
+        let choices = self.choices
+        guard !choices.isEmpty else { return nil }
+        return ListFilterChoice(current: current.flatMap { choices.contains($0) ? $0 : nil }, playlist: playlist, liked: liked)
     }
 
     @MainActor static func emptyText(_ filter: PlayerModel.ListFilter) -> String {
@@ -912,9 +933,9 @@ struct ListFilterChoice {
     }
 }
 
-/// Above a playlist's saved checks (Mark, 2026-12-10): nothing until the pointer is on the column titles, then the round
-/// check, grey. With playlists of your own it opens a menu: all songs, the ones you like, or those also in one of your
-/// playlists. With none there is nothing to choose, so a click shows only the songs you like, and a second all of them.
+/// Above a list's saved checks (Mark, 2026-12-10): nothing until the pointer is on the column titles, then the round
+/// check, grey. With more than one thing to choose it opens a menu: all songs, the ones you like, or those also in one of
+/// your playlists. With one there is nothing to choose, so a click shows only those songs, and a second all of them.
 /// While it filters, the check stays there in green to say so.
 private struct ListFilterHeader: View {
     let choice: ListFilterChoice
@@ -924,9 +945,10 @@ private struct ListFilterHeader: View {
 
     var body: some View {
         let own = choice.own
+        let choices = choice.choices
         Group {
-            if own.isEmpty {
-                Button { set(choice.current == nil ? .liked : nil) } label: { icon }
+            if choices.count == 1, let only = choices.first {
+                Button { set(choice.current == nil ? only : nil) } label: { icon }
                     .buttonStyle(.plain)
             } else {
                 MenuButton(entries: { entries(own) }) { icon }
@@ -936,27 +958,36 @@ private struct ListFilterHeader: View {
         .onHover { hovering = $0 && !Debug.active }
         .animation(Motion.fade, value: hovering)
         .animation(Motion.fade, value: barHover)
-        .help(choice.current == nil ? (own.isEmpty ? "Show only the songs you like" : "Show only some songs") : "Show all songs")
+        .help(choice.current != nil ? "Show all songs" : choices.count == 1 ? onlyHelp(choices[0], own) : "Show only some songs")
+    }
+
+    private func onlyHelp(_ only: PlayerModel.ListFilter, _ own: [Playlist]) -> String {
+        switch only {
+        case .liked: "Show only the songs you like"
+        case .playlist(let id): "Show only the songs also in \(own.first { $0.id == id }?.title ?? "your playlist")"
+        }
     }
 
     private func entries(_ own: [Playlist]) -> [MenuEntry] {
         [
             .header("Show"),
             .item("All songs", icon: .svg("library"), checked: choice.current == nil) { set(nil) },
-            .item("Liked songs", icon: .likedCover, checked: choice.current == .liked) { set(.liked) },
-        ] + own.map { list in
+        ] + (choice.liked ? [.item("Liked songs", icon: .likedCover, checked: choice.current == .liked) { set(.liked) }] : [])
+          + own.map { list in
             .item(list.title, icon: .custom(AnyView(ArtworkView(art: .collage(list.songs.map(\.album)), radius: 2))),
                   checked: choice.current == .playlist(list.id)) { set(.playlist(list.id)) }
         }
     }
 
-    private var icon: some View {
+    @ViewBuilder private var icon: some View {
+            // An open circle with a check, drawn as the clock beside it (Mark, 2026-12-13: not a filled circle).
+            let mark = CheckCircleIcon().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)).frame(width: 16, height: 16)
             ZStack {
                 if choice.current != nil {
-                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
+                    mark.foregroundStyle(PP.primary)
                 } else if barHover || hovering {
                     // Grey as the column titles, white under the pointer, as they are.
-                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
+                    mark.foregroundStyle(hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
                 }
             }
             .frame(width: 24, height: 36)
@@ -1256,6 +1287,20 @@ struct ClockIcon: Shape {
         p.move(to: CGPoint(x: c.x, y: c.y - r * 0.6))
         p.addLine(to: c)
         p.addLine(to: CGPoint(x: c.x + r * 0.45, y: c.y))
+        return p
+    }
+}
+
+/// The list filter's mark above the saved checks: a circle with a check in it, in the clock's line.
+struct CheckCircleIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let r = min(rect.width, rect.height) / 2 - 0.75
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        p.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        p.move(to: CGPoint(x: c.x - r * 0.42, y: c.y + r * 0.02))
+        p.addLine(to: CGPoint(x: c.x - r * 0.1, y: c.y + r * 0.34))
+        p.addLine(to: CGPoint(x: c.x + r * 0.46, y: c.y - r * 0.3))
         return p
     }
 }
