@@ -43,6 +43,25 @@ struct NowPlayingInfo: View {
     }
 }
 
+/// The player's song while the music is on its way at launch and nothing played before: a grey round and two grey lines
+/// where the cover, title and artist come, as Your Library's rows meanwhile.
+struct NowPlayingPlaceholder: View {
+    var withTitle = true
+    private let tone = PP.adaptive(0xE8E8E8, 0x2A2A2A)
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle().fill(tone).frame(width: 48, height: 48)
+            if withTitle {
+                VStack(alignment: .leading, spacing: 10) {
+                    Capsule().fill(tone).frame(width: 110, height: 12)
+                    Capsule().fill(tone).frame(width: 76, height: 10)
+                }
+            }
+        }
+    }
+}
+
 /// An icon button in the player: a soft round under the pointer, the accent when it is on.
 struct BarIcon: View {
     let symbol: String
@@ -196,7 +215,11 @@ struct FloatingPlayer: View {
     private func capsule(volume: Bool, withTitle: Bool = true, narrow: Bool = false) -> some View {
         HStack(spacing: 18) {
             HStack(spacing: 12) {
-                if withTitle {
+                if PlayerModel.shared.current.id.isEmpty && Library.shared.arriving {
+                    // Nothing from last time and the music still on its way: grey, not Not playing; the plus stays
+                    // (Mark, 2026-12-13).
+                    NowPlayingPlaceholder(withTitle: withTitle)
+                } else if withTitle {
                     NowPlayingInfo(cover: 48, round: true)
                 } else {
                     CoverArt(album: PlayerModel.shared.current.album, radius: 24).frame(width: 48, height: 48)
