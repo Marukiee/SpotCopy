@@ -955,7 +955,9 @@ private struct ListFilterHeader: View {
                     .fixedSize()
             }
         }
-        .onHover { hovering = $0 && !Debug.active }
+        // White under the pointer with the clock's fade, as the column titles (Mark, 2026-12-13).
+        .onHover { if !Debug.active { hovering = $0 } }
+        .onAppear { if Debug.hovered("liked-filter-icon") { hovering = true } }
         .animation(Motion.fade, value: hovering)
         .animation(Motion.fade, value: barHover)
         .help(choice.current != nil ? "Show all songs" : choices.count == 1 ? onlyHelp(choices[0], own) : "Show only some songs")
@@ -980,11 +982,12 @@ private struct ListFilterHeader: View {
     }
 
     @ViewBuilder private var icon: some View {
-            // An open circle with a check, drawn as the clock beside it (Mark, 2026-12-13: not a filled circle).
+            // Under the pointer an open circle with a check, drawn as the clock beside it; filled green only while it filters
+            // (Mark, 2026-12-13).
             let mark = CheckCircleIcon().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)).frame(width: 16, height: 16)
             ZStack {
                 if choice.current != nil {
-                    mark.foregroundStyle(PP.primary)
+                    PlayerIconImage(symbol: "checkmark.circle.fill", size: 16).foregroundStyle(PP.primary)
                 } else if barHover || hovering {
                     // Grey as the column titles, white under the pointer, as they are.
                     mark.foregroundStyle(hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(PP.subdued))
