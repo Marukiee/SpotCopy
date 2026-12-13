@@ -10,7 +10,8 @@ struct RouteContent: View {
 
     var body: some View {
         if !Library.shared.hasMusic {
-            if Library.shared.starting { Color.clear } else { ConnectPage() }
+            // While the music is on its way at launch, grey shapes of Home, not "Connect your music" (Mark, 2026-12-13).
+            if Library.shared.arriving { HomePlaceholders() } else if Library.shared.starting { Color.clear } else { ConnectPage() }
         } else if !model.searchText.isEmpty {
             SearchPage(term: model.searchText)
         } else {
@@ -133,6 +134,78 @@ struct HomePage: View {
         }
         // The same margin above as at the sides, whatever the title bar's safe area is at that moment.
         .ignoresSafeArea(.container, edges: .top)
+    }
+}
+
+/// Home while the music is still on its way at launch, as Spotify's: grey shapes where Your Mix, the shortcuts and a shelf
+/// come, each the size of what follows it.
+struct HomePlaceholders: View {
+    @LocalState private var width: CGFloat = 900
+    private let tone = PP.adaptive(0xE8E8E8, 0x2A2A2A)
+    private static let tiles: [CGFloat] = [96, 72, 110, 84, 64, 100, 78, 90]
+    private static let cells: [(CGFloat, CGFloat)] = [(0.8, 0.55), (0.6, 0.7), (0.75, 0.5), (0.55, 0.65), (0.7, 0.45), (0.65, 0.6), (0.8, 0.5), (0.6, 0.55)]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 36) {
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack(alignment: .bottom, spacing: 24) {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tone).frame(width: 200, height: 200)
+                        VStack(alignment: .leading, spacing: 14) {
+                            bar(96, 12)
+                            bar(300, 48)
+                            bar(240, 12)
+                        }
+                        .padding(.bottom, 6)
+                    }
+                    HStack(spacing: 24) {
+                        Circle().fill(tone).frame(width: 56, height: 56)
+                        Circle().fill(tone).frame(width: 32, height: 32)
+                        Circle().fill(tone).frame(width: 32, height: 32)
+                    }
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: width > 940 ? 4 : 2), spacing: 8) {
+                    ForEach(0..<8, id: \.self) { index in
+                        HStack(spacing: 8) {
+                            tone.frame(width: 48, height: 48)
+                            bar(Self.tiles[index], 12)
+                            Spacer(minLength: 10)
+                        }
+                        .frame(height: 48)
+                        .background(Color.primary.opacity(0.05))
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                VStack(alignment: .leading, spacing: 14) {
+                    bar(180, 22)
+                    FittingRow(items: Array(Self.cells.indices), minWidth: 160) { index in
+                        VStack(alignment: .leading, spacing: 10) {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tone).aspectRatio(1, contentMode: .fit)
+                            share(Self.cells[index].0, 12)
+                            share(Self.cells[index].1, 10)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, margin)
+            .padding(.top, margin)
+            .padding(.bottom, 24)
+        }
+        .scrollDisabled(true)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {
+        Capsule().fill(tone).frame(width: width, height: height)
+    }
+
+    /// A grey line as long as that part of the cell.
+    private func share(_ part: CGFloat, _ height: CGFloat) -> some View {
+        Color.clear.frame(height: height).frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                GeometryReader { room in Capsule().fill(tone).frame(width: room.size.width * part, height: height) }
+            }
     }
 }
 
