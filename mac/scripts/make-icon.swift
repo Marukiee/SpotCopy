@@ -27,8 +27,9 @@ ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: color(0x00
 ctx.addPath(tile); ctx.setFillColor(color(0x121212)); ctx.fillPath()
 ctx.restoreGState()
 
-// The Android foreground in its own units: 72 of its 108 fill the 824 tile, centred.
-let k: CGFloat = 824 / 72
+// The Android foreground in its own units: 72 of its 108 fill the 824 tile, centred. The round is then made as big as
+// Spotify's beside it in the Dock and Launchpad: 71 % of the tile across, not 78 % (measured on Mark's Mac, 2026-12-14).
+let k: CGFloat = 824 / 72 * 0.9123
 ctx.saveGState()
 ctx.addPath(tile); ctx.clip()
 ctx.translateBy(x: 512 - 54 * k, y: 512 - 54 * k)
