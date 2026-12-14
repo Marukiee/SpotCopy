@@ -78,3 +78,7 @@ Left out, as they would do nothing here: Parental controls, Notifications, video
 ## Away from home (Mark, 2026-12-12)
 - [x] A Tailscale address beside the server's own (Settings, Account, Navidrome): the app asks the login address first and the Tailscale one when that doesn't answer, on every new network and when a call gets no answer; songs, covers, likes and playlists go the same way, the speakers keep the home address. Away from home a like said "didn't take the change", as the app only knew the home address
 - [ ] The same second address on the Mac (the Mac session decides)
+
+## Spotify on the phone (Mark, 2026-12-02)
+- [x] Spotify songs in Search and the queue, played through the Spotify app (App Remote), mixed with your own songs; set up in numbered steps (beta)
+- [ ] Spotify songs on a Sonos speaker, as the Mac does

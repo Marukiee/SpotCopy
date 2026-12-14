@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.7.10",
+    "date": "2026-12-14",
+    "en": {
+      "title": "Spotify songs on your phone",
+      "new": [
+        "Spotify songs play through Spotify app",
+        "Search shows songs from Spotify",
+        "Your songs and Spotify mixed",
+        "Set up Spotify in clear steps"
+      ]
+    },
+    "nl": {
+      "title": "Spotify-nummers op je telefoon",
+      "new": [
+        "Spotify-nummers spelen via de Spotify-app",
+        "Zoeken toont ook nummers van Spotify",
+        "Eigen nummers en Spotify door elkaar",
+        "Spotify instellen in duidelijke stappen"
+      ]
+    }
+  },
+  {
     "version": "0.7.9",
     "date": "2026-12-14",
     "en": {
