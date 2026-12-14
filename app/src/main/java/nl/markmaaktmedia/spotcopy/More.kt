@@ -22,7 +22,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -167,6 +166,8 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
     // Share, as Spotify's: pick the lines first ("Select Lyrics"), then a sheet with the card and where to send it.
     var picking by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    // Where the finger has the position line under the lyrics, as in the player.
+    val seek = rememberSeekFinger(item)
     val chosen = remember { androidx.compose.runtime.mutableStateListOf<Int>() }
     androidx.activity.compose.BackHandler(enabled = picking && !sharing) { picking = false; chosen.clear() }
     // While growing out of the card: the card's colour turns into the page's, and what's on it shows from a third of the way.
@@ -278,13 +279,10 @@ fun LyricsScreen(onClose: () -> Unit, reveal: () -> Float = { 1f }) {
         } else {
         // The position line 131 dp above the bottom edge, the times under it, the play button and share at the bottom.
         Column(Modifier.align(Alignment.BottomCenter).padding(bottom = lift).fillMaxWidth().graphicsLayer { alpha = shownOf() }) {
-            Box(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(24.dp)
-                    .pointerInput(Unit) { detectTapGestures { Now.seek((it.x / size.width).coerceIn(0f, 1f)) } },
-                contentAlignment = Alignment.CenterStart,
-            ) { PositionLine() }
+            // The player's own line: dragged, the knob and the time follow the finger (Mark, 2026-12-13).
+            Seek(seek)
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.8.dp)) {
-                Elapsed(Modifier.weight(1f), 12f, shade(back, 0.77f)) { Now.millis }
+                Elapsed(Modifier.weight(1f), 12f, shade(back, 0.77f), seek.ms)
                 Txt(duration(item.track.seconds.coerceAtLeast(0)), 12f, color = shade(back, 0.77f))
             }
             Box(Modifier.fillMaxWidth().padding(top = 8.4.dp, bottom = 32.4.dp).height(64.dp)) {
@@ -332,7 +330,51 @@ private fun LyricPick(words: Words, chosen: androidx.compose.runtime.snapshots.S
     }
 }
 
-/** The lines, with the one being sung white, bigger and held in the middle; tap a line to go there. */
+/**
+ * The room above and below the line sung now: it lights up and gets air, but keeps its size, so it never wraps anew
+ * (growing it pushed words to the next line, and that dropped frames too: Mark, 2026-12-13).
+ */
+private val SUNG_ROOM = 8.dp
+
+/** The size of every lyric line, in the lyrics card and on the lyrics page, the line sung now too (Spotify's 20.7). */
+const val LYRIC_SIZE = 20.7f
+
+/**
+ * Which line has the room around it, and how far that room has moved there from the line before: one value the lines
+ * read while laid out, so a new line sung lays the list out for a moment but never builds it again.
+ */
+private class SungRoom(at: Int) {
+    var to by mutableStateOf(at)
+        private set
+    private var start by mutableStateOf(if (at >= 0) mapOf(at to 1f) else emptyMap())
+    val progress = androidx.compose.animation.core.Animatable(1f)
+
+    /** How much of its room line [i] has now, 0 to 1. */
+    fun of(i: Int): Float {
+        val t = progress.value
+        val s = start[i] ?: 0f
+        return if (i == to) s + (1f - s) * t else s * (1f - t)
+    }
+
+    /** How much room (0 to 2 rooms a line) the lines from [first] up to [at] have now: they give it up as [at] takes it. */
+    fun above(first: Int, at: Int): Float = (start.keys + to).filter { it in first until at }.sumOf { 2.0 * of(it) }.toFloat()
+
+    /** Lets the room go to line [at], starting from where it all stands now; [progress] then runs to 1. */
+    suspend fun moveTo(at: Int) {
+        start = (start.keys + to).associateWith { of(it) }.filterValues { it > 0f }
+        to = at
+        progress.snapTo(0f)
+    }
+}
+
+/** Lays line [i] out with its share of [room] above and below it, [px] each when it has all of it. */
+private fun Modifier.sungRoom(room: SungRoom, i: Int, px: Float) = layout { measurable, constraints ->
+    val r = (px * room.of(i)).roundToInt()
+    val p = measurable.measure(constraints.copy(minHeight = 0))
+    layout(p.width, p.height + 2 * r) { p.place(0, r) }
+}
+
+/** The lines, with the one being sung white, with room around it and held in the middle; tap a line to go there. */
 @Composable
 private fun LyricList(
     words: Words, dim: Color, textEnd: androidx.compose.ui.unit.Dp = 24.dp, tops: androidx.compose.runtime.snapshots.SnapshotStateMap<Int, Float>? = null,
@@ -373,13 +415,23 @@ private fun LyricList(
     fun holdAt(k: Float) = plainHold + (chordHold - plainHold) * k
     val hold = holdAt(if (chords != null) unfold() else 0f)
     var settled by remember { mutableStateOf(false) }
+    val room = remember { SungRoom(at) }
+    val roomPx = with(density) { SUNG_ROOM.toPx() }
     LaunchedEffect(at) {
+        // The lines above the new one that give up their room make it rise by as much: the list glides that much less.
+        // (Lines above the first one shown move nothing.)
+        val rising = room.above(list.firstVisibleItemIndex, at) * roomPx
+        room.moveTo(at)
+        if (Prefs.reduce || !settled) room.progress.snapTo(1f)
+        else launch { room.progress.animateTo(1f, tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
         if (at >= 0) {
+            // The line's text where a sung line is held; its room lies above that.
+            val goal = hold - roomPx
             val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
             // The first time straight to the line (the page is still hidden then), later gliding along with the song.
-            if (info != null && (Prefs.reduce || !settled)) list.scrollBy(info.offset - hold)
-            else if (info != null) list.animateScrollBy(info.offset - hold, tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-            else list.scrollToItem(at, -hold.toInt())
+            if (info != null && (Prefs.reduce || !settled)) list.scrollBy(info.offset - rising - goal)
+            else if (info != null) list.animateScrollBy(info.offset - rising - goal, tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            else list.scrollToItem(at, -goal.toInt())
         }
         if (!settled) {
             // One frame more, so every line has its place: then the page may grow out of the card.
@@ -396,7 +448,7 @@ private fun LyricList(
         LaunchedEffect(Unit) {
             var moving = false
             androidx.compose.runtime.snapshotFlow { unfold() }.collect { k ->
-                if (atNow >= 0 && ((k > 0f && k < 1f) || moving)) list.scrollToItem(atNow, -holdAt(k).toInt())
+                if (atNow >= 0 && ((k > 0f && k < 1f) || moving)) list.scrollToItem(atNow, -(holdAt(k) - roomPx * room.of(atNow)).toInt())
                 moving = k > 0f && k < 1f
             }
         }
@@ -405,33 +457,29 @@ private fun LyricList(
         itemsIndexed(words.lines) { i, line ->
             val now = words.synced && i == lineNow
             val color by animateColorAsState(if (now || !words.synced) Color.White else dim, tween(160), label = "line")
-            val size by androidx.compose.animation.core.animateFloatAsState(if (now) 25f else 20.7f, tween(250), label = "size")
+            // Where the line stands in the list with its room (for the card's lines to fly from), then the room around
+            // the line sung now (or the line an extra row played now belongs to). Every line keeps one size.
+            val placed = (if (tops == null) Modifier else Modifier.onGloballyPositioned { c -> box[0]?.let { b -> val y = b.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).y; if (tops[i] != y) tops[i] = y } })
+                .sungRoom(room, i, roomPx)
             val lc = chords?.get(i)
             if (lc != null) {
-                // The same line as without chords; the chords open above it (and the sheet's extra rows around it). With
-                // chords on every line keeps one size: the line sung now only lights up, so it never wraps anew while the
-                // list glides (Mark, 2026-11-30); switching, it shrinks or grows along with the chords.
-                val k = unfold()
-                val shown = size + (20.7f - size) * k
+                // The same line as without chords; the chords open above it (and the sheet's extra rows around it).
                 // The rows of the part played now light up together (a tab's lines share one time).
                 fun lit(e: ChordLyrics.Extra) = extraNow != null && extraNow.first == i && e.lightsAt != null && e.lightsAt == extraNow.third.lightsAt
                 androidx.compose.runtime.CompositionLocalProvider(LocalTabChars provides chords.tabChars) {
-                    Column {
+                    Column(placed) {
                         lc.before.forEach { e -> ChordExtraRow(e.line, dim, unfold, lit(e)) }
                         // A ♪ pause the sheet plays a part in makes room as the chords come in: that part stands there already.
-                        if (i in chords.pauses) Box(Modifier.closing(unfold)) { ChordLyricLine(line, i, words.synced, now, color, shown, dim, lc.chords, unfold, tops, box) }
-                        else ChordLyricLine(line, i, words.synced, now, color, shown, dim, lc.chords, unfold, tops, box)
+                        if (i in chords.pauses) Box(Modifier.closing(unfold)) { ChordLyricLine(line, words.synced, now, color, dim, lc.chords, unfold) }
+                        else ChordLyricLine(line, words.synced, now, color, dim, lc.chords, unfold)
                         lc.after.forEach { e -> ChordExtraRow(e.line, dim, unfold, lit(e)) }
                     }
                 }
                 return@itemsIndexed
             }
-            // Drawn word by word, so a line that wraps anew as it grows glides into its new lines (Mark, 2026-11-30).
             LyricLineView(
-                line.text, size, color,
-                Modifier.padding(bottom = 16.dp)
-                    .then(if (tops == null) Modifier else Modifier.onGloballyPositioned { c -> box[0]?.let { b -> val y = b.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).y; if (tops[i] != y) tops[i] = y } })
-                    .then(if (words.synced) Modifier.press(0.98f) { Now.seekMs(line.ms) } else Modifier),
+                line.text, LYRIC_SIZE, color,
+                placed.padding(bottom = 16.dp).then(if (words.synced) Modifier.press(0.98f) { Now.seekMs(line.ms) } else Modifier),
             )
         }
         if (!words.synced) item { Txt("These lyrics aren't synced to the song.", 13f, Modifier.padding(top = 24.dp), color = dim, lines = 2) }
@@ -444,10 +492,7 @@ private fun LyricList(
  * chord shows how to play it; anywhere else goes to the line, as always.
  */
 @Composable
-private fun ChordLyricLine(
-    line: Line, i: Int, synced: Boolean, now: Boolean, color: Color, size: Float, dim: Color, chords: List<ChordLyrics.Placed>, unfold: () -> Float,
-    tops: androidx.compose.runtime.snapshots.SnapshotStateMap<Int, Float>?, box: Array<androidx.compose.ui.layout.LayoutCoordinates?>,
-) {
+private fun ChordLyricLine(line: Line, synced: Boolean, now: Boolean, color: Color, dim: Color, chords: List<ChordLyrics.Placed>, unfold: () -> Float) {
     val has = chords.isNotEmpty()
     val reach = with(LocalDensity.current) { 8.dp.toPx() }
     // As the sheet's: chords in the words' colour and green on the line sung now, or all green (Settings).
@@ -457,9 +502,8 @@ private fun ChordLyricLine(
     val down = remember { floatArrayOf(0f, 0f) }
     val hits = remember { arrayOf<List<Pair<androidx.compose.ui.geometry.Rect, String>>>(emptyList()) }
     LyricLineView(
-        line.text, size, color,
+        line.text, LYRIC_SIZE, color,
         Modifier.padding(bottom = 16.dp)
-            .then(if (tops == null) Modifier else Modifier.onGloballyPositioned { c -> box[0]?.let { b -> val y = b.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).y; if (tops[i] != y) tops[i] = y } })
             .then(if (has) Modifier.pointerInput(Unit) { awaitEachGesture { val d = awaitFirstDown(requireUnconsumed = false); down[0] = d.position.x; down[1] = d.position.y } } else Modifier)
             .then(if (synced || has) Modifier.press(0.98f) {
                 // A tap on a chord shows how to play it; anywhere else goes to the line, as always.
@@ -485,10 +529,6 @@ private fun LyricBars() {
 /** The chord sheet at the moment the song is at, in a part of its own: read in the page, every tick built it all again. */
 @Composable
 private fun ChordListNow(timeline: ChordTimeline, dim: Color, unfold: () -> Float) = ChordList(timeline, dim, (Chords.at ?: Now.millis) + 300, unfold = unfold)
-
-/** The position line under the lyrics, in a part of its own: read in the page, every tick built the whole page again. */
-@Composable
-private fun PositionLine() = SeekLine(Now.position)
 
 /**
  * The card's own top ("Lyrics", share, full screen) riding on the growing panel's top-left corner, fading out in the first
@@ -592,15 +632,17 @@ fun LyricsCard(item: Item, color: Color, open: () -> Unit) {
             Spacer(Modifier.width(4.6.dp))
         }
         Spacer(Modifier.height(10.dp))
-        // As on the lyrics page: the line before, the line being sung white and bigger, the next ones in a light shade.
+        // As on the lyrics page: the line before, the line being sung white with room around it, the next ones in a light
+        // shade. All as big, so a line never wraps anew when it is sung (Mark, 2026-12-13).
         val from = (at - 1).coerceAtLeast(0)
         val dim = shade(color, 0.86f)
         words.lines.drop(from).take(4).forEachIndexed { j, line ->
             val now = words.synced && from + j == at
+            val room = if (now) SUNG_ROOM else 0.dp
             androidx.compose.material3.Text(
-                line.text.ifBlank { "\u266A" }, Modifier.padding(start = 4.4.dp, bottom = 16.dp),
-                color = if (now || !words.synced) Color.White else dim, fontSize = (if (now) 25f else 20.7f).sp,
-                lineHeight = ((if (now) 25f else 20.7f) * 1.14f).sp, fontWeight = Bold, fontFamily = Sans, style = androidx.compose.ui.text.TextStyle(textGeometricTransform = narrow), maxLines = 6,
+                line.text.ifBlank { "\u266A" }, Modifier.padding(start = 4.4.dp, top = room, bottom = 16.dp + room),
+                color = if (now || !words.synced) Color.White else dim, fontSize = LYRIC_SIZE.sp,
+                lineHeight = (LYRIC_SIZE * 1.14f).sp, fontWeight = Bold, fontFamily = Sans, style = androidx.compose.ui.text.TextStyle(textGeometricTransform = narrow), maxLines = 6,
             )
         }
     }

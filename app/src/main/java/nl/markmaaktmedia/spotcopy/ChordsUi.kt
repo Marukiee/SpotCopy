@@ -610,9 +610,9 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
         }
         ChordKind.Words -> {
             val hasChords = line.chords.isNotEmpty()
-            // The line played now is as big as in the lyrics (25) while the chord rows are closed, and grows or shrinks to
-            // the sheet's size along with them, so switching chords never makes it jump (Mark, 2026-11-30).
-            val wordSize = if (playing) 25f + (20.7f - 25f) * unfold() else 20.7f
+            // As big as every lyric line, the one played now too, so switching chords never makes it jump (Mark,
+            // 2026-11-30) and it never wraps anew when it is played (Mark, 2026-12-13).
+            val wordSize = LYRIC_SIZE
             FlowRow(modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.5.dp)) {
                 chordWords(line.parts).forEach { word ->
                     Row {

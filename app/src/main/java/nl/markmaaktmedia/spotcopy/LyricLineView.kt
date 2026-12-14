@@ -28,9 +28,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /**
- * A line of the lyrics page, drawn word by word so it can change its wrapping smoothly: when the line sung now grows and
- * no longer fits, the words that go to a new line slide there and the lines below move along, instead of jumping (Mark,
- * 2026-11-30). Wraps exactly as a Text of the same style (the whole line is laid out as one paragraph; the words only
+ * A line of the lyrics page, drawn word by word so it can change its wrapping smoothly: should it wrap anew, the words
+ * that go to a new line slide there and the lines below move along, instead of jumping (Mark, 2026-11-30; since
+ * 2026-12-13 the line sung now no longer grows, so this hardly happens). Wraps exactly as a Text of the same style (the whole line is laid out as one paragraph; the words only
  * follow it). With [chords], room opens above each line of text as they come in ([unfold] 0 to 1) and the chords are
  * drawn there, over their letter; a chord that would overlap the one before it moves right, the words never do.
  */

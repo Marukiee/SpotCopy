@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
@@ -82,19 +83,9 @@ fun PlayerScreen(
     val line by remember(words) { derivedStateOf { words?.takeIf { it.synced }?.lines?.lastOrNull { it.ms <= Now.millis + 300 }?.text?.takeIf { it.isNotBlank() } } }
     // Past the controls, a bar with the song and a play button takes the top, as on Spotify.
     val compact by remember { derivedStateOf { scroll.value > with(density) { 640.dp.toPx() } } }
-    // Where the finger has the position line (a share of the song), so the time follows it as on Spotify. Kept a moment
-    // after letting go, until the player has caught up, so the time and the knob don't jump back first.
-    var seekAt by remember { mutableStateOf<Float?>(null) }
-    var dropped by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(dropped) {
-        val at = seekAt ?: return@LaunchedEffect
-        if (dropped == 0) return@LaunchedEffect
-        val ms = (at * item.track.seconds * 1000).toLong()
-        kotlinx.coroutines.withTimeoutOrNull(2500) { androidx.compose.runtime.snapshotFlow { Now.millis }.first { kotlin.math.abs(it - ms) < 1500 } }
-        // Unless the finger took the line again meanwhile.
-        if (seekAt == at) seekAt = null
-    }
-    val shownMs = { seekAt?.let { (it * item.track.seconds * 1000).toLong() } ?: Now.millis }
+    // Where the finger has the position line, so the time and the knob follow it as on Spotify.
+    val seek = rememberSeekFinger(item)
+    val shownMs = seek.ms
 
     // Pulled down from the top, the whole player follows the finger; let go and it goes down or back up.
     val pull = remember {
@@ -167,7 +158,7 @@ fun PlayerScreen(
                     LikeButton(item, 31.6.dp, tint, box = 50.dp)
                 }
                 Spacer(Modifier.height(11.9.dp))
-                Seek(seekAt, onMove = { seekAt = it }, onDrop = { seekAt = it; dropped++ })
+                Seek(seek)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 2.dp)) {
                     Elapsed(Modifier.weight(1f), 11f, Color.White.copy(alpha = 0.7f), shownMs)
                     Txt(duration(item.track.seconds.coerceAtLeast(0)), 11f, color = Color.White.copy(alpha = 0.7f))
@@ -255,7 +246,7 @@ fun PlayerScreen(
             // Spotify's thin position line along the bottom of the bar (measured on ref/22-player-3): 2 dp over the
             // whole width, the played part white, the rest white at 10 %.
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.1f)))
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((seekAt ?: Now.position).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((seek.at ?: Now.position).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
         }
         }
     }
@@ -406,9 +397,42 @@ fun Elapsed(modifier: Modifier, size: Float, color: Color, ms: () -> Long) {
 }
 
 /**
- * The position line, 3 dp with an 8 dp knob, as Spotify's: tap or drag along it to go elsewhere in the song. [at] is
- * where the finger has it (or where it was let go), told through [onMove] while dragging and [onDrop] at the end.
+ * Where the finger has the position line ([at], a share of the song), so the time and the knob follow it. Kept a moment
+ * after letting go, until the player has caught up (a Sonos takes a while), so they don't jump back first.
  */
+class SeekFinger(private val seconds: () -> Int) {
+    var at by mutableStateOf<Float?>(null)
+    internal var dropped by androidx.compose.runtime.mutableIntStateOf(0)
+    /** The time to show: where the finger has the line, or else where the song is. */
+    val ms: () -> Long = { at?.let { (it * seconds() * 1000).toLong() } ?: Now.millis }
+}
+
+/** A [SeekFinger] for [item]'s position line; the page that holds it isn't built again as the finger moves or lets go. */
+@Composable
+fun rememberSeekFinger(item: Item): SeekFinger {
+    val seconds by androidx.compose.runtime.rememberUpdatedState(item.track.seconds)
+    val finger = remember { SeekFinger { seconds } }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { finger.dropped }.collectLatest { n ->
+            val at = finger.at ?: return@collectLatest
+            if (n == 0) return@collectLatest
+            val ms = (at * seconds * 1000).toLong()
+            kotlinx.coroutines.withTimeoutOrNull(2500) { androidx.compose.runtime.snapshotFlow { Now.millis }.first { kotlin.math.abs(it - ms) < 1500 } }
+            // Unless the finger took the line again meanwhile.
+            if (finger.at == at) finger.at = null
+        }
+    }
+    return finger
+}
+
+/**
+ * The position line, 3 dp with an 8 dp knob, as Spotify's: tap or drag along it to go elsewhere in the song; the knob
+ * and the time ([SeekFinger.ms]) follow the finger. The same in the player and on the lyrics page (Mark, 2026-12-13).
+ */
+@Composable
+fun Seek(finger: SeekFinger) = Seek(finger.at, onMove = { finger.at = it }, onDrop = { finger.at = it; finger.dropped++ })
+
+/** [Seek], told where the finger is: [at], through [onMove] while dragging and [onDrop] at the end. */
 @Composable
 private fun Seek(at: Float?, onMove: (Float?) -> Unit, onDrop: (Float) -> Unit) {
     val move by androidx.compose.runtime.rememberUpdatedState(onMove)

@@ -1,11 +1,13 @@
 [
   {
     "version": "0.7.9",
-    "date": "2026-12-12",
+    "date": "2026-12-14",
     "en": {
       "title": "Smoother lyrics",
       "new": [
         "Lyrics open without a hitch",
+        "Sung line keeps its size",
+        "Lyrics progress bar follows your finger",
         "Smoother player while music plays",
         "Chords fold away before lyrics close"
       ]
@@ -14,6 +16,8 @@
       "title": "Soepelere songtekst",
       "new": [
         "Songtekst opent zonder hapering",
+        "Gezongen regel blijft even groot",
+        "Balk bij songtekst volgt je vinger",
         "Soepelere speler tijdens het afspelen",
         "Akkoorden vouwen eerst in bij sluiten"
       ]
