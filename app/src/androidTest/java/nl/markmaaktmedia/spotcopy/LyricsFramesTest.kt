@@ -104,13 +104,17 @@ class LyricsFramesTest {
                 rule.mainClock.advanceTimeBy(200)
                 Thread.sleep(50)
             }
+            // -e shots off: no screenshots, only the work per frame (a busy computer can make taking them time out).
+            val shots = args.getString("shots") != "off"
+            // -e play 1: the song plays while the page opens and closes, as it mostly does (the position ticks then).
+            if (args.getString("play") != null && has("Play")) rule.onAllNodesWithContentDescription("Play")[0].performClick()
             rule.onAllNodesWithContentDescription("Open full screen lyrics")[0].performScrollTo()
             rule.mainClock.advanceTimeBy(1500)
-            shot("0-card")
+            if (shots) shot("0-card")
             // The first time in a fresh app (nothing warmed up yet), then twice more as when opened again.
             openAndClose("1", false)
             openAndClose("2", false)
-            openAndClose("3", true, trace = InstrumentationRegistry.getArguments().getString("trace") != null)
+            openAndClose("3", shots, trace = args.getString("trace") != null)
             rule.mainClock.autoAdvance = true
         }
     }
