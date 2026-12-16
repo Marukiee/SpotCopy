@@ -19,8 +19,8 @@ android {
         applicationId = "nl.markmaaktmedia.spotcopy"
         minSdk = 29
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.7.10"
+        versionCode = 31
+        versionName = "0.7.11"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

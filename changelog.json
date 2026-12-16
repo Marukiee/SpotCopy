@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.7.11",
+    "date": "2026-12-16",
+    "en": {
+      "title": "App icon the right size",
+      "new": [
+        "App icon matches the icons beside it"
+      ]
+    },
+    "nl": {
+      "title": "App-icoon op maat",
+      "new": [
+        "App-icoon even groot als de rest"
+      ]
+    }
+  },
+  {
     "version": "0.7.10",
     "date": "2026-12-14",
     "en": {
