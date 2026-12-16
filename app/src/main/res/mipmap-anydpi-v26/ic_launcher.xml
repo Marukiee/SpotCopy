@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_bg" />
-    <foreground android:drawable="@drawable/ic_fg" />
+    <!-- 8.8 % smaller than ic_fg, so the round is as big as Spotify's beside it on the home screen (measured on Mark's phone,
+         2026-12-16: 104.5 px against 114.6). The marks in the app draw ic_fg itself and stay as they are. -->
+    <foreground>
+        <inset android:drawable="@drawable/ic_fg" android:inset="4.385%" />
+    </foreground>
     <monochrome android:drawable="@drawable/ic_mono" />
 </adaptive-icon>

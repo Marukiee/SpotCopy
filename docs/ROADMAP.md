@@ -6,6 +6,7 @@
 - [x] Everything that comes in also leaves animated
 - [x] Drawn sample library in git, your own library git-ignored
 - [ ] Lay the icons over sharp Spotify Android screenshots and fix sizes and spacing to match
+- [x] The round in the home screen icon as big as in Spotify's beside it (Mark, 2026-12-16): it was 9 % bigger on the phone; the marks in the app stay as they are
 - [ ] Final name and app icon, then make the repository public
 
 ## Next: real music
