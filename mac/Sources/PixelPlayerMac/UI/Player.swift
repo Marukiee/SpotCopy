@@ -723,7 +723,9 @@ struct QueueInspector: View {
     @ViewBuilder private func historyRow(_ row: HistoryRow) -> some View {
         switch row {
         case .heading(let day): QueueHeading(text: day)
-        case .place(let place, _): HistorySourceRow(place: place)
+        case .place(let place, _):
+            // No menu of its own: a right click does nothing, rather than opening it as a click does.
+            HistorySourceRow(place: place).rowPlace(row.id, in: places) { [] }
         case .song(let song, let tree):
             QueueRow(song: song, play: { playFromAlbum(song) }, playing: song.id == model.current.id, tree: tree, songLabel: tree == .none)
                 .rowPlace(row.id, in: places, owner: QueueRow.owner(song)) { SongMenu.entries(for: song) }
