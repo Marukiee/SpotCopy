@@ -15,7 +15,7 @@ PID=$!
 if [ -n "${QUIET:-}" ]; then
   for _ in $(seq 1 1500); do
     kill -0 $PID 2>/dev/null || exit 0
-    if lsappinfo info -only pid "$(lsappinfo front)" | grep -q "=$PID\b"; then kill $PID; echo "came to the front, stopped" >&2; exit 1; fi
+    if lsappinfo info -only pid "$(lsappinfo front)" | grep -Eq "pid *= *$PID( |$)"; then kill $PID; echo "came to the front, stopped" >&2; exit 1; fi
     sleep 0.2
   done
   kill $PID 2>/dev/null || true; exit 0
