@@ -388,31 +388,53 @@ private enum SpeakerRow: Identifiable {
     }
 }
 
-/// The line that joins a group's rooms to its row, as on the phone: grey #535353, 1.5 wide, down from the group's icon
-/// and across to each room's icon.
-private struct TreeLines: View {
+/// The line that joins what belongs together to the row above it, as on the phone: grey #535353, 1.5 wide, down from that
+/// row's picture and across to each row under it. For a group's rooms in Connect, and for the songs under the playlist or
+/// album they were played from in Recently played (Mark, 2026-12-25: "net zoals je hebt bij de apparaten").
+struct TreeLines: View {
     let kind: TreeLine
+    /// The middle of the picture above, from the row's edge. In Connect its icon is 24 in and its row 56 high.
+    var x: CGFloat = 24
+    /// Where the line starts under that picture.
+    var from: CGFloat = 42
+    /// Where it ends, just before a row's own picture.
+    var to: CGFloat = 36
+    /// The height of a row's own middle; nil for half the row.
+    var middle: CGFloat? = 28
+    /// The room between two rows, which the line crosses.
+    var gap: CGFloat = 0
 
     var body: some View {
-        Canvas { context, size in
-            // The icon's middle is 24 in from the row's edge, its row 56 high.
-            let x: CGFloat = 24, middle: CGFloat = 28
+        if kind != .none {
+            Line(kind: kind, x: x, from: from, to: to, middle: middle, gap: gap)
+                .stroke(Color(hex: 0x535353), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .allowsHitTesting(false)
+        }
+    }
+
+    private struct Line: Shape {
+        let kind: TreeLine
+        let x, from, to: CGFloat
+        let middle: CGFloat?
+        let gap: CGFloat
+
+        func path(in rect: CGRect) -> Path {
             var path = Path()
+            let middle = middle ?? rect.midY
             switch kind {
             case .none:
-                return
+                break
             case .group:
-                path.move(to: CGPoint(x: x, y: 42))
-                path.addLine(to: CGPoint(x: x, y: size.height))
+                path.move(to: CGPoint(x: x, y: from))
+                path.addLine(to: CGPoint(x: x, y: rect.maxY + gap))
             case .middle, .last:
                 path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: kind == .last ? middle : size.height))
+                path.addLine(to: CGPoint(x: x, y: kind == .last ? middle : rect.maxY + gap))
                 path.move(to: CGPoint(x: x, y: middle))
-                path.addLine(to: CGPoint(x: 36, y: middle))
+                path.addLine(to: CGPoint(x: to, y: middle))
             }
-            context.stroke(path, with: .color(Color(hex: 0x535353)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            return path
         }
-        .allowsHitTesting(false)
     }
 }
 

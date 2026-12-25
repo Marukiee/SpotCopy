@@ -49,6 +49,7 @@ struct PixelPlayerApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
+        if Debug.quiet { NSApp.setActivationPolicy(.accessory) }
         // Before the window shows, so it never flashes light on a Mac set to light.
         Appearance.apply(Appearance.saved)
         // Once: forget the sidebar width macOS saved from earlier versions, so the new, wider default shows.
@@ -62,9 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+        if !Debug.quiet { NSApp.setActivationPolicy(.regular) }
         Debug.launch()
-        NSApp.activate()
+        if !Debug.quiet { NSApp.activate() }
         // The spacebar plays and pauses, as in Spotify, unless you are typing. Without this it pressed whatever button had
         // keyboard focus, such as Lyrics.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in

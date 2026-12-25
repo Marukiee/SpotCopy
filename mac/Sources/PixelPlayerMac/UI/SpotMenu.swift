@@ -531,38 +531,110 @@ struct SubmenuTriangle: Shape {
 
 /// Catches a right click (or a Control-click) on what it lies over and lets every other click, scroll and hover through.
 struct RightClickArea: NSViewRepresentable {
-    let action: @MainActor (NSEvent) -> Void
+    /// Whether a right click at a point (from the top left) is for this area; others go on to what lies under it.
+    var takes: @MainActor (CGPoint) -> Bool = { _ in true }
+    /// The click, and where it is in this area, from the top left.
+    let action: @MainActor (NSEvent, CGPoint) -> Void
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
-        view.action = action
+        updateNSView(view, context: context)
         return view
     }
 
-    func updateNSView(_ view: CatcherView, context: Context) { view.action = action }
+    func updateNSView(_ view: CatcherView, context: Context) {
+        view.takes = takes
+        view.action = action
+    }
 
     final class CatcherView: NSView {
-        var action: (@MainActor (NSEvent) -> Void)?
+        var takes: @MainActor (CGPoint) -> Bool = { _ in true }
+        var action: (@MainActor (NSEvent, CGPoint) -> Void)?
+
+        /// From the top left, as SwiftUI counts.
+        override var isFlipped: Bool { true }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard let event = NSApp.currentEvent else { return nil }
             let right = event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
-            return right ? super.hitTest(point) : nil
+            return right && takes(place(of: event)) ? super.hitTest(point) : nil
         }
 
-        override func rightMouseDown(with event: NSEvent) { action?(event) }
-        override func mouseDown(with event: NSEvent) { if event.modifierFlags.contains(.control) { action?(event) } }
+        func place(of event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
+
+        override func rightMouseDown(with event: NSEvent) { action?(event, place(of: event)) }
+        override func mouseDown(with event: NSEvent) { if event.modifierFlags.contains(.control) { action?(event, place(of: event)) } }
         override func menu(for event: NSEvent) -> NSMenu? { nil }
     }
 }
 
+/// Where the rows of a long list are, so one right click area and one drop area can serve the whole list. Measured on the
+/// queue (2026-12-25): a right click area and a drop area on every row took more than half the time of a scroll step,
+/// since macOS works out the window again for each new one. Not observed: nothing is drawn from it.
+@MainActor final class RowPlaces {
+    /// The list's own coordinate space: its rows stay put in it while it scrolls.
+    static let space = "rowplaces"
+
+    struct Row {
+        var frame: CGRect
+        var owner: String?
+        var menu: (() -> [MenuEntry])?
+    }
+
+    private var rows: [String: Row] = [:]
+
+    func set(_ key: String, _ row: Row) { rows[key] = row }
+    func remove(_ key: String) { rows[key] = nil }
+
+    /// The row at a height in the list, the room under a row counting as that row.
+    func row(at y: CGFloat, gap: CGFloat = 0, where fits: (String) -> Bool = { _ in true }) -> (key: String, row: Row)? {
+        rows.first { fits($0.key) && y >= $0.value.frame.minY && y < $0.value.frame.maxY + gap }.map { (key: $0.key, row: $0.value) }
+    }
+}
+
+/// Keeps a row's place in `RowPlaces` while it is on screen.
+private struct RowPlace: ViewModifier {
+    let key: String
+    let places: RowPlaces
+    var owner: String?
+    var menu: (() -> [MenuEntry])?
+    @State private var last = Last()
+
+    private final class Last { var frame: CGRect? }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RowPlaces.space)) } action: { [last] in
+                last.frame = $0
+                places.set(key, RowPlaces.Row(frame: $0, owner: owner, menu: menu))
+            }
+            // Back in sight in the same place: no change of place is told then.
+            .onAppear { if let frame = last.frame { places.set(key, RowPlaces.Row(frame: frame, owner: owner, menu: menu)) } }
+            .onDisappear { places.remove(key) }
+    }
+}
+
 extension View {
+    /// A row of a list with `rowMenus`: its place, and its menu on a right click.
+    func rowPlace(_ key: String, in places: RowPlaces, owner: String? = nil, menu: (() -> [MenuEntry])? = nil) -> some View {
+        modifier(RowPlace(key: key, places: places, owner: owner, menu: menu))
+    }
+
+    /// On the list itself: the right click of every row in it.
+    func rowMenus(_ places: RowPlaces) -> some View {
+        coordinateSpace(.named(RowPlaces.space))
+            .overlay(Debug.offscreen ? nil : RightClickArea(takes: { places.row(at: $0.y)?.row.menu != nil }) { event, point in
+                guard let row = places.row(at: point.y)?.row, let menu = row.menu else { return }
+                MenuPresenter.shared.show(menu(), owner: row.owner, at: MenuPresenter.point(of: event), in: event.window)
+            })
+    }
+
     /// Spotify's menu on a right click. `owner` names the row, which stays lit while its menu is open.
     /// `enabled` false leaves the AppKit view out: a list row has it only under the pointer, where a right click lands,
     /// since one on every row made scrolling a big list stutter (each new one has macOS work out the window again).
     func spotContextMenu(owner: String? = nil, enabled: Bool = true, _ entries: @escaping () -> [MenuEntry]) -> some View {
         // Left out in a picture drawn off screen, which cannot draw the AppKit view that catches the right click.
-        overlay(Debug.offscreen || !enabled ? nil : RightClickArea { event in MenuPresenter.shared.show(entries(), owner: owner, at: MenuPresenter.point(of: event), in: event.window) })
+        overlay(Debug.offscreen || !enabled ? nil : RightClickArea { event, _ in MenuPresenter.shared.show(entries(), owner: owner, at: MenuPresenter.point(of: event), in: event.window) })
     }
 }
 
@@ -571,11 +643,15 @@ struct MenuButton<Label: View>: View {
     var owner: String? = nil
     let entries: () -> [MenuEntry]
     @ViewBuilder var label: Label
-    @State private var frame: CGRect = .zero
+    /// Where it is, kept beside the view rather than as its state: in a list that scrolls it changes on every frame, and
+    /// as a state it drew every button again each time.
+    @State private var place = Place()
+
+    private final class Place { var frame: CGRect = .zero }
 
     var body: some View {
-        Button { MenuPresenter.shared.show(entries(), owner: owner, under: frame) } label: { label }
+        Button { MenuPresenter.shared.show(entries(), owner: owner, under: place.frame) } label: { label }
             .buttonStyle(.plain)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MenuPresenter.space)) } action: { frame = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MenuPresenter.space)) } action: { [place] in place.frame = $0 }
     }
 }

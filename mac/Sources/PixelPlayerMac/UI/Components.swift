@@ -753,3 +753,39 @@ struct PointerInside: NSViewRepresentable {
         }
     }
 }
+
+/// Keeps a list from creeping sideways while it scrolls (Mark, 2026-12-25: "soms gaat de wachtrij een klein beetje naar
+/// links"). Under the window's zoom AppKit rounds every scroll step to a pixel, and at 83% the rounding adds up: the list
+/// drifted up to a pixel to the left and jumped back, over and over. This holds it where it was at rest. Put it in the
+/// background of what scrolls.
+struct SteadySideways: NSViewRepresentable {
+    func makeNSView(context: Context) -> HolderView { HolderView() }
+    func updateNSView(_ view: HolderView, context: Context) {}
+
+    final class HolderView: NSView {
+        private weak var clip: NSClipView?
+        /// Putting it back is a move of its own, and lands on a whole pixel, so not always on exactly 0: without this it
+        /// kept calling itself.
+        private var holding = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let clip { NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip) }
+            clip = window == nil ? nil : enclosingScrollView?.contentView
+            guard let clip else { return }
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.boundsDidChangeNotification, object: clip)
+            moved()
+        }
+
+        /// Sent within the scroll step itself, so the step is drawn in its place.
+        @objc private func moved() {
+            guard !holding, let clip, clip.bounds.origin.x != 0 else { return }
+            holding = true
+            clip.setBoundsOrigin(NSPoint(x: 0, y: clip.bounds.origin.y))
+            holding = false
+        }
+    }
+}

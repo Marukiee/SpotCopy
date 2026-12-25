@@ -31,6 +31,10 @@ enum Debug {
     /// A scripted run has no pointer, so every list row has its links, menu and buttons, except while it measures
     /// scrolling (PP_PERF=1): then they are as for someone whose pointer is elsewhere.
     static var liveRows: Bool { active && !perf }
+    /// `PP_QUIET=1`: a scripted run behind everything else, that never becomes the active app or takes the pointer, for
+    /// testing while someone uses the Mac (Mark, 2026-12-25: it threw him out of a full screen video). scripts/run.sh sets
+    /// it with QUIET=1.
+    static let quiet = ProcessInfo.processInfo.environment["PP_QUIET"] != nil
     private static let perf = ProcessInfo.processInfo.environment["PP_PERF"] != nil
     /// `PP_CHOICE=Kitchen` opens the choice of that speaker row in Connect (keep playing this or play your own music), as a tap would.
     static func choice(_ name: String) -> Bool { ProcessInfo.processInfo.environment["PP_CHOICE"] == name }
@@ -54,6 +58,11 @@ enum Debug {
             if let size = env["PP_WINDOW"]?.split(separator: "x").compactMap({ Double($0) }), size.count == 2, let window = mainWindow() {
                 window.setContentSize(NSSize(width: size[0], height: size[1]))
                 window.center()
+            }
+            if quiet {
+                mainWindow()?.ignoresMouseEvents = true
+                mainWindow()?.orderBack(nil)
+                return
             }
             mainWindow()?.makeKeyAndOrderFront(nil)
             mainWindow()?.makeFirstResponder(nil)
@@ -217,6 +226,54 @@ enum Debug {
                                    : await FrameProbe.run(scroll: scroll, speed: speed, frames: frames)
                 try? report.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
             }
+        case "queueperf":
+            // `queueperf:<name>:<points per frame>:<frames>[:wheel]` flings the queue (or Recently played) and writes how many
+            // frames came late, the main thread's busy time and whether a row left its place sideways meanwhile.
+            if let scroll = FrameProbe.queueScroll(in: mainWindow()?.contentView) {
+                let report = await FrameProbe.queue(scroll: scroll, speed: Double(parts.count > 2 ? parts[2] : "") ?? 60,
+                                                    frames: Int(parts.count > 3 ? parts[3] : "") ?? 240, wheel: parts.count > 4)
+                try? report.write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
+            }
+        case "queuedrop":
+            // `queuedrop:<title>:<x>:<y>:<name>` holds that song of Next up over a point (in points at 100%, as leftclick) as
+            // a drag would, takes a picture with the green line, and lets it go there: only the receiving end, no pointer.
+            if let window = mainWindow(), let content = window.contentView, parts.count > 4, let x = Double(parts[2]), let y = Double(parts[3]),
+               let song = model.upNext.first(where: { $0.title == value }) {
+                let zoom = ZoomLevel.shared.value
+                let drag = FakeDrag(text: "next:" + song.id, at: NSPoint(x: x * zoom, y: content.bounds.height - y * zoom), in: window)
+                // As macOS: the innermost view there that takes drops.
+                var target: NSView?
+                func walk(_ view: NSView) {
+                    guard !view.isHidden else { return }
+                    if !view.registeredDraggedTypes.isEmpty, view.bounds.contains(view.convert(drag.draggingLocation, from: nil)) { target = view }
+                    view.subviews.forEach(walk)
+                }
+                walk(content)
+                let entered = target?.draggingEntered(drag)
+                let updated = target?.draggingUpdated(drag)
+                try? await Task.sleep(for: .seconds(0.4))
+                await shot(parts[4]) { mainWindow() }
+                let ready = target?.prepareForDragOperation(drag) ?? false
+                let done = target?.performDragOperation(drag) ?? false
+                target?.concludeDragOperation(drag)
+                try? await Task.sleep(for: .seconds(1))
+                let line = "view=\(target.map { String(describing: type(of: $0)).prefix(40) } ?? "none") entered=\(entered?.rawValue ?? 99) updated=\(updated?.rawValue ?? 99) "
+                    + "ready=\(ready) done=\(done)\nuser=" + model.userQueue.map(\.title).joined(separator: ", ")
+                    + "\nnext=" + model.upNext.prefix(12).map(\.title).joined(separator: ", ")
+                try? line.write(to: file("\(parts[4]).txt"), atomically: true, encoding: .utf8)
+            }
+        case "scrolls":
+            // `scrolls:<name>` writes every scroll view's size and that of what is in it: one wider than its window slides sideways.
+            var lines: [String] = []
+            func walk(_ v: NSView) {
+                if let s = v as? NSScrollView, let doc = s.documentView {
+                    let place = s.convert(s.bounds, to: nil)
+                    lines.append("at x=\(place.minX) w=\(place.width) | clip=\(s.contentView.bounds) doc=\(doc.frame) hElastic=\(s.horizontalScrollElasticity.rawValue) vElastic=\(s.verticalScrollElasticity.rawValue) hScroller=\(s.hasHorizontalScroller) style=\(s.scrollerStyle.rawValue)")
+                }
+                v.subviews.forEach(walk)
+            }
+            if let content = mainWindow()?.contentView { walk(content) }
+            try? lines.joined(separator: "\n").write(to: file("\(value).txt"), atomically: true, encoding: .utf8)
         case "framewatch":
             // `framewatch:start`, then other steps, then `framewatch:<name>`: how many frames came late meanwhile (opening
             // the lyrics over a big list, say).
@@ -783,6 +840,8 @@ enum Debug {
         let url = file("\(name).png")
         for attempt in 0..<4 {
             guard let window = pick() else { return }
+            // Behind everything: the picture as it is, its glass and traffic lights dimmed.
+            if quiet { await capture(window.windowNumber, to: url); return }
             if attempt > 0 || !(NSApp.isActive && window.isKeyWindow) {
                 bringToFront()
                 window.makeKeyAndOrderFront(nil)
@@ -983,6 +1042,94 @@ final class FrameProbe: NSObject {
                       gaps.count, late.count, dropped, p95, sorted.last ?? 0, gaps.reduce(0, +), Double(gaps.count) * ms) + slowest.joined(separator: ",")
     }
 
+    /// The scroll view furthest to the right: the queue's.
+    static func queueScroll(in view: NSView?) -> NSScrollView? {
+        guard let view else { return nil }
+        var best: NSScrollView?
+        func walk(_ v: NSView) {
+            if let scroll = v as? NSScrollView, scroll.convert(scroll.bounds, to: nil).minX > (best.map { $0.convert($0.bounds, to: nil).minX } ?? -1) { best = scroll }
+            v.subviews.forEach(walk)
+        }
+        walk(view)
+        return best
+    }
+
+    static func queue(scroll: NSScrollView, speed: Double, frames: Int, wheel: Bool) async -> String {
+        let clip = scroll.contentView
+        var sideways: [String] = []
+        var busy: [Double] = []
+        var heights = Set<Int>()
+        func rows() -> [(x: Double, y: Double)] {
+            var out: [(Double, Double)] = []
+            func walk(_ v: NSView) {
+                if v is RightClickArea.CatcherView { let r = v.convert(v.bounds, to: scroll); out.append((r.minX, r.minY)) }
+                v.subviews.forEach(walk)
+            }
+            if let doc = scroll.documentView { walk(doc) }
+            return out
+        }
+        let first = Set(rows().map { ($0.x * 2).rounded() / 2 })
+        let probe = FrameProbe()
+        var moved = 0.0, frame = 0
+        // PP_QUEUE_NEXT=<frame>: the next song starts there, as it does by itself while you scroll.
+        // PP_QUEUE_SIDE=<points>: the fingers go that far sideways every frame too.
+        let side = ProcessInfo.processInfo.environment["PP_QUEUE_SIDE"].flatMap(Int.init) ?? 0
+        let nextAt = ProcessInfo.processInfo.environment["PP_QUEUE_NEXT"].flatMap(Int.init)
+        probe.step = {
+            let start = CACurrentMediaTime()
+            if frame == nextAt { Playback.shared.next() }
+            if wheel {
+                // A trackpad's own events: a drag with a phase, then a glide.
+                let half = frames / 2
+                if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(-speed), wheel2: Int32(side), wheel3: 0) {
+                    cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                    let drag: Int64 = frame == 0 ? 1 : frame < half ? 2 : frame == half ? 4 : 0
+                    let glide: Int64 = frame <= half ? 0 : frame == half + 1 ? 1 : frame == frames - 1 ? 3 : 2
+                    if let f = CGEventField(rawValue: 99) { cg.setIntegerValueField(f, value: drag) }
+                    if let f = CGEventField(rawValue: 123) { cg.setIntegerValueField(f, value: glide) }
+                    if let event = NSEvent(cgEvent: cg) { scroll.scrollWheel(with: event) }
+                }
+            } else {
+                moved += speed
+                let room = max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
+                clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(room, moved)))
+                scroll.reflectScrolledClipView(clip)
+            }
+            scroll.window?.contentView?.layoutSubtreeIfNeeded()
+            CATransaction.flush()
+            busy.append((CACurrentMediaTime() - start) * 1000)
+            heights.insert(Int(scroll.documentView?.frame.height ?? 0))
+            let off = rows().filter { !first.contains(($0.x * 2).rounded() / 2) }
+            if !off.isEmpty || abs(clip.bounds.origin.x) > 0.01 {
+                sideways.append("f\(frame) clipx=\(clip.bounds.origin.x) rows=" + off.prefix(6).map { String(format: "%.1f@%.0f", $0.x, $0.y) }.joined(separator: " "))
+            }
+            frame += 1
+        }
+        // Moved from here the list has no scroll phase of its own, as it has under fingers.
+        if !wheel { ListScroll.shared.queueMoving = true; ListScroll.shared.moving = true }
+        defer { if !wheel { ListScroll.shared.queueMoving = false; ListScroll.shared.moving = false } }
+        probe.left = frames
+        if ProcessInfo.processInfo.environment["PP_PERF_CLOCK"] != nil {
+            // On a timer, for a locked screen (see scrollperf): only the busy time counts then.
+            while frame < frames { probe.step?(); try? await Task.sleep(for: .milliseconds(4)) }
+        } else {
+            let link = scroll.displayLink(target: probe, selector: #selector(tick(_:)))
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                probe.finished = done
+                link.add(to: .main, forMode: .common)
+            }
+            link.invalidate()
+        }
+        let gaps = zip(probe.stamps.dropFirst(), probe.stamps).map { ($0 - $1) * 1000 }
+        let beat = max(gaps.min() ?? 8.3, 1000.0 / 125)
+        let sorted = busy.sorted()
+        return String(format: "frames=%d late=%d worst=%.0fms | busy avg=%.1fms p95=%.1fms worst=%.1fms | y=%.0f of %.0f heights=%d | first x=%@ sideways=%d\n",
+                      gaps.count, gaps.filter { $0 > beat * 1.5 }.count, gaps.max() ?? 0, busy.reduce(0, +) / Double(max(1, busy.count)),
+                      sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count - 1) * 0.95)], sorted.last ?? 0,
+                      clip.bounds.origin.y, scroll.documentView?.frame.height ?? 0, heights.count,
+                      first.sorted().map { String($0) }.joined(separator: ","), sideways.count) + sideways.prefix(25).joined(separator: "\n")
+    }
+
     private static var watching: (probe: FrameProbe, link: CADisplayLink)?
 
     static func startWatch(in view: NSView?) {
@@ -1015,4 +1162,34 @@ final class FrameProbe: NSObject {
             finished.resume()
         }
     }
+}
+
+/// A drag over a window for a scripted run (`queuedrop`): what a view that takes drops asks of a real one.
+private final class FakeDrag: NSObject, NSDraggingInfo {
+    let draggingLocation: NSPoint
+    let draggingPasteboard = NSPasteboard(name: NSPasteboard.Name("PixelPlayerDebugDrag"))
+    let draggingSequenceNumber = Int.random(in: 1...1_000_000)
+    private weak var window: NSWindow?
+
+    init(text: String, at place: NSPoint, in window: NSWindow) {
+        draggingLocation = place
+        self.window = window
+        super.init()
+        draggingPasteboard.clearContents()
+        draggingPasteboard.setString(text, forType: .string)
+    }
+
+    var draggingDestinationWindow: NSWindow? { window }
+    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggedImageLocation: NSPoint { draggingLocation }
+    var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func resetSpringLoading() {}
 }

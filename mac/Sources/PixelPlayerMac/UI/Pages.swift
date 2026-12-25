@@ -915,6 +915,8 @@ struct TrackListPage: View {
 final class ListScroll {
     static let shared = ListScroll()
     var moving = false
+    /// The same for the queue, for its animations: not observed, so the queue is not built again as it starts and stops.
+    @ObservationIgnored var queueMoving = false
 }
 
 /// The same frames as `TrackRow`, so every title sits above its column. As in Spotify a click on a title sorts the list by

@@ -485,6 +485,8 @@ struct QueueInspector: View {
     /// Where a dragged song would land, for the green line Spotify shows there: "user:<id>" or "next:<id>" before that
     /// song, "user:end" or "next:end" at the end of that part.
     @LocalState private var dropTarget: String?
+    /// Where the rows are, for the one right click area and the one drop area of the list.
+    @LocalState private var places = RowPlaces()
     /// Places in Recently played opened past their first four songs, by day and place.
     @LocalState private var opened = Set<String>()
 
@@ -555,11 +557,12 @@ struct QueueInspector: View {
                         QueueRow(song: song, remove: { remove(song, from: \.userQueue) },
                                  by: JamHost.shared.on ? model.userQueue.firstIndex(where: { $0.id == song.id }).flatMap { JamHost.shared.addedBy[$0] } : nil)
                             .draggable("user:" + song.id) { QueueDragPreview(song: song) }
-                            .dropDestination(for: String.self) { items, _ in move(items.first, before: song, in: \.userQueue) }
-                                isTargeted: { target("user:" + song.id, $0) }
+                            .rowPlace("user:" + song.id, in: places, owner: QueueRow.owner(song)) {
+                                SongMenu.entries(for: song, remove: { remove(song, from: \.userQueue) })
+                            }
                             .overlay(alignment: .top) { DropLine(visible: dropTarget == "user:" + song.id) }
                     }
-                    dropEnd("user:end", list: \.userQueue)
+                    dropEnd("user:end")
                 }
                 if !model.upNext.isEmpty {
                     // Autoplay's songs come under Next up, as in Spotify, not under the list that ended; so does the queue
@@ -569,11 +572,12 @@ struct QueueInspector: View {
                         // On a speaker taken over a move or removal goes to the speaker's own queue (SonosFollower).
                         QueueRow(song: song, remove: { remove(song, from: \.upNext) }, by: JamGuest.shared.active ? guestBy(song) : nil)
                             .draggable("next:" + song.id) { QueueDragPreview(song: song) }
-                            .dropDestination(for: String.self) { items, _ in move(items.first, before: song, in: \.upNext) }
-                                isTargeted: { target("next:" + song.id, $0) }
+                            .rowPlace("next:" + song.id, in: places, owner: QueueRow.owner(song)) {
+                                SongMenu.entries(for: song, remove: { remove(song, from: \.upNext) })
+                            }
                             .overlay(alignment: .top) { DropLine(visible: dropTarget == "next:" + song.id) }
                     }
-                    dropEnd("next:end", list: \.upNext)
+                    dropEnd("next:end")
                 }
                 if model.userQueue.isEmpty && model.upNext.isEmpty {
                     if let followed = Following.current {
@@ -584,9 +588,13 @@ struct QueueInspector: View {
                     }
                 }
             }
+            .onDrop(of: [.utf8PlainText], delegate: QueueDrop(landing: landing, target: $dropTarget, drop: drop))
+            .rowMenus(places)
             .padding(.horizontal, 12)
             .padding(.bottom, 90)
+            .background(SteadySideways())
         }
+        .modifier(QueueScrolling())
         .scrollIndicators(.automatic)
         // A song let go anywhere else in the queue (between rows, on a heading) stays where it was, and the drop counts:
         // a drop nothing takes makes macOS slide the little label back to where it came from before it goes, which
@@ -595,8 +603,9 @@ struct QueueInspector: View {
             dropTarget = nil
             return items.first.map { $0.hasPrefix("user:") || $0.hasPrefix("next:") } ?? false
         }
-        .animation(Motion.panel, value: model.userQueue)
-        .animation(Motion.panel, value: model.upNext)
+        // Not while it scrolls: the next song starting then left a hole at the top and slid rows over each other.
+        .transaction(value: model.userQueue) { $0.animation = ListScroll.shared.queueMoving ? nil : Motion.panel }
+        .transaction(value: model.upNext) { $0.animation = ListScroll.shared.queueMoving ? nil : Motion.panel }
     }
 
     /// Who added a song of the Jam this Mac is in, by its place under Next up.
@@ -628,17 +637,24 @@ struct QueueInspector: View {
         return true
     }
 
-    /// The line follows the pointer from row to row; leaving a row only clears it when no other row took it over.
-    private func target(_ key: String, _ inside: Bool) {
-        if inside { dropTarget = key } else if dropTarget == key { dropTarget = nil }
+    /// The part of the queue a song can land in at a height in the list: "user:<id>" or "next:<id>" before that song,
+    /// "user:end" or "next:end" at the end of that part; nil on a heading.
+    private func landing(at y: CGFloat) -> String? {
+        places.row(at: y, gap: 2) { $0.hasPrefix("user:") || $0.hasPrefix("next:") }?.key
+    }
+
+    /// Let go at a landing.
+    private func drop(_ payload: String?, at landing: String) -> Bool {
+        let list: ReferenceWritableKeyPath<PlayerModel, [Song]> = landing.hasPrefix("user:") ? \.userQueue : \.upNext
+        let id = String(landing.dropFirst(5))
+        return move(payload, before: id == "end" ? nil : model[keyPath: list].first { $0.id == id }, in: list)
     }
 
     /// Room under the last song of a part to drop a song at its end, with the line at its top.
-    private func dropEnd(_ key: String, list: ReferenceWritableKeyPath<PlayerModel, [Song]>) -> some View {
+    private func dropEnd(_ key: String) -> some View {
         Color.clear
             .frame(height: 14)
-            .contentShape(Rectangle())
-            .dropDestination(for: String.self) { items, _ in move(items.first, before: nil, in: list) } isTargeted: { target(key, $0) }
+            .rowPlace(key, in: places)
             .overlay(alignment: .top) { DropLine(visible: dropTarget == key) }
     }
 
@@ -658,47 +674,60 @@ struct QueueInspector: View {
         let entries = listened.entries
         let songs = Dictionary(entries.map { ($0.song.id, $0.song) }, uniquingKeysWith: { first, _ in first })
         // Each place looked up once; one that is gone (a playlist removed, a radio of another day) leaves its songs alone.
-        var places: [String: HistorySource] = [:]
+        var sources: [String: HistorySource] = [:]
         var missing = Set<String>()
         let days = PlayHistory.blocks(entries.map { PlayHistory.Entry(id: $0.song.id, at: $0.at) }) { id in
             guard let key = listened.source(of: id), !missing.contains(key) else { return nil }
-            if places[key] != nil { return key }
+            if sources[key] != nil { return key }
             guard let place = HistorySource.find(key) else { missing.insert(key); return nil }
-            places[key] = place
+            sources[key] = place
             return key
         }
+        // One flat list with one view for each row, so only the rows in sight are made: with a list in a list for every day
+        // and place, scrolling fast had to work out everything above it first.
+        var rows: [HistoryRow] = []
+        for day in days {
+            rows.append(.heading(day.day))
+            for block in day.blocks {
+                let found = block.entries.compactMap { songs[$0.id] }
+                guard let key = block.source, let place = sources[key], !found.isEmpty else {
+                    rows += found.map { .song($0, tree: .none) }
+                    continue
+                }
+                let blockKey = day.day + "|" + key
+                let shown = opened.contains(blockKey) ? found : Array(found.prefix(4))
+                let more = found.count - shown.count
+                rows.append(.place(place, key: blockKey))
+                rows += shown.enumerated().map { .song($1, tree: more == 0 && $0 == shown.count - 1 ? .last : .middle) }
+                if more > 0 { rows.append(.more(more, key: blockKey)) }
+            }
+        }
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                if entries.isEmpty {
+            LazyVStack(alignment: .leading, spacing: HistoryRow.gap) {
+                if rows.isEmpty {
                     QueueEmpty(symbol: "queue", title: "Nothing played yet", text: "Songs you played show up here.")
                 } else {
-                    ForEach(days, id: \.day) { day in
-                        QueueHeading(text: day.day)
-                        ForEach(day.blocks, id: \.self) { block in
-                            if let key = block.source, let place = places[key] {
-                                let blockKey = day.day + "|" + key
-                                HistorySourceRow(place: place)
-                                ForEach(opened.contains(blockKey) ? block.entries : Array(block.entries.prefix(4)), id: \.id) { entry in
-                                    if let song = songs[entry.id] {
-                                        QueueRow(song: song, play: { playFromAlbum(song) }, playing: song.id == model.current.id, under: true)
-                                    }
-                                }
-                                if !opened.contains(blockKey), block.entries.count > 4 {
-                                    MoreSongsButton(count: block.entries.count - 4) { opened.insert(blockKey) }
-                                }
-                            } else {
-                                ForEach(block.entries, id: \.id) { entry in
-                                    if let song = songs[entry.id] {
-                                        QueueRow(song: song, play: { playFromAlbum(song) }, playing: song.id == model.current.id, songLabel: true)
-                                    }
-                                }
-                            }
-                        }
+                    ForEach(rows) { row in
+                        VStack(alignment: .leading, spacing: 0) { historyRow(row) }
                     }
                 }
             }
+            .rowMenus(places)
             .padding(.horizontal, 12)
             .padding(.bottom, 90)
+            .background(SteadySideways())
+        }
+        .modifier(QueueScrolling())
+    }
+
+    @ViewBuilder private func historyRow(_ row: HistoryRow) -> some View {
+        switch row {
+        case .heading(let day): QueueHeading(text: day)
+        case .place(let place, _): HistorySourceRow(place: place)
+        case .song(let song, let tree):
+            QueueRow(song: song, play: { playFromAlbum(song) }, playing: song.id == model.current.id, tree: tree, songLabel: tree == .none)
+                .rowPlace(row.id, in: places, owner: QueueRow.owner(song)) { SongMenu.entries(for: song) }
+        case .more(let count, let key): MoreSongsButton(count: count) { opened.insert(key) }
         }
     }
 
@@ -716,6 +745,83 @@ private extension View {
             .scrollContentBackground(.hidden)
             .listSectionSeparator(.hidden)
             .environment(\.defaultMinListRowHeight, 1)
+    }
+}
+
+/// The one drop area of the queue. It follows a dragged song from row to row for the green line, and lets it land there.
+private struct QueueDrop: DropDelegate {
+    let landing: (CGFloat) -> String?
+    @Binding var target: String?
+    let drop: (String?, String) -> Bool
+
+    func dropEntered(info: DropInfo) { follow(info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        follow(info)
+        return DropProposal(operation: .copy)
+    }
+
+    func dropExited(info: DropInfo) { target = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let place = landing(info.location.y)
+        target = nil
+        guard let provider = info.itemProviders(for: [.utf8PlainText]).first else { return false }
+        // On a heading it stays where it was, and the drop counts (see the drop on the whole queue).
+        guard let place else { return true }
+        _ = provider.loadObject(ofClass: String.self) { payload, _ in
+            Task { @MainActor in _ = drop(payload, place) }
+        }
+        return true
+    }
+
+    private func follow(_ info: DropInfo) {
+        let place = landing(info.location.y)
+        if place != target { target = place }
+    }
+}
+
+/// Notes that the queue or Recently played scrolls, so its rows leave the pointer alone meanwhile (as the big lists do).
+private struct QueueScrolling: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .onScrollPhaseChange { _, phase in
+                ListScroll.shared.queueMoving = phase != .idle
+                ListScroll.shared.moving = phase != .idle
+            }
+            .onDisappear {
+                ListScroll.shared.queueMoving = false
+                ListScroll.shared.moving = false
+            }
+    }
+}
+
+/// One row of Recently played: a day, a place songs were played from, a song (joined to the place above it, or on its own)
+/// or the button for the rest of a place's songs.
+private enum HistoryRow: Identifiable {
+    case heading(String)
+    case place(HistorySource, key: String)
+    case song(Song, tree: TreeLine)
+    case more(Int, key: String)
+
+    /// The room between two rows.
+    static let gap: CGFloat = 2
+
+    var id: String {
+        switch self {
+        case .heading(let day): "day:" + day
+        case .place(_, let key): "place:" + key
+        // Every song is in the list once.
+        case .song(let song, _): "song:" + song.id
+        case .more(_, let key): "more:" + key
+        }
+    }
+}
+
+private extension TreeLines {
+    /// In Recently played: down from the middle of the place's cover (48, 8 in from the edge) to the covers under it.
+    static func history(_ kind: TreeLine) -> TreeLines {
+        TreeLines(kind: kind, x: 32, from: 60, to: HistorySource.indent + 4, middle: nil, gap: HistoryRow.gap)
     }
 }
 
@@ -795,18 +901,26 @@ struct QueueRow: View {
     var play: (() -> Void)? = nil
     /// In Recently played: the song that plays now has a green title.
     var playing = false
-    /// In Recently played, under the place it was played from: a little in and smaller.
-    var under = false
+    /// In Recently played, under the place it was played from: set in and smaller, with the line that joins it to the place.
+    var tree: TreeLine = .none
     /// In Recently played, a song played on its own: "Song • artist".
     var songLabel = false
     /// In a Jam: who added it, as a round letter at the end of the row.
     var by: JamBy? = nil
     @Environment(PlayerModel.self) private var model
-    @LocalState private var hovering = false
+    @LocalState private var pointer = false
 
-    private var menuOwner: String { "queue:" + song.id }
+    private var under: Bool { tree != .none }
+    /// The name of its menu, which keeps the row lit while it is open.
+    static func owner(_ song: Song) -> String { "queue:" + song.id }
+    private var menuOwner: String { Self.owner(song) }
+    /// Under the pointer, but not while the queue scrolls: then every row passing by would light up for a moment.
+    private var hovering: Bool { pointer && !ListScroll.shared.moving }
     /// Lit under the pointer and while its menu is open, as Spotify's rows.
     private var lit: Bool { hovering || MenuPresenter.shared.owner == menuOwner }
+    /// Its link, more button and tooltip are there only to use, as in the big lists (TrackRow): the other rows look the same
+    /// without them and scroll far lighter.
+    private var live: Bool { lit || Debug.liveRows }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -824,31 +938,35 @@ struct QueueRow: View {
                     }
             }
             .buttonStyle(PressStyle())
-            .help("Play \(song.title)")
+            .help(live ? "Play \(song.title)" : "")
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).font(.mix(under ? 15 : 16)).foregroundStyle(playing ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                 HStack(spacing: 0) {
                     if songLabel { Text("Song \u{2022} ") }
-                    LinkText(song.artist) { model.go(.artist(song.artist)) }
+                    LinkText(song.artist, live: live) { model.go(.artist(song.artist)) }
                 }
                 .font(.mix(under ? 13 : 14)).foregroundStyle(PP.subdued)
             }
             .lineLimit(1)
             Spacer(minLength: 4)
             JamAddedMark(by: by)
-            QueueMore(song: song, remove: remove, owner: menuOwner).opacity(lit ? 1 : 0)
+            ZStack { if live { QueueMore(song: song, remove: remove, owner: menuOwner).opacity(lit ? 1 : 0) } }
+                .frame(width: 26, height: 26)
         }
         .padding(.horizontal, 8).padding(.vertical, under ? 4 : 8)
         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(lit ? 0.1 : 0)))
         .contentShape(Rectangle())
-        .padding(.leading, under ? 28 : 0)
+        .padding(.leading, under ? HistorySource.indent : 0)
+        .background { TreeLines.history(tree) }
         .onTapGesture(count: 2, perform: playIt)
-        .onHover { hovering = $0 && !Debug.active }
-        .onAppear { if Debug.hovered(song.title) { hovering = true } }
+        .onHover { pointer = $0 && !Debug.active }
+        .onAppear { if Debug.hovered(song.title) { pointer = true } }
         // At once under the pointer, as Spotify's rows.
         .animation(nil, value: hovering)
-        .spotContextMenu(owner: menuOwner) { SongMenu.entries(for: song, remove: remove) }
-        .transition(.move(edge: .trailing).combined(with: .opacity))
+        // Its right click is the list's (rowPlace).
+        // A song taken out slides away to the right; one that comes in only fades, so a row scrolled into view while the
+        // queue changes does not come sliding from the side.
+        .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .trailing).combined(with: .opacity)))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 1, leading: 12, bottom: 1, trailing: 12))
@@ -866,6 +984,9 @@ struct HistorySource {
     let title: String
     let subtitle: String
     let art: Artwork
+
+    /// How far the songs under it are set in.
+    static let indent: CGFloat = 40
 
     /// The place of a route key, as Your Library shows it, or a mix or radio; nil when it is gone.
     @MainActor static func find(_ key: String) -> HistorySource? {
@@ -896,6 +1017,8 @@ struct HistorySourceRow: View {
     let place: HistorySource
     @Environment(PlayerModel.self) private var model
     @LocalState private var hovering = false
+    /// Not while the list scrolls, as the songs under it.
+    private var lit: Bool { hovering && !ListScroll.shared.moving }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -908,13 +1031,14 @@ struct HistorySourceRow: View {
             Spacer(minLength: 4)
         }
         .padding(.horizontal, 8).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(hovering ? 0.1 : 0)))
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(lit ? 0.1 : 0)))
+        .background { TreeLines.history(.group) }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.play(Library.shared.songs(for: place.route)) }
         .onTapGesture { model.go(place.route) }
         .onHover { hovering = $0 && !Debug.active }
-        .animation(nil, value: hovering)
-        .help(place.title)
+        .animation(nil, value: lit)
+        .help(lit ? place.title : "")
     }
 }
 
@@ -932,7 +1056,11 @@ struct MoreSongsButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 && !Debug.active }
-        .padding(.leading, 28 + 8).padding(.top, 4).padding(.bottom, 8)
+        .frame(height: 28)
+        .padding(.leading, HistorySource.indent + 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { TreeLines.history(.last) }
+        .padding(.bottom, 4)
     }
 }
 

@@ -41,7 +41,7 @@ final class ListenHistory {
     /// Where a song shown in Recently played was played from: kept for it or for its server copy; the design shots have
     /// their own.
     func source(of id: String) -> String? {
-        if Library.shared.isSample { return Self.sampleFrom[id] }
+        if Library.shared.isSample { return Self.sampleFrom[id] ?? (id.hasPrefix("many-") ? "album:" + id.split(separator: "-").prefix(2).joined(separator: "-") : nil) }
         if let key = from[id] { return key }
         return Library.shared.song(id: id)?.source.serverID.flatMap { from[$0] }
     }
@@ -71,6 +71,9 @@ final class ListenHistory {
             ("Smoke and Velvet", today - 4 * hour), ("Quiet Corner", today - 4.1 * hour), ("Golden Static", today - 5 * hour),
             ("Snowfield", today - 110 * hour), ("Wildflower Morning", today - 110.1 * hour),
         ]
-        return plan.compactMap { title, at in Sample.songs.first { $0.title == title }.map { (song: $0, at: at) } }
+        let shown = plan.compactMap { title, at in Sample.songs.first { $0.title == title }.map { (song: $0, at: at) } }
+        // With the big made-up library (PP_SAMPLE_MANY) a long list, forty songs a day from their albums.
+        let many = Library.shared.songs.filter { $0.id.hasPrefix("many-") }.prefix(280)
+        return shown + many.enumerated().map { index, song in (song: song, at: today - Double(140 + index / 40 * 24) * hour - Double(index % 40) * 60) }
     }
 }
