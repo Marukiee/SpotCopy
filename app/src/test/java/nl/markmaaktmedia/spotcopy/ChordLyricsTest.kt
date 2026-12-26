@@ -71,6 +71,25 @@ class ChordLyricsTest {
         assertTrue(c[1]!!.before.any { it.kind == ChordKind.Section })
     }
 
+    @Test fun aSungIntroTheSheetSpellsOtherwise() {
+        // Train, Hey, Soul Sister (Mark, 2026-12-26): the lyrics sing the intro in three lines the sheet writes as one in
+        // other sounds. Its chords go over those lines in order, and it is not shown again as an extra row.
+        val words = lrc("La, la", "La-la, la-la", "La-la, la-la", "Paper boats along the harbour wall", "Neon fading into blue")
+        val c = make("{comment: Intro}\n[C]La-[G]ay, la-ay-ay-ay-[Am]ay, la-ay-ay-ay-[F]ay\n\n{comment: Verse}\n[C]Paper boats along the harbour [G]wall\n[F]Neon fading into [C]blue", words)
+        assertEquals(listOf("C@La,", "G@la"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("Am@la-la"), c.on(1, words.lines[1].text))
+        assertEquals(listOf("F@la-la"), c.on(2, words.lines[2].text))
+        assertEquals(listOf("C@Paper", "G@wall"), c.on(3, words.lines[3].text))
+        assertTrue(c.lines.none { l -> l.before.any { it.kind == ChordKind.Words } })
+    }
+
+    @Test fun otherWordsBesideALineWithoutChordsStay() {
+        val words = lrc("Paper boats along the harbour wall", "Neon fading into blue", "Slow down")
+        val c = make("[Am]Paper boats along the harbour wall\n[F]Coffee in a paper cup\n[G]Slow down", words)
+        assertTrue(c[1]!!.chords.isEmpty())
+        assertTrue(c.lines.any { l -> l.before.any { it.kind == ChordKind.Words && it.text.startsWith("Coffee") } })
+    }
+
     @Test fun theSameWordsStayWithTheirOwnLine() {
         val words = lrc("Slow down, slow down", "Slow down, the road will wait")
         val c = make("[C]Slow down, slow [G]down\n[Am]Slow down, the road will [F]wait", words)

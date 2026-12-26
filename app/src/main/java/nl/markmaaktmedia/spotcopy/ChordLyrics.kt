@@ -58,6 +58,8 @@ data class ChordLyrics(
                 val next = (j + 1 until lyric.size).firstOrNull { hasWords[it] }?.takeIf { it !in owned }
                 return if (next == null) lyric[j].text else lyric[j].text + " " + lyric[next].text
             }
+            // Lyric lines that get the chords of a sung part the sheet writes in other sounds, spread in order over them.
+            val spread = HashMap<Int, List<Placed>>()
             for (row in timeline.rows) {
                 val line = row.line
                 when {
@@ -86,6 +88,50 @@ data class ChordLyrics(
                     else -> pending += Extra(line, row.ms)
                 }
             }
+            // A stretch of lyric lines without chords with sheet lines with words beside it as extra rows (before, between or
+            // right after those lines): when they are the same singing, the sheet lines go with those lyric lines instead
+            // (Train, Hey, Soul Sister: the sung intro written in other sounds; Mark, 2026-12-26).
+            fun bare(i: Int) = hasWords[i] && i !in spread && sheetFor[i].none { it.chords.isNotEmpty() }
+            var i = 0
+            while (i < lyric.size) {
+                if (!bare(i)) { i++; continue }
+                var end = i
+                while (end < lyric.size && (bare(end) || !hasWords[end])) end++
+                var lines = (i until end).filter { hasWords[it] }
+                // The first may share the sheet line before it (one sheet line for two lyric lines).
+                val previous = (i - 1 downTo 0).firstOrNull { hasWords[it] }
+                if (previous != null && sheetFor[i].isEmpty()) {
+                    val so = foldWords(sheetFor[previous].joinToString(" ") { it.text })
+                    if (common(so, foldWords(lyric[previous].text + " " + lyric[i].text)) > common(so, foldWords(lyric[previous].text))) lines = lines.drop(1)
+                }
+                val holders: List<MutableList<Extra>> = (i..end).map { if (it < lyric.size) before[it] else pending }
+                val rows = holders.flatMap { h -> h.filter { it.kind == ChordKind.Words } }
+                if (lines.isNotEmpty() && rows.any { it.line.chords.isNotEmpty() }) {
+                    // The lyric lines right beside the rows: sung sounds go to the sounds next to them, other words to the
+                    // one to three lines next to them that are the same singing.
+                    val at = i + holders.indexOfFirst { h -> h.any { it.kind == ChordKind.Words } }
+                    val earlier = lines.filter { it < at }
+                    val later = lines.filter { it >= at }
+                    val sheet = rows.map { it.line }
+                    fun sounds(side: List<Int>) = side.takeWhile { vocal(lyric[it].text) }
+                    val sung = if (!vocal(sheet.joinToString(" ") { it.text })) emptyList()
+                        else sounds(later).ifEmpty { sounds(earlier.reversed()).reversed() }
+                    val target = sung.ifEmpty {
+                        (1..3).asSequence().flatMap { n -> sequenceOf(earlier.takeLast(n), later.take(n)) }
+                            .firstOrNull { it.isNotEmpty() && sameSinging(sheet, it.map { k -> lyric[k].text }) }.orEmpty()
+                    }
+                    if (target.isNotEmpty()) {
+                        holders.forEach { h -> h.removeAll { e -> rows.any { it === e } } }
+                        if (sung.isNotEmpty()) {
+                            spreadOver(sheet, target.map { lyric[it].text }).forEachIndexed { n, chords -> spread[target[n]] = chords }
+                        } else {
+                            target.forEach { sheetFor[it].clear() }
+                            sheetFor[target.first()] += sheet
+                        }
+                    }
+                }
+                i = end
+            }
             // Tab has no time of its own: it plays with the chords of its part, or in the middle of the gap before the next
             // lyric line (an intro from the start), so it lights up in its turn too.
             fun timedTabs(list: List<Extra>, from: Long, to: Long?): List<Extra> {
@@ -111,6 +157,8 @@ data class ChordLyrics(
             }
             for (i in lyric.indices) {
                 if (!hasWords[i]) continue
+                val sung = spread[i]
+                if (sung != null) { flush(); out[i] = out[i].copy(chords = sung); continue }
                 val previous = run.lastOrNull()
                 if (previous != null && sheetFor[i].isNotEmpty() && (before[i].isNotEmpty() || (previous + 1 until i).any { !hasWords[it] })) flush()
                 run += i
@@ -194,6 +242,66 @@ data class ChordLyrics(
             val now = foldWords(rest.joinToString(" ") { it.text })
             val added = foldWords(line.text)
             return added.isNotEmpty() && 2 * (common(added + now, target) - common(now, target)) >= added.size
+        }
+
+        /** Words sung as sounds, not text: hey, oh, ooh, oeh, na, la, yeah, whoa, mm, da, doo. */
+        private val sound = Regex("^(?:h?e+y+|h?a+y+|h?a+h*|o+h*|o+e+h*|u+h*|h+u+h*|w+h*o+a*h*|h+o+|n+a+h*|l+a+|d+a+|d+[oiu]+|b+a+|y+e+a*h*|y+a+h*|m+h*|h+m+|w+o+)+$")
+
+        /** Whether [text] is sung sounds: at least three quarters of its words. */
+        internal fun vocal(text: String): Boolean {
+            val words = foldWords(text)
+            return words.isNotEmpty() && words.count { sound.matches(it) } * 4 >= words.size * 3
+        }
+
+        /**
+         * Whether sheet lines [rows] and lyric lines [lines] are the same singing written apart: both sung sounds, at least
+         * half the sheet's words in the lyrics in the same order, or the letters mostly alike ("all right" and "alright").
+         */
+        private fun sameSinging(rows: List<ChordLine>, lines: List<String>): Boolean {
+            val row = rows.joinToString(" ") { it.text }
+            val sung = lines.joinToString(" ")
+            if (vocal(row) && vocal(sung)) return true
+            val a = foldWords(row)
+            val b = foldWords(sung)
+            if (a.isNotEmpty() && 2 * common(a, b) >= a.size) return true
+            val x = a.joinToString("")
+            val y = b.joinToString("")
+            if (x.isEmpty() || y.isEmpty()) return false
+            val best = Array(x.length + 1) { IntArray(y.length + 1) }
+            for (i in x.length - 1 downTo 0) for (j in y.length - 1 downTo 0) {
+                best[i][j] = if (x[i] == y[j]) best[i + 1][j + 1] + 1 else maxOf(best[i + 1][j], best[i][j + 1])
+            }
+            return 2.0 * best[0][0] / (x.length + y.length) >= 0.6
+        }
+
+        /**
+         * The chords of sung sounds the sheet spells otherwise ([sheet]) spread in order over lyric lines [texts]: each at the
+         * word at the same place through the letters, never two on one word while there are words left.
+         */
+        private fun spreadOver(sheet: List<ChordLine>, texts: List<String>): List<List<Placed>> {
+            val b = lyricWords(texts)
+            val result = texts.map { mutableListOf<Placed>() }
+            if (b.isEmpty()) return result
+            val total = sheet.sumOf { line -> line.text.count { !it.isWhitespace() } }.coerceAtLeast(1)
+            val starts = b.runningFold(0) { sum, w -> sum + (w.end - w.start) }
+            var seen = 0
+            var previous = -1
+            for (line in sheet) for (part in line.parts) {
+                val chord = part.chord
+                if (chord != null) {
+                    if (seen >= total) {
+                        result[b.last().line] += Placed(b.last().end, chord, exact = false)
+                    } else {
+                        val at = seen.toDouble() / total * starts.last()
+                        var t = b.indices.last { starts[it] <= at }
+                        if (t <= previous) t = minOf(previous + 1, b.size - 1)
+                        previous = t
+                        result[b[t].line] += Placed(b[t].start, chord, exact = false)
+                    }
+                }
+                seen += part.text.count { !it.isWhitespace() }
+            }
+            return result.map { list -> list.sortedBy { it.at } }
         }
 
         /** How many words two lines have in common in the same order. */
