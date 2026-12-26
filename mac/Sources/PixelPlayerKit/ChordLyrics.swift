@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The chords laid on the lyrics' own lines, so switching chords on changes no word: room opens above the lines and the
@@ -314,6 +315,30 @@ public struct ChordLyrics: Equatable, Sendable {
     }
 }
 
+/// Where the chords of one row of words stand.
+public enum ChordPlaces {
+    /// Each chord at the place it wants (`x`, over its letter), or right of the one before it when they would overlap. One
+    /// that would run off the right edge moves back until it fits, and pushes the ones before it only as far as needed
+    /// (Mark, 2026-12-26: the last Am of a long line was cut off).
+    public static func row(_ chords: [(x: CGFloat, width: CGFloat)], gap: CGFloat, width: CGFloat) -> [CGFloat] {
+        var out: [CGFloat] = []
+        var right = -CGFloat.infinity
+        for chord in chords {
+            let x = max(chord.x, right + gap)
+            out.append(x)
+            right = x + chord.width
+        }
+        guard width.isFinite else { return out }
+        var edge = width
+        for n in out.indices.reversed() {
+            guard out[n] + chords[n].width > edge else { break }
+            out[n] = max(0, edge - chords[n].width)
+            edge = out[n] - gap
+        }
+        return out
+    }
+}
+
 /// A lyric line cut up for the chords: its words in pieces, each piece starting where a chord is played inside a word,
 /// and each chord with the piece it goes over.
 public struct ChordFlow: Equatable, Sendable {
@@ -329,11 +354,16 @@ public struct ChordFlow: Equatable, Sendable {
         public var end: Bool
         public var last: Bool
         public var chord: String
+        /// Its place among the line's chords as the sheet has them, so a chord keeps its own view when another one shows
+        /// or goes (Simplify).
+        public var id = 0
     }
 
     public var pieces: [Piece] = []
     public var spots: [Spot] = []
 
+    /// A chord right after the same chord isn't shown (see `ChordSheet.Line.withoutRepeats`); the words are still cut there,
+    /// so they are the same pieces with Simplify on or off.
     public static func make(_ text: String, chords: [ChordLyrics.Placed]) -> ChordFlow {
         let characters = Array(text)
         var words: [(start: Int, end: Int)] = []
@@ -359,16 +389,16 @@ public struct ChordFlow: Equatable, Sendable {
             }
             lastPiece.append(out.pieces.count - 1)
         }
-        for placed in chords {
+        for (n, placed) in chords.enumerated() where n == 0 || chords[n - 1].chord != placed.chord {
             let at = max(0, placed.at)
             if let piece = pieceAt[at] {
-                out.spots.append(Spot(piece: piece, end: false, last: false, chord: placed.chord))
+                out.spots.append(Spot(piece: piece, end: false, last: false, chord: placed.chord, id: n))
             } else if at < words[0].start {
-                out.spots.append(Spot(piece: 0, end: false, last: false, chord: placed.chord))
+                out.spots.append(Spot(piece: 0, end: false, last: false, chord: placed.chord, id: n))
             } else {
                 // In the spaces after a word, or after the last one: right after that word.
                 let w = words.lastIndex { $0.end <= at } ?? 0
-                out.spots.append(Spot(piece: lastPiece[w], end: true, last: w == words.count - 1, chord: placed.chord))
+                out.spots.append(Spot(piece: lastPiece[w], end: true, last: w == words.count - 1, chord: placed.chord, id: n))
             }
         }
         return out

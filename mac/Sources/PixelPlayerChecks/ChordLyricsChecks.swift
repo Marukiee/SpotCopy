@@ -136,6 +136,20 @@ func chordLyricsChecks() {
     check(f3.spots.count == 2 && f3.spots.allSatisfy { $0.piece == 0 }, "two chords on one letter both stay (the second moves right when drawn)")
     check(ChordFlow.make("   ", chords: placed([(0, "C")])).pieces.isEmpty, "a line of only spaces has no pieces")
 
+    // The same chord one after another shows once (Mark, 2026-12-26), and the words are cut as before.
+    let written = ChordFlow.make("Stay a little longer", chords: placed([(0, "E"), (5, "E7"), (7, "E"), (14, "E7"), (16, "Am"), (20, "Am7")]))
+    let repeated = ChordFlow.make("Stay a little longer", chords: placed([(0, "E"), (5, "E"), (7, "E"), (14, "E"), (16, "Am"), (20, "Am")]))
+    check(written.spots.map(\.chord) == ["E", "E7", "E", "E7", "Am", "Am7"], "different chords all show")
+    check(repeated.spots.map(\.chord) == ["E", "Am"] && repeated.spots.map(\.id) == [0, 4], "a repeated chord shows once, and keeps its place in the line")
+    check(repeated.pieces == written.pieces, "the words are the same pieces with and without the repeats")
+    check(ChordFlow.make("Stay a little", chords: placed([(0, "G"), (5, "D"), (7, "G")])).spots.count == 3, "a chord that comes back after another one shows again")
+
+    // A chord never runs off the right edge.
+    check(ChordPlaces.row([(0, 20), (50, 20)], gap: 8, width: 100) == [0, 50], "chords that fit stay over their letters")
+    check(ChordPlaces.row([(0, 20), (90, 20)], gap: 8, width: 100) == [0, 80], "one over the edge moves back to it")
+    check(ChordPlaces.row([(0, 20), (70, 20), (90, 20)], gap: 8, width: 100) == [0, 52, 80], "and moves the one before it when they would overlap")
+    check(ChordPlaces.row([(0, 20), (5, 20)], gap: 8, width: .infinity) == [0, 28], "two chords never overlap")
+
     // The motion of the chords coming in: FastOutSlowIn, as on the phone.
     check(ChordFlow.fastOutSlowIn(0) == 0 && ChordFlow.fastOutSlowIn(1) == 1, "the motion starts at 0 and ends at 1")
     check(abs(ChordFlow.fastOutSlowIn(0.5) - 0.7742) < 0.01, "halfway in time it is about three quarters along")
