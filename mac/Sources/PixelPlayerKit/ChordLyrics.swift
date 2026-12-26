@@ -134,6 +134,61 @@ public struct ChordLyrics: Equatable, Sendable {
                 pending.append(Extra(line: line, time: row.time))
             }
         }
+        // A stretch of lyric lines without chords with sheet lines with words beside it as extra rows (before, between or
+        // right after those lines): when they are the same singing, the sheet lines go with those lyric lines instead
+        // (Train, Hey, Soul Sister: the sung intro written in other sounds; Mark, 2026-12-26).
+        var spread: [Int: [Placed]] = [:]
+        func bare(_ i: Int) -> Bool { hasWords[i] && spread[i] == nil && !sheetFor[i].contains { !$0.chords.isEmpty } }
+        func holder(_ k: Int) -> [Extra] { k < lyric.count ? before[k] : pending }
+        var start = 0
+        while start < lyric.count {
+            guard bare(start) else { start += 1; continue }
+            var end = start
+            while end < lyric.count, bare(end) || !hasWords[end] { end += 1 }
+            var lines = (start..<end).filter { hasWords[$0] }
+            // The first may share the sheet line before it (one sheet line for two lyric lines).
+            if let previous = stride(from: start - 1, through: 0, by: -1).first(where: { hasWords[$0] }), sheetFor[start].isEmpty {
+                let so = ChordTimeline.words(sheetFor[previous].map(\.text).joined(separator: " "))
+                if common(so, ChordTimeline.words(lyric[previous].text + " " + lyric[start].text)) > common(so, ChordTimeline.words(lyric[previous].text)) {
+                    lines.removeFirst()
+                }
+            }
+            let rows = (start...end).flatMap { holder($0).filter { $0.kind == .words } }
+            if !lines.isEmpty, rows.contains(where: { !$0.line.chords.isEmpty }),
+               let first = (start...end).first(where: { holder($0).contains { $0.kind == .words } }) {
+                // The lyric lines right beside the rows: sung sounds go to the sounds next to them, other words to the one
+                // to three lines next to them that are the same singing.
+                let earlier = lines.filter { $0 < first }, later = lines.filter { $0 >= first }
+                let sheet = rows.map(\.line)
+                func sounds(_ side: [Int]) -> [Int] { Array(side.prefix { vocal(lyric[$0].text) }) }
+                var sung: [Int] = []
+                if vocal(sheet.map(\.text).joined(separator: " ")) {
+                    sung = sounds(later)
+                    if sung.isEmpty { sung = Array(sounds(Array(earlier.reversed())).reversed()) }
+                }
+                var target = sung
+                if target.isEmpty {
+                    search: for n in 1...3 {
+                        for side in [Array(earlier.suffix(n)), Array(later.prefix(n))] where !side.isEmpty && sameSinging(sheet, side.map { lyric[$0].text }) {
+                            target = side
+                            break search
+                        }
+                    }
+                }
+                if !target.isEmpty {
+                    for k in start...end {
+                        if k < lyric.count { before[k].removeAll { $0.kind == .words } } else { pending.removeAll { $0.kind == .words } }
+                    }
+                    if !sung.isEmpty {
+                        for (n, chords) in spreadOver(sheet, target.map { lyric[$0].text }).enumerated() { spread[target[n]] = chords }
+                    } else {
+                        for k in target { sheetFor[k].removeAll() }
+                        sheetFor[target[0]] += sheet
+                    }
+                }
+            }
+            start = end
+        }
         // Tab has no time of its own: it plays with the chords of its part, or in the middle of the gap before the next
         // lyric line (an intro from the start, after the last line 4 s on), so it lights up in its turn too (Jimmy Eat
         // World, The Middle: an intro of only tab).
@@ -162,6 +217,11 @@ public struct ChordLyrics: Equatable, Sendable {
             for (n, i) in run.enumerated() { out[i].chords = placed[n] }
         }
         for i in lyric.indices where hasWords[i] {
+            if let sung = spread[i] {
+                flush()
+                out[i].chords = sung
+                continue
+            }
             if let previous = run.last, !sheetFor[i].isEmpty, !before[i].isEmpty || (previous + 1..<i).contains(where: { !hasWords[$0] }) { flush() }
             run.append(i)
         }
@@ -215,6 +275,63 @@ public struct ChordLyrics: Equatable, Sendable {
     }
 
     /// How many words two lines have in common in the same order.
+    /// Words sung as sounds, not text: hey, oh, ooh, oeh, na, la, yeah, whoa, mm, da, doo.
+    static let sound = try! NSRegularExpression(pattern: "^(?:h?e+y+|h?a+y+|h?a+h*|o+h*|o+e+h*|u+h*|h+u+h*|w+h*o+a*h*|h+o+|n+a+h*|l+a+|d+a+|d+[oiu]+|b+a+|y+e+a*h*|y+a+h*|m+h*|h+m+|w+o+)+$")
+
+    /// Whether `text` is sung sounds: at least three quarters of its words.
+    static func vocal(_ text: String) -> Bool {
+        let words = ChordTimeline.words(text)
+        let sounds = words.filter { sound.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
+        return !words.isEmpty && sounds.count * 4 >= words.count * 3
+    }
+
+    /// Whether sheet lines `rows` and lyric lines `lines` are the same singing written apart: both sung sounds, at least half
+    /// the sheet's words in the lyrics in the same order, or the letters mostly alike ("all right" and "alright").
+    static func sameSinging(_ rows: [ChordSheet.Line], _ lines: [String]) -> Bool {
+        let row = rows.map(\.text).joined(separator: " "), sung = lines.joined(separator: " ")
+        if vocal(row) && vocal(sung) { return true }
+        let a = ChordTimeline.words(row), b = ChordTimeline.words(sung)
+        if !a.isEmpty && 2 * common(a, b) >= a.count { return true }
+        let x = Array(a.joined()), y = Array(b.joined())
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        var best = Array(repeating: Array(repeating: 0, count: y.count + 1), count: x.count + 1)
+        for i in stride(from: x.count - 1, through: 0, by: -1) {
+            for j in stride(from: y.count - 1, through: 0, by: -1) {
+                best[i][j] = x[i] == y[j] ? best[i + 1][j + 1] + 1 : max(best[i + 1][j], best[i][j + 1])
+            }
+        }
+        return 2.0 * Double(best[0][0]) / Double(x.count + y.count) >= 0.6
+    }
+
+    /// The chords of sung sounds the sheet spells otherwise (`sheet`) spread in order over lyric lines `texts`: each at the
+    /// word at the same place through the letters, never two on one word while there are words left.
+    static func spreadOver(_ sheet: [ChordSheet.Line], _ texts: [String]) -> [[Placed]] {
+        let b = lyricWords(texts)
+        var result = Array(repeating: [Placed](), count: texts.count)
+        guard let lastWord = b.last else { return result }
+        let total = max(1, sheet.reduce(0) { $0 + $1.text.filter { !$0.isWhitespace }.count })
+        var starts = [0]
+        for word in b { starts.append(starts[starts.count - 1] + word.end - word.start) }
+        var seen = 0, previous = -1
+        for line in sheet {
+            for part in line.parts {
+                if let chord = part.chord {
+                    if seen >= total {
+                        result[lastWord.line].append(Placed(at: lastWord.end, chord: chord, exact: false))
+                    } else {
+                        let at = Double(seen) / Double(total) * Double(starts[starts.count - 1])
+                        var t = b.indices.last { Double(starts[$0]) <= at } ?? 0
+                        if t <= previous { t = min(previous + 1, b.count - 1) }
+                        previous = t
+                        result[b[t].line].append(Placed(at: b[t].start, chord: chord, exact: false))
+                    }
+                }
+                seen += part.text.filter { !$0.isWhitespace }.count
+            }
+        }
+        return result.map { $0.sorted { $0.at < $1.at } }
+    }
+
     static func common(_ a: [String], _ b: [String]) -> Int {
         guard !a.isEmpty, !b.isEmpty else { return 0 }
         var best = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)

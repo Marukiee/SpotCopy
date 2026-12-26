@@ -84,6 +84,19 @@ func chordLyricsChecks() {
     check(on(c12, 0, w12.lines[0].text) == ["C@Slow", "G@down"], "each line keeps its own words")
     check(on(c12, 1, w12.lines[1].text) == ["Am@Slow", "F@wait"], "also when they are the same words")
 
+    // A sung intro the sheet writes as one line in other sounds (Train, Hey, Soul Sister; Mark, 2026-12-26): its chords
+    // go over the lyric lines in order, and it is not shown again as an extra row.
+    let w14 = lrc(["La, la", "La-la, la-la", "La-la, la-la", "Paper boats along the harbour wall", "Neon fading into blue"])
+    let c14 = make("{comment: Intro}\n[C]La-[G]ay, la-ay-ay-ay-[Am]ay, la-ay-ay-ay-[F]ay\n\n{comment: Verse}\n[C]Paper boats along the harbour [G]wall\n[F]Neon fading into [C]blue", w14)
+    check(on(c14, 0, w14.lines[0].text) == ["C@La,", "G@la"], "a sung intro in other sounds: its chords in order")
+    check(on(c14, 1, w14.lines[1].text) == ["Am@la-la"] && on(c14, 2, w14.lines[2].text) == ["F@la-la"], "over all its lines")
+    check(on(c14, 3, w14.lines[3].text) == ["C@Paper", "G@wall"], "the verse keeps its own chords")
+    check(c14?.lines.allSatisfy { !$0.before.contains { $0.kind == .words } } == true, "the intro is not shown again as a row")
+    let w15 = lrc(["Paper boats along the harbour wall", "Neon fading into blue", "Slow down"])
+    let c15 = make("[Am]Paper boats along the harbour wall\n[F]Coffee in a paper cup\n[G]Slow down", w15)
+    check(c15?[1]?.chords.isEmpty == true, "other words beside a line without chords don't go onto it")
+    check(c15?.lines.contains { $0.before.contains { $0.kind == .words && $0.text.hasPrefix("Coffee") } } == true, "they stay a row")
+
     // The sheet starts the chorus with words the lyrics sing at the end of the verse's last line.
     let w13 = lrc(["The kettle sings on the stove and the morning will", "Open slowly", "Bread and honey"])
     let c13 = make("{comment: Verse}\n[C]The kettle sings on the [G]stove\n\n{comment: Chorus}\n[Am]And the morning will\n[F]Open slowly\n[C]Bread and honey", w13)
