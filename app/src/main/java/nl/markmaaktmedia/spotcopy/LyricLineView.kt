@@ -147,10 +147,10 @@ fun LyricLineView(
                     }
                     // Never over the right edge: a chord that doesn't fit moves left to the edge, and one before it only as
                     // far as they would otherwise overlap (Mark, 2026-12-26: "de am wordt daar afgekapt").
-                    var limit = size.width
+                    var limit = this.size.width
                     var row = -1
                     for (n in shown.indices.reversed()) {
-                        if (rows[word[n]] != row) { row = rows[word[n]]; limit = size.width }
+                        if (rows[word[n]] != row) { row = rows[word[n]]; limit = this.size.width }
                         if (xs[n] + texts[n].size.width > limit) xs[n] = maxOf(0f, limit - texts[n].size.width)
                         limit = xs[n] - gap
                     }
