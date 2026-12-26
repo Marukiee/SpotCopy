@@ -11,6 +11,8 @@ public struct ChordLyrics: Equatable, Sendable {
     public struct Placed: Equatable, Sendable {
         public var at: Int
         public var chord: String
+        /// False when its word of the sheet wasn't found in the lyrics and it went with a neighbouring word (as Android).
+        public var exact = true
     }
 
     /// An extra row of the sheet between the lyric lines, with the time the sheet's timing gave it (an intro or a line of
@@ -107,14 +109,21 @@ public struct ChordLyrics: Equatable, Sendable {
         for row in timeline.rows {
             let line = row.line
             if line.kind == .blank { continue }
-            if line.kind == .words, let time = row.time, !row.estimated {
+            if line.kind == .words, let time = row.time, !row.estimated, !row.joins {
                 guard let j = lineAt(time) else { pending.append(Extra(line: line, time: row.time)); continue }
+                // Sheet lines just before it that are the start of this lyric line (the sheet put its first words on a
+                // line of their own) go with it, not as rows of their own.
+                var lead: [ChordSheet.Line] = []
+                while let extra = pending.last, extra.kind == .words, leads(extra.line, lead + [line], lyric[j].text) {
+                    lead.insert(extra.line, at: 0)
+                    pending.removeLast()
+                }
                 before[j] += pending
                 pending.removeAll()
-                sheetFor[j].append(line)
+                sheetFor[j] += lead + [line]
                 taken[j] = true
                 last = j
-            } else if line.kind == .words, last >= 0, pending.isEmpty, continues(sheetFor[last], line, reach(last)) {
+            } else if line.kind == .words, last >= 0, pending.isEmpty, row.joins || continues(sheetFor[last], line, reach(last)) {
                 // The rest of the lyric line before it (the sheet broke one lyric line in two).
                 sheetFor[last].append(line)
             } else {
@@ -138,18 +147,22 @@ public struct ChordLyrics: Equatable, Sendable {
             return LineChords(before: timedTabs(before[i], from: previous.flatMap { lyric[$0].time } ?? 0, to: lyric[i].time))
         }
         if !pending.isEmpty { out[out.count - 1].after = timedTabs(pending, from: lyric[lyric.count - 1].time ?? 0, to: nil) }
-        var j = 0
-        while j < lyric.count {
-            let sheet = sheetFor[j]
-            if sheet.isEmpty || !sheet.contains(where: { !$0.chords.isEmpty }) { j += 1; continue }
-            // One sheet line for two lyric lines: the next line with words that got no sheet line of its own shares it.
-            let following = (j + 1..<lyric.count).first { hasWords[$0] }
-            let next = following.flatMap { sheetFor[$0].isEmpty && !taken[$0] ? $0 : nil }
-            let targets = [j] + (next.map { [$0] } ?? [])
-            let placed = place(sheet, texts: targets.map { lyric[$0].text })
-            for (n, t) in targets.enumerated() { out[t].chords = placed[n] }
-            j = (next ?? j) + 1
+        // The chords onto the words, for each stretch of lyric lines without a pause or a row between them at once: a sheet
+        // line that starts in the lyric line before it, or runs on into the next, still puts each chord on its own word
+        // (Flemming, Paracetamollen: a chord on a word at the end of the line before went to the start of the line;
+        // Mark, 2026-12-26). A lyric line without a sheet line of its own shares the one before it, also after a pause.
+        var run: [Int] = []
+        func flush() {
+            defer { run.removeAll() }
+            guard run.contains(where: { sheetFor[$0].contains { !$0.chords.isEmpty } }) else { return }
+            let placed = place(groups: run.map { sheetFor[$0] }, texts: run.map { lyric[$0].text })
+            for (n, i) in run.enumerated() { out[i].chords = placed[n] }
         }
+        for i in lyric.indices where hasWords[i] {
+            if let previous = run.last, !sheetFor[i].isEmpty, !before[i].isEmpty || (previous + 1..<i).contains(where: { !hasWords[$0] }) { flush() }
+            run.append(i)
+        }
+        flush()
         return ChordLyrics(lines: out, tabChars: tabChars(timeline))
     }
 
@@ -176,13 +189,38 @@ public struct ChordLyrics: Equatable, Sendable {
         }.max() ?? 0
     }
 
-    /// Whether `line` is the rest of the lyric line the sheet lines `so` far went with: together they fit it better.
+    /// Whether `line` is the rest of the lyric line the sheet lines `so` far went with: together they fit it better, or
+    /// at least half its words are words of the lyric line the lines so far left over (a last word on a line of its own,
+    /// which hardly changes the likeness of a long line).
     static func continues(_ so: [ChordSheet.Line], _ line: ChordSheet.Line, _ lyric: String) -> Bool {
         guard !so.isEmpty else { return false }
         let target = ChordTimeline.words(lyric)
         let now = ChordTimeline.words(so.map(\.text).joined(separator: " "))
-        let with = now + ChordTimeline.words(line.text)
-        return ChordTimeline.likeness(with, target) > ChordTimeline.likeness(now, target) + 0.05
+        let added = ChordTimeline.words(line.text)
+        let with = now + added
+        if ChordTimeline.likeness(with, target) > ChordTimeline.likeness(now, target) + 0.05 { return true }
+        return !added.isEmpty && 2 * (common(with, target) - common(now, target)) >= added.count
+    }
+
+    /// Whether `line` is the start of the lyric line the sheet lines `rest` go with: at least half its words are words
+    /// of that lyric line before the ones they have.
+    static func leads(_ line: ChordSheet.Line, _ rest: [ChordSheet.Line], _ lyric: String) -> Bool {
+        let target = ChordTimeline.words(lyric)
+        let now = ChordTimeline.words(rest.map(\.text).joined(separator: " "))
+        let added = ChordTimeline.words(line.text)
+        return !added.isEmpty && 2 * (common(added + now, target) - common(now, target)) >= added.count
+    }
+
+    /// How many words two lines have in common in the same order.
+    static func common(_ a: [String], _ b: [String]) -> Int {
+        guard !a.isEmpty, !b.isEmpty else { return 0 }
+        var best = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
+        for i in stride(from: a.count - 1, through: 0, by: -1) {
+            for j in stride(from: b.count - 1, through: 0, by: -1) {
+                best[i][j] = same(a[i], b[j]) ? best[i + 1][j + 1] + 1 : max(best[i + 1][j], best[i][j + 1])
+            }
+        }
+        return best[0][0]
     }
 
     /// A word of the sheet: as compared, how long it is, and its chords at letters of it (the length means after it).
@@ -256,33 +294,53 @@ public struct ChordLyrics: Equatable, Sendable {
 
     static func same(_ a: String, _ b: String) -> Bool { !a.isEmpty && (a == b || ChordTimeline.near(a, b)) }
 
-    /// The sheet's chords moved onto lyric lines `texts`: each sheet word matched to a lyric word in order (the longest
-    /// run of equal words), a chord to the same letter of its word; a word without a match goes with its nearest matched
-    /// neighbour's place. One list of chords per text.
-    static func place(_ sheet: [ChordSheet.Line], texts: [String]) -> [[Placed]] {
-        let a = sheetWords(sheet)
+    /// The chords of `groups` (the sheet lines of each lyric line in `texts`, empty for a line that has none of its own)
+    /// moved onto those lines: all the sheet's words matched in order to all the lyric words, a word best to one of its
+    /// own lyric line, else to one of the line before or after it that that line's own sheet lines leave over (the sheet
+    /// and the lyrics break the lines in other places). A chord goes to the same letter of its word; a word without a
+    /// match goes with its nearest matched neighbour's place. One list of chords per text.
+    static func place(groups: [[ChordSheet.Line]], texts: [String]) -> [[Placed]] {
+        var a: [SheetWord] = []
+        var home: [Int] = []
+        for (g, group) in groups.enumerated() {
+            let words = sheetWords(group)
+            a += words
+            home += Array(repeating: g, count: words.count)
+        }
         let b = lyricWords(texts)
         var result = Array(repeating: [Placed](), count: texts.count)
         guard !a.isEmpty, !b.isEmpty else { return result }
+        // A lyric line with no sheet line of its own counts as the one before it's (it shares that sheet line).
+        var owner = Array(texts.indices)
+        for t in texts.indices.dropFirst() where groups.indices.contains(t) && groups[t].isEmpty { owner[t] = owner[t - 1] }
+        func weight(_ i: Int, _ j: Int) -> Double {
+            guard same(a[i].fold, b[j].fold) else { return 0 }
+            let line = b[j].line
+            if owner[line] == home[i] { return 1 }
+            return abs(line - home[i]) <= 1 || abs(owner[line] - home[i]) <= 1 ? 0.5 : 0
+        }
         let n = a.count, m = b.count
-        var best = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+        var best = Array(repeating: Array(repeating: 0.0, count: m + 1), count: n + 1)
         for i in stride(from: n - 1, through: 0, by: -1) {
             for j in stride(from: m - 1, through: 0, by: -1) {
-                best[i][j] = same(a[i].fold, b[j].fold) ? best[i + 1][j + 1] + 1 : max(best[i + 1][j], best[i][j + 1])
+                let w = weight(i, j)
+                best[i][j] = max(best[i + 1][j], best[i][j + 1], w > 0 ? best[i + 1][j + 1] + w : 0)
             }
         }
         var match = Array(repeating: -1, count: n)
         var i = 0, j = 0
         while i < n, j < m {
-            if same(a[i].fold, b[j].fold), best[i][j] == best[i + 1][j + 1] + 1 {
+            let w = weight(i, j)
+            if w > 0, best[i][j] == best[i + 1][j + 1] + w {
                 match[i] = j; i += 1; j += 1
-            } else if best[i + 1][j] >= best[i][j + 1] {
+            } else if best[i + 1][j] > best[i][j + 1] || (best[i + 1][j] == best[i][j + 1] && b[j].line >= home[i]) {
                 i += 1
             } else {
+                // On a tie, a word of a lyric line before the sheet word's own is passed, not the sheet word: it waits
+                // for its own line (a repeated word keeps its first chord there).
                 j += 1
             }
         }
-        let matched = match.indices.filter { match[$0] >= 0 }
         for s in 0..<n {
             let word = a[s]
             if word.chords.isEmpty { continue }
@@ -290,15 +348,24 @@ public struct ChordLyrics: Equatable, Sendable {
             let target: Int
             if exact {
                 target = match[s]
-            } else if matched.isEmpty {
-                target = n == 1 ? 0 : Int((Double(s) * Double(m - 1) / Double(n - 1)).rounded())
             } else {
-                // The nearest matched word, the one before on a tie.
-                let near = matched.min { x, y in
-                    let dx = abs(x - s), dy = abs(y - s)
-                    return dx != dy ? dx < dy : (x < s ? 0 : 1) < (y < s ? 0 : 1)
-                }!
-                target = min(max(match[near] + (s - near), 0), m - 1)
+                // Within the lyric lines of its own sheet line: its own, those that share it, and those its words went to.
+                let group = a.indices.filter { home[$0] == home[s] }
+                let matched = group.filter { match[$0] >= 0 }
+                let lines = Set(texts.indices.filter { owner[$0] == home[s] } + matched.map { b[match[$0]].line })
+                let span = b.indices.filter { lines.contains(b[$0].line) }
+                let low = span.first ?? 0, high = span.last ?? m - 1
+                if matched.isEmpty {
+                    let k = s - (group.first ?? s), count = group.count
+                    target = low + (count <= 1 ? 0 : Int((Double(k) * Double(high - low) / Double(count - 1)).rounded()))
+                } else {
+                    // The nearest matched word, the one before on a tie.
+                    let near = matched.min { x, y in
+                        let dx = abs(x - s), dy = abs(y - s)
+                        return dx != dy ? dx < dy : (x < s ? 0 : 1) < (y < s ? 0 : 1)
+                    }!
+                    target = min(max(match[near] + (s - near), low), high)
+                }
             }
             let lyricWord = b[target]
             let length = lyricWord.end - lyricWord.start
@@ -307,7 +374,7 @@ public struct ChordLyrics: Equatable, Sendable {
                 if letter >= word.length { at = lyricWord.end }
                 else if exact { at = lyricWord.start + min(letter, length - 1) }
                 else { at = lyricWord.start }
-                result[lyricWord.line].append(Placed(at: at, chord: chord))
+                result[lyricWord.line].append(Placed(at: at, chord: chord, exact: exact))
             }
         }
         return result.map { list in list.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element) }

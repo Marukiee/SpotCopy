@@ -13,11 +13,14 @@ public struct ChordTimeline: Equatable, Sendable {
         public var time: Double?
         /// The time is guessed between two sung lines.
         public var estimated: Bool
+        /// The second of two sheet lines for one sung line: the rest of the line before it, not a line of its own.
+        public var joins: Bool
 
-        public init(line: ChordSheet.Line, time: Double? = nil, estimated: Bool = false) {
+        public init(line: ChordSheet.Line, time: Double? = nil, estimated: Bool = false, joins: Bool = false) {
             self.line = line
             self.time = time
             self.estimated = estimated
+            self.joins = joins
         }
     }
 
@@ -65,9 +68,12 @@ public struct ChordTimeline: Equatable, Sendable {
         // Which sheet line each sung line belongs to; the second of two sung lines on one sheet line has none of its own.
         var lineFor: [Int: Int] = [:]
         var sharesPrevious = Set<Int>()
+        // The second of two sheet lines for one sung line, by the first (a last word put on a line of its own).
+        var restOf: [Int: Int] = [:]
         for pair in pairs {
             lineFor[pair.b] = sheetIndex[pair.a]
             if pair.bCount == 2 { sharesPrevious.insert(pair.b + 1) }
+            if pair.aCount == 2 { restOf[sheetIndex[pair.a]] = sheetIndex[pair.a + 1] }
         }
 
         // A sung line without a place in order may still be in the sheet elsewhere: a chorus written once, or a part
@@ -95,6 +101,13 @@ public struct ChordTimeline: Equatable, Sendable {
                 catchUp(to: s)
                 rows.append(Row(line: sheet.lines[s], time: time))
                 next = s + 1
+                // Its rest right after it, marked as such, so it goes with this sung line and is not shown again on its
+                // own (Flemming, Paracetamollen: its last word on a line of its own came twice; Mark, 2026-12-26).
+                if let rest = restOf[s] {
+                    catchUp(to: rest)
+                    rows.append(Row(line: sheet.lines[rest], joins: true))
+                    next = rest + 1
+                }
             } else if let source = elsewhere[j] {
                 // Under its part's name when it is the part's first line.
                 if let head = sheet.lines[..<source].lastIndex(where: { $0.kind != .blank }), sheet.lines[head].kind == .section,
