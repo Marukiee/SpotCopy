@@ -65,16 +65,38 @@ object Lyrics {
         return null
     }
 
+    /**
+     * LRCLIB's own match for the song's title, artist, album and length first: that is the record of its own album. When
+     * it has none, or only plain lyrics, a search by title and artist, picked as SpotCopy for Mac does ([LrcLib.best]:
+     * synced first, then its own album, then the closest length; Mark, 2026-12-26), so a song LRCLIB knows under another
+     * album still gets lyrics, and synced ones before plain.
+     */
     private fun lrclib(item: Item): String? {
-        val url = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
-            .addQueryParameter("artist_name", item.track.artist).addQueryParameter("track_name", item.track.title)
-            .addQueryParameter("album_name", item.album.title).addQueryParameter("duration", item.track.seconds.toString()).build()
-        http.newCall(Request.Builder().url(url).header("User-Agent", "SpotCopy/0.2").build()).execute().use { r ->
-            if (!r.isSuccessful) return null
-            val o = JSONObject(r.body.string())
-            return o.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" } ?: o.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
+        val exact = runCatching {
+            ask("https://lrclib.net/api/get".toHttpUrl().newBuilder()
+                .addQueryParameter("artist_name", item.track.artist).addQueryParameter("track_name", item.track.title)
+                .addQueryParameter("album_name", item.album.title).addQueryParameter("duration", item.track.seconds.toString()).build().toString())
+                ?.let { LrcLib.entry(JSONObject(it)) }
+        }.getOrNull()
+        if (exact?.synced == true) return exact.text
+        val title = LrcLib.clean(item.track.title)
+        val artist = LrcLib.clean(item.track.artist)
+        val searches = listOf(
+            "https://lrclib.net/api/search".toHttpUrl().newBuilder().addQueryParameter("track_name", title).addQueryParameter("artist_name", artist),
+            "https://lrclib.net/api/search".toHttpUrl().newBuilder().addQueryParameter("q", "$artist $title"),
+        )
+        var found: LrcLib.Entry? = null
+        if (title.isNotEmpty()) for (search in searches) {
+            val answer = runCatching { ask(search.build().toString()) }.getOrNull() ?: continue
+            found = LrcLib.best(LrcLib.entries(answer), item.track.title, item.track.artist, item.album.title, item.track.seconds.toDouble())
+            if (found != null) break
         }
+        return (found?.takeIf { it.synced } ?: exact ?: found)?.text
     }
+
+    /** The answer's body, or null when LRCLIB has nothing (404) or can't be reached. */
+    private fun ask(url: String): String? =
+        http.newCall(Request.Builder().url(url).header("User-Agent", "SpotCopy/0.2").build()).execute().use { r -> if (r.isSuccessful) r.body.string() else null }
 
     /**
      * "[01:02.50]words" lines become synced; anything else is plain text, one line per line. The fraction may also follow
