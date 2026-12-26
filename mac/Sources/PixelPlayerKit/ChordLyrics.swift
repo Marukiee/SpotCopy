@@ -88,6 +88,8 @@ public struct ChordLyrics: Equatable, Sendable {
         let hasWords = lyric.map { !ChordTimeline.words($0.text).isEmpty }
         var taken = Array(repeating: false, count: lyric.count)
         var sheetFor = Array(repeating: [ChordSheet.Line](), count: lyric.count)
+        // Whether a lyric line has a line of the sheet of its own (not only its own words the timeline gave it).
+        var own = Array(repeating: false, count: lyric.count)
         var before = Array(repeating: [Extra](), count: lyric.count)
         var pending: [Extra] = []
         var last = -1
@@ -121,6 +123,7 @@ public struct ChordLyrics: Equatable, Sendable {
                 before[j] += pending
                 pending.removeAll()
                 sheetFor[j] += lead + [line]
+                if !row.lyricsOnly { own[j] = true }
                 taken[j] = true
                 last = j
             } else if line.kind == .words, last >= 0, pending.allSatisfy({ $0.kind == .section }),
@@ -129,6 +132,7 @@ public struct ChordLyrics: Equatable, Sendable {
                 // a part the sheet starts with words the lyrics still sing at the end of the line before (a pickup);
                 // the part name then stands before the next lyric line.
                 sheetFor[last].append(line)
+                own[last] = true
             } else {
                 // A part name, a line of only chords, tab, or a line only the sheet has: an extra row.
                 pending.append(Extra(line: line, time: row.time))
@@ -184,6 +188,7 @@ public struct ChordLyrics: Equatable, Sendable {
                     } else {
                         for k in target { sheetFor[k].removeAll() }
                         sheetFor[target[0]] += sheet
+                        own[target[0]] = true
                     }
                 }
             }
@@ -213,7 +218,10 @@ public struct ChordLyrics: Equatable, Sendable {
         func flush() {
             defer { run.removeAll() }
             guard run.contains(where: { sheetFor[$0].contains { !$0.chords.isEmpty } }) else { return }
-            let placed = place(groups: run.map { sheetFor[$0] }, texts: run.map { lyric[$0].text })
+            let placed = place(
+                groups: run.map { sheetFor[$0] }, texts: run.map { lyric[$0].text }, own: run.map { own[$0] },
+                pause: run.enumerated().map { n, i in n == 0 || (run[n - 1] + 1..<i).contains { !hasWords[$0] } }
+            )
             for (n, i) in run.enumerated() { out[i].chords = placed[n] }
         }
         for i in lyric.indices where hasWords[i] {
@@ -418,8 +426,10 @@ public struct ChordLyrics: Equatable, Sendable {
     /// moved onto those lines: all the sheet's words matched in order to all the lyric words, a word best to one of its
     /// own lyric line, else to one of the line before or after it that that line's own sheet lines leave over (the sheet
     /// and the lyrics break the lines in other places). A chord goes to the same letter of its word; a word without a
-    /// match goes with its nearest matched neighbour's place. One list of chords per text.
-    static func place(groups: [[ChordSheet.Line]], texts: [String]) -> [[Placed]] {
+    /// match goes with its nearest matched neighbour's place. One list of chords per text. `own`: whether a text has a line
+    /// of the sheet of its own (not only its own words); `pause`: whether a pause comes before it.
+    static func place(groups: [[ChordSheet.Line]], texts: [String], own: [Bool]? = nil, pause: [Bool]? = nil) -> [[Placed]] {
+        let own = own ?? texts.map { _ in true }, pause = pause ?? texts.map { _ in true }
         var a: [SheetWord] = []
         var home: [Int] = []
         for (g, group) in groups.enumerated() {
@@ -461,6 +471,9 @@ public struct ChordLyrics: Equatable, Sendable {
                 j += 1
             }
         }
+        // Two or more chords a sheet line plays after its last word: the lyric line they went to, where, and their places in
+        // its list.
+        var loose: [(line: Int, at: Int, places: [Int])] = []
         for s in 0..<n {
             let word = a[s]
             if word.chords.isEmpty { continue }
@@ -489,14 +502,50 @@ public struct ChordLyrics: Equatable, Sendable {
             }
             let lyricWord = b[target]
             let length = lyricWord.end - lyricWord.start
+            var after: [Int] = []
             for (letter, chord) in word.chords {
                 let at: Int
                 if letter >= word.length { at = lyricWord.end }
                 else if exact { at = lyricWord.start + min(letter, length - 1) }
                 else { at = lyricWord.start }
+                if letter >= word.length { after.append(result[lyricWord.line].count) }
                 result[lyricWord.line].append(Placed(at: at, chord: chord, exact: exact))
             }
+            if after.count >= 2 { loose.append((lyricWord.line, lyricWord.end, after)) }
         }
+        // Those chords play over what is sung after that word: the rest of its line and the sung lines right after it that
+        // the sheet doesn't have (the oh's after a chorus, an echo, an ad-lib). With such lines after it they go there, in
+        // order, evenly over the words, onto no more of those lines than there are chords, and several on one word over its
+        // sounds (oh-oh-oh-oh); without them they stay, and so they do when the sheet goes on on that line (Smallpools,
+        // Lovetap!; Mark, 2026-12-26).
+        // The lyric words a word of the sheet itself went to (not the words the timeline gave a line it doesn't have).
+        var sheetWord = Array(repeating: false, count: m)
+        for s in 0..<n where match[s] >= 0 && own[home[s]] { sheetWord[match[s]] = true }
+        var drop = Array(repeating: Set<Int>(), count: texts.count)
+        var added = Array(repeating: [Placed](), count: texts.count)
+        for (line, at, places) in loose {
+            if b.indices.contains(where: { sheetWord[$0] && b[$0].line == line && b[$0].start >= at }) { continue }
+            if result[line].indices.contains(where: { !places.contains($0) && result[line][$0].at > at }) { continue }
+            var lines: [Int] = []
+            for t in line + 1..<texts.count {
+                guard lines.count < places.count, !pause[t], !own[t], result[t].isEmpty, added[t].isEmpty,
+                      !b.indices.contains(where: { sheetWord[$0] && b[$0].line == t }) else { break }
+                lines.append(t)
+            }
+            if lines.isEmpty { continue }
+            let words = b.filter { ($0.line == line && $0.start >= at) || lines.contains($0.line) }
+            drop[line].formUnion(places)
+            let groups = Dictionary(grouping: places.indices) { k in k * words.count / places.count }
+            for w in groups.keys.sorted() {
+                let ks = groups[w]!, word = words[w]
+                let text = Array(texts[word.line])[word.start..<word.end].map { $0 }
+                let sounds = [0] + (1..<max(1, text.count)).filter { text[$0 - 1] == "-" && text[$0].isLetter }
+                for (j, k) in ks.enumerated() {
+                    added[word.line].append(Placed(at: word.start + sounds[j * sounds.count / ks.count], chord: result[line][places[k]].chord, exact: false))
+                }
+            }
+        }
+        result = result.enumerated().map { l, list in list.enumerated().filter { !drop[l].contains($0.offset) }.map(\.element) + added[l] }
         return result.map { list in list.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element) }
     }
 }

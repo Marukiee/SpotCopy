@@ -97,6 +97,22 @@ func chordLyricsChecks() {
     check(c15?[1]?.chords.isEmpty == true, "other words beside a line without chords don't go onto it")
     check(c15?.lines.contains { $0.before.contains { $0.kind == .words && $0.text.hasPrefix("Coffee") } } == true, "they stay a row")
 
+    // Chords the sheet writes after a line's last word go over what is sung then (Smallpools, Lovetap!; Mark, 2026-12-26).
+    let w16 = lrc(["Paper boats along the harbour wall, la-la-la", "La-la-la-la", "Lanterns drifting over snow"])
+    let sheet16 = "[C]Paper boats along the harbour [G]wall [Am] [F] [Am]\n[F]Lanterns drifting over [C]snow"
+    let c16 = make(sheet16, w16)
+    check(on(c16, 0, w16.lines[0].text) == ["C@Paper", "G@wall,", "Am@la-la-la", "F@la-la"], "chords after the last word: over the rest of the line")
+    check(on(c16, 1, w16.lines[1].text) == ["Am@La-la-la-la"], "and the line after it the sheet doesn't have")
+    check(on(c16, 2, w16.lines[2].text) == ["F@Lanterns", "C@snow"], "the next sheet line keeps its own")
+    let stay16 = ["C@Paper", "G@wall,", "Am@end", "F@end", "Am@end"]
+    let w17 = lrc(["Paper boats along the harbour wall, la-la-la", "", "La-la-la-la", "Lanterns drifting over snow"])
+    let c17 = make(sheet16, w17)
+    check(on(c17, 0, w17.lines[0].text) == stay16 && c17?[2]?.chords.isEmpty == true, "they stay with a pause before the next line")
+    let c18 = make("[C]Paper boats along the harbour [G]wall [Am] [F] [Am]\nLa-la-la-la\n[F]Lanterns drifting over [C]snow", w16)
+    check(on(c18, 0, w16.lines[0].text) == stay16 && c18?[1]?.chords.isEmpty == true, "and when the next line is in the sheet")
+    let c19 = make("[C]Paper boats along the harbour [G]wall [Am]\n[F]Lanterns drifting over [C]snow", w16)
+    check(on(c19, 0, w16.lines[0].text) == ["C@Paper", "G@wall,", "Am@end"] && c19?[1]?.chords.isEmpty == true, "one chord after the last word stays")
+
     // The sheet starts the chorus with words the lyrics sing at the end of the verse's last line.
     let w13 = lrc(["The kettle sings on the stove and the morning will", "Open slowly", "Bread and honey"])
     let c13 = make("{comment: Verse}\n[C]The kettle sings on the [G]stove\n\n{comment: Chorus}\n[Am]And the morning will\n[F]Open slowly\n[C]Bread and honey", w13)

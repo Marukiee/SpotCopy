@@ -15,12 +15,15 @@ public struct ChordTimeline: Equatable, Sendable {
         public var estimated: Bool
         /// The second of two sheet lines for one sung line: the rest of the line before it, not a line of its own.
         public var joins: Bool
+        /// A sung line the sheet doesn't have: its own words, without chords.
+        public var lyricsOnly: Bool
 
-        public init(line: ChordSheet.Line, time: Double? = nil, estimated: Bool = false, joins: Bool = false) {
+        public init(line: ChordSheet.Line, time: Double? = nil, estimated: Bool = false, joins: Bool = false, lyricsOnly: Bool = false) {
             self.line = line
             self.time = time
             self.estimated = estimated
             self.joins = joins
+            self.lyricsOnly = lyricsOnly
         }
     }
 
@@ -118,7 +121,7 @@ public struct ChordTimeline: Equatable, Sendable {
                 rows.append(Row(line: sheet.lines[source], time: time))
             } else {
                 // Only in the lyrics (an ad-lib, a part the sheet leaves out): the words at their time, without chords.
-                rows.append(Row(line: .words([ChordSheet.Part(text: entry.element.text)]), time: time))
+                rows.append(Row(line: .words([ChordSheet.Part(text: entry.element.text)]), time: time, lyricsOnly: true))
             }
         }
         catchUp(to: sheet.lines.count)
