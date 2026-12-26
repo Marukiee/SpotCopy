@@ -686,10 +686,11 @@ fun MenuSheet(menu: Menu, open: (Ref) -> Unit, done: () -> Unit) {
             // pasting them); a song with chords has Edit chords, its history and Remove chords.
             if (menu.lyrics) {
                 // Ultimate Guitar's Simplify: the plain chords instead of sevenths, sus and slash chords, on or off, whenever the
-                // song shows chords (in this menu rather than the row of chips: Mark, 2026-12-01).
+                // song shows chords (in this menu rather than the row of chips: Mark, 2026-12-01), for this song only (Mark,
+                // 2026-12-26).
                 if (Chords.sheet(item) != null) {
-                    val simple = Chords.simple
-                    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f) { Chords.simple = !simple; done() }.padding(start = 16.4.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val simple = Chords.simple(item)
+                    Row(Modifier.fillMaxWidth().height(56.dp).press(0.98f) { Chords.setSimple(item, !simple); done() }.padding(start = 16.4.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(G.Check, 20.dp, if (simple) C.green else C.sub, back = C.sheet) }
                         Txt(if (simple) "Simplify chords \u2022 On" else "Simplify chords \u2022 Off", 16f, Modifier.padding(start = 12.6.dp))
                     }

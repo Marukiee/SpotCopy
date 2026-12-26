@@ -124,24 +124,45 @@ fun LyricLineView(
                 val hits = ArrayList<Pair<Rect, String>>(current.size)
                 val p = swap.progress.value
                 fun layer(list: List<ChordLyrics.Placed>, alpha: Float, collect: Boolean) {
+                    // The same chord right after itself shows once (Mark, 2026-12-26: "1 keer is goed").
+                    val hidden = repeated(list.map { it.chord })
+                    val shown = list.indices.filter { !hidden[it] }
+                    val texts = shown.map { measurer.measure(list[it].chord, chordStyle) }
+                    val word = IntArray(shown.size)
+                    val xs = FloatArray(shown.size)
                     var lastRow = -1
                     var right = Float.NEGATIVE_INFINITY
-                    list.forEach { c ->
+                    shown.forEachIndexed { n, index ->
+                        val c = list[index]
                         val w = spans.indexOfLast { it.first <= c.at }.coerceAtLeast(0)
                         val within = (c.at - spans[w].first).coerceAtLeast(0)
-                        val word = words[w]
                         val length = spans[w].second - spans[w].first
-                        val dx = if (within >= length) word.size.width + gap else word.getHorizontalPosition(within, true)
-                        val t = measurer.measure(c.chord, chordStyle)
+                        val dx = if (within >= length) words[w].size.width + gap else words[w].getHorizontalPosition(within, true)
                         var x = placed[w].x + dx
                         if (rows[w] != lastRow) { lastRow = rows[w]; right = Float.NEGATIVE_INFINITY }
                         if (x < right + gap) x = right + gap
-                        right = x + t.size.width
+                        right = x + texts[n].size.width
+                        word[n] = w
+                        xs[n] = x
+                    }
+                    // Never over the right edge: a chord that doesn't fit moves left to the edge, and one before it only as
+                    // far as they would otherwise overlap (Mark, 2026-12-26: "de am wordt daar afgekapt").
+                    var limit = size.width
+                    var row = -1
+                    for (n in shown.indices.reversed()) {
+                        if (rows[word[n]] != row) { row = rows[word[n]]; limit = size.width }
+                        if (xs[n] + texts[n].size.width > limit) xs[n] = maxOf(0f, limit - texts[n].size.width)
+                        limit = xs[n] - gap
+                    }
+                    shown.forEachIndexed { n, index ->
+                        val w = word[n]
+                        val t = texts[n]
+                        val x = xs[n]
                         val rowTop = placed[w].y - (para.getLineBaseline(rows[w]) - para.getLineTop(rows[w])) - room
                         // In the upper part of its room, so there is air between a chord and its word.
                         val y = rowTop - roomFull * (1f - k) + (roomFull - t.size.height) * 0.25f
                         if (alpha > 0f) drawText(t, color = chordColor, topLeft = Offset(x, y), alpha = k * k * alpha)
-                        if (collect) hits += Rect(x, y, x + t.size.width, y + t.size.height) to c.chord
+                        if (collect) hits += Rect(x, y, x + t.size.width, y + t.size.height) to list[index].chord
                     }
                 }
                 if (earlier != null && p < 1f) layer(earlier, 1f - p, false)

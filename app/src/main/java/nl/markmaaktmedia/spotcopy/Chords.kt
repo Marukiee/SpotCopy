@@ -51,10 +51,32 @@ enum class ChordKind { Words, Chords, Section, Tab, Blank }
 /** A piece of a line: the chord played at its start (if any) and the words up to the next chord. */
 data class ChordPart(val chord: String? = null, val text: String)
 
+/**
+ * For each chord of a line in order, whether it is the same as the one right before it: then it is shown only once (Mark,
+ * 2026-12-26: "daar staan veel te veel akkoorden, 1 keer is goed"). Compared as shown, after Simplify and Transpose; a new
+ * line starts afresh. Only how it is shown: the sheet and its times stay as written.
+ */
+fun repeated(chords: List<String>): List<Boolean> = chords.indices.map { it > 0 && chords[it] == chords[it - 1] }
+
 data class ChordLine(val kind: ChordKind, val parts: List<ChordPart>) {
     /** The words without the chords; for a part's name or a tab line, its text. */
     val text: String get() = parts.joinToString("") { it.text }
     val chords: List<String> get() = parts.mapNotNull { it.chord }
+    /**
+     * Per part, whether its chord is not shown: the same as the chord before it on this line (see [repeated]). In a line of
+     * only chords it stays when something stands between them: a bar line, N.C., x2.
+     */
+    val repeated: List<Boolean> get() {
+        var last: String? = null
+        var between = false
+        return parts.map { p ->
+            val chord = p.chord
+            val hide = chord != null && chord == last && (kind != ChordKind.Chords || !between)
+            if (chord != null) { last = chord; between = false }
+            if (p.text.isNotBlank()) between = true
+            hide
+        }
+    }
 
     /** A line of chords played more than once: "×2" (from "x2", "(x3)", "2x", "×2"), else null. A bare number isn't one. */
     val repeat: String? get() = if (kind != ChordKind.Chords) null else parts.firstNotNullOfOrNull { p ->

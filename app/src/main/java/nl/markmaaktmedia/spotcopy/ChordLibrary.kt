@@ -233,13 +233,16 @@ object ChordVersions {
 }
 
 /**
- * Your own capo and transposition per song, the same on every device: each device writes its own file
+ * Your own capo, transposition and Simplify per song, the same on every device: each device writes its own file
  * `.spotcopy/speelstand-<device>.json` in the chords folder and reads those of the others; per song the newest change wins.
  * One file per device, so Syncthing never has two devices writing the same file. The same as the Mac (PlayStates).
  */
 object PlayStates {
-    /** [capo]: the capo you play with, null for the sheet's own; [changed]: when, in milliseconds since 1970. */
-    data class State(val capo: Int?, val transpose: Int, val changed: Long)
+    /**
+     * [capo]: the capo you play with, null for the sheet's own; [changed]: when, in milliseconds since 1970; [simplify]:
+     * the chords as their plain chords for this song (Mark, 2026-12-26: per song, not for all; off by default).
+     */
+    data class State(val capo: Int?, val transpose: Int, val changed: Long, val simplify: Boolean = false)
 
     const val FOLDER = ".spotcopy"
     const val PREFIX = "speelstand-"
@@ -253,10 +256,10 @@ object PlayStates {
         return PREFIX + name.ifEmpty { "device" }.take(40) + "-" + id + ".json"
     }
 
-    /** {"device": "...", "songs": {"artist|title": {"capo": 2, "transpose": -1, "changed": 1764500000000}}} */
+    /** {"device": "...", "songs": {"artist|title": {"capo": 2, "transpose": -1, "simplify": true, "changed": 1764500000000}}}; simplify only when on. */
     fun encode(states: Map<String, State>, device: String): String {
         val songs = org.json.JSONObject()
-        for ((key, s) in states.toSortedMap()) songs.put(key, org.json.JSONObject().apply { s.capo?.let { put("capo", it) }; put("transpose", s.transpose); put("changed", s.changed) })
+        for ((key, s) in states.toSortedMap()) songs.put(key, org.json.JSONObject().apply { s.capo?.let { put("capo", it) }; put("transpose", s.transpose); if (s.simplify) put("simplify", true); put("changed", s.changed) })
         return org.json.JSONObject().put("device", device).put("songs", songs).toString(2)
     }
 
@@ -264,7 +267,7 @@ object PlayStates {
         val songs = org.json.JSONObject(text).optJSONObject("songs") ?: return emptyMap()
         songs.keys().asSequence().mapNotNull { key ->
             val e = songs.optJSONObject(key) ?: return@mapNotNull null
-            key to State(if (e.has("capo")) e.optInt("capo") else null, e.optInt("transpose", 0), e.optLong("changed", 0))
+            key to State(if (e.has("capo")) e.optInt("capo") else null, e.optInt("transpose", 0), e.optLong("changed", 0), e.optBoolean("simplify", false))
         }.toMap()
     }.getOrDefault(emptyMap())
 

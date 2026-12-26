@@ -45,6 +45,17 @@ class ChordsTest {
         {end_of_tab}
     """.trimIndent()
 
+    @Test fun theSameChordRightAfterItselfShowsOnce() {
+        // Mark, 2026-12-26: "1 keer is goed". Compared as shown, so after Simplify E7 is E too.
+        assertEquals(listOf(false, true, true, true, false, true), repeated(listOf("E", "E", "E", "E", "Am", "Am")))
+        assertEquals(listOf(false, false, false, false), repeated(listOf("E", "E7", "E", "E7")))
+        val words = ChordPro.parse("[C]Paper boats a[C]long the [G]harbour [G]wall").lines.first()
+        assertEquals(listOf(false, true, false, true), words.repeated.filterIndexed { i, _ -> words.parts[i].chord != null })
+        // In a line of only chords one stays when something stands between them: a bar line, N.C., x2.
+        val bars = ChordPro.parse("[G] [G] | [G] [C] [C]").lines.first()
+        assertEquals(listOf(false, true, false, false, true), bars.repeated.filterIndexed { i, _ -> bars.parts[i].chord != null })
+    }
+
     @Test fun noChordMarksAreNotTheSongsChords() {
         // [N.C.] and [x2] stay on the sheet, but are not counted, and don't set the home key.
         assertEquals(listOf("C", "Dm"), ChordPro.parse("[C]Een [N.C.]twee [Dm]drie [x2]").chords)

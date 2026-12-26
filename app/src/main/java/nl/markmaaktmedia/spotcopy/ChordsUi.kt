@@ -67,11 +67,6 @@ object Chords {
     var on: Boolean
         get() = shown ?: Store.flag("chords", false).also { shown = it }
         set(v) { shown = v; if (!sample) Store.setFlag("chords", v) }
-    private var plain by mutableStateOf<Boolean?>(null)
-    /** Every chord as its plain chord (Ultimate Guitar's Simplify), on this phone; the sheet itself stays as written. */
-    var simple: Boolean
-        get() = plain ?: Store.flag("chordsSimple", false).also { plain = it }
-        set(v) { plain = v; Store.setFlag("chordsSimple", v) }
     private var green by mutableStateOf<Boolean?>(null)
     /** Every chord in Spotify's green; off (the default) the chords have the words' colour and the line playing now is green. */
     var allGreen: Boolean
@@ -214,8 +209,8 @@ object Chords {
         return PlayStates.merge(listOfNotNull(plays[key]?.let { mapOf(key to it) }, sharedPlays[key]?.let { mapOf(key to it) }))[key]
     }
 
-    private fun setPlay(item: Item, capo: Int?, transpose: Int) {
-        plays[songKey(item)] = PlayStates.State(capo, transpose, maxOf(System.currentTimeMillis(), (play(item)?.changed ?: 0) + 1))
+    private fun setPlay(item: Item, capo: Int?, transpose: Int, simplify: Boolean = simple(item)) {
+        plays[songKey(item)] = PlayStates.State(capo, transpose, maxOf(System.currentTimeMillis(), (play(item)?.changed ?: 0) + 1), simplify)
         writePlays()
     }
 
@@ -333,6 +328,12 @@ object Chords {
     fun shift(item: Item) = play(item)?.transpose ?: 0
     fun setCapo(item: Item, v: Int) = setPlay(item, v.coerceIn(0, 11), shift(item))
     fun setShift(item: Item, v: Int) = setPlay(item, play(item)?.capo, v.coerceIn(-11, 11))
+    /**
+     * Every chord of this song as its plain chord (Ultimate Guitar's Simplify), kept per song with its capo and
+     * transposition (Mark, 2026-12-26: "per nummer"); off by default. The sheet itself stays as written.
+     */
+    fun simple(item: Item) = play(item)?.simplify ?: false
+    fun setSimple(item: Item, v: Boolean) = setPlay(item, play(item)?.capo, shift(item), v)
     /** Which way of playing a chord was picked last (its place in ChordShapes.voicings), remembered on this phone. */
     fun variant(chord: String): Int {
         val shape = variants[chord] ?: return 0
@@ -351,7 +352,7 @@ object Chords {
     }
 
     /** The chords to play for a song, with its capo and transposition. */
-    fun shapes(item: Item): ChordSheet? = sheet(item)?.let { it.shapes(capo(item, it), shift(item)) }?.let { if (simple) it.simplified() else it }
+    fun shapes(item: Item): ChordSheet? = sheet(item)?.let { it.shapes(capo(item, it), shift(item)) }?.let { if (simple(item)) it.simplified() else it }
 
     /** One line of an import's list: the file, the song it went with, or why not (and the kept file, to link by hand). */
     data class ImportRow(val file: String, val song: String? = null, val problem: String? = null, val savedRef: String? = null)
@@ -576,7 +577,7 @@ fun ChordList(timeline: ChordTimeline, dim: Color, atMs: Long, textEnd: androidx
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Color, modifier: Modifier, playing: Boolean = false, tappable: Boolean = true, unfold: () -> Float = { 1f }) {
+private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Color, modifier: Modifier, playing: Boolean = false, tappable: Boolean = true, unfold: () -> Float = { 1f }, asWritten: Boolean = false) {
     val text by animateColorAsState(if (now) Color.White else dim, tween(160), label = "chordline")
     // By default the chords have the words' colour and the line playing now has them green; or all green (Settings).
     val chord by animateColorAsState(
@@ -584,7 +585,9 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
         tween(160), label = "chord",
     )
     // A tap on a chord shows how to play it.
-    fun Modifier.card(name: String) = if (tappable) this.tap { Chords.card = name } else this
+    fun Modifier.card(name: String) = if (tappable && name.isNotEmpty()) this.tap { Chords.card = name } else this
+    // The same chord right after itself shows once (Mark, 2026-12-26: "1 keer is goed"); the editor shows the sheet as written.
+    val repeated = if (asWritten) List(line.parts.size) { false } else line.repeated
     val style = TextStyle(fontFamily = Sans, fontWeight = Bold, textGeometricTransform = narrow)
     when (line.kind) {
         ChordKind.Section -> androidx.compose.material3.Text(
@@ -598,9 +601,9 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
             else TabBlock(line.text, text, modifier.padding(bottom = if (line.text.contains('\n')) 10.dp else 2.dp))
         }
         ChordKind.Chords -> FlowRow(modifier.opening(unfold).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), itemVerticalAlignment = Alignment.Bottom) {
-            line.parts.forEach { p ->
+            line.parts.forEachIndexed { i, p ->
                 // Other names (Simplify, Transpose, Capo) fade into each other.
-                p.chord?.let { name -> androidx.compose.animation.Crossfade(name, Modifier.card(name), tween(240), label = "chordname") { n -> androidx.compose.material3.Text(n, color = chord, fontSize = 16.sp, style = style) } }
+                p.chord?.takeUnless { repeated[i] }?.let { name -> androidx.compose.animation.Crossfade(name, Modifier.card(name), tween(240), label = "chordname") { n -> androidx.compose.material3.Text(n, color = chord, fontSize = 16.sp, style = style) } }
                 // Repeats and bar lines don't show as words: the repeat comes small after the last chord.
                 p.text.trim().takeIf { it.isNotEmpty() && !ChordLine.onlyMarks(it) }?.let { androidx.compose.material3.Text(it, color = text, fontSize = 16.sp, style = style) }
             }
@@ -614,7 +617,9 @@ private fun ChordRowView(line: ChordLine, now: Boolean, sung: Boolean, dim: Colo
             // 2026-11-30) and it never wraps anew when it is played (Mark, 2026-12-13).
             val wordSize = LYRIC_SIZE
             FlowRow(modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.5.dp)) {
-                chordWords(line.parts).forEach { word ->
+                // A repeated chord leaves its word cut where it falls, with no name over it, so the words stand where they
+                // stood with Simplify off.
+                chordWords(line.parts.mapIndexed { i, p -> if (repeated[i]) p.copy(chord = "") else p }).forEach { word ->
                     Row {
                         word.forEach { piece ->
                             Column {
@@ -828,7 +833,7 @@ fun AddChordsPage(item: Item, onClose: () -> Unit) {
             }
             Box(Modifier.fillMaxWidth().weight(1.1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-                    ChordTimeline.untimed(sheet).rows.forEach { row -> ChordRowView(row.line, true, false, C.sub, Modifier.padding(horizontal = 12.dp), tappable = false) }
+                    ChordTimeline.untimed(sheet).rows.forEach { row -> ChordRowView(row.line, true, false, C.sub, Modifier.padding(horizontal = 12.dp), tappable = false, asWritten = true) }
                 }
             }
         }
@@ -1023,7 +1028,7 @@ fun ChordHistoryPage(item: Item, onClose: () -> Unit) {
         } else {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().weight(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A1A))) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-                    text?.let { t -> ChordTimeline.untimed(ChordPro.parse(t)).rows.forEach { row -> ChordRowView(row.line, true, false, C.sub, Modifier.padding(horizontal = 12.dp), tappable = false) } }
+                    text?.let { t -> ChordTimeline.untimed(ChordPro.parse(t)).rows.forEach { row -> ChordRowView(row.line, true, false, C.sub, Modifier.padding(horizontal = 12.dp), tappable = false, asWritten = true) } }
                 }
             }
         }
