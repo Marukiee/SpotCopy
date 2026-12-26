@@ -10,8 +10,11 @@ package nl.markmaaktmedia.spotcopy
  * get a time between their neighbours. Without synced lyrics the sheet is shown as it is, untimed.
  */
 data class ChordTimeline(val rows: List<Row>, val synced: Boolean, val matched: Int = 0, val sung: Int = 0) {
-    /** [ms]: when the line starts; null for part names, blank lines and every line of an untimed sheet. */
-    data class Row(val line: ChordLine, val ms: Long? = null, val estimated: Boolean = false)
+    /**
+     * [ms]: when the line starts; null for part names, blank lines and every line of an untimed sheet. [joins]: the second
+     * of two sheet lines for one sung line, the rest of the line before it, not a line of its own.
+     */
+    data class Row(val line: ChordLine, val ms: Long? = null, val estimated: Boolean = false, val joins: Boolean = false)
 
     /** The row played at a moment: the last timed row that has started. -1 before the first and for an untimed sheet. */
     fun index(atMs: Long): Int {
@@ -37,9 +40,12 @@ data class ChordTimeline(val rows: List<Row>, val synced: Boolean, val matched: 
             val b = sung.map { foldWords(it.text) }
             val lineFor = HashMap<Int, Int>()
             val sharesPrevious = HashSet<Int>()
+            // The second of two sheet lines for one sung line, by the first (a last word put on a line of its own).
+            val restOf = HashMap<Int, Int>()
             for (p in align(a, b)) {
                 lineFor[p.b] = sheetIndex[p.a]
                 if (p.bCount == 2) sharesPrevious += p.b + 1
+                if (p.aCount == 2) restOf[sheetIndex[p.a]] = sheetIndex[p.a + 1]
             }
             // A sung line without a place in order may still be in the sheet elsewhere: a chorus written once, or a part the
             // sheet puts in another order. Those sheet lines are shown where they are sung, not also in their own place.
@@ -67,6 +73,13 @@ data class ChordTimeline(val rows: List<Row>, val synced: Boolean, val matched: 
                     catchUp(s)
                     rows += Row(sheet.lines[s], entry.ms)
                     next = s + 1
+                    // Its rest right after it, marked as such, so it goes with this sung line and is not shown again on its
+                    // own (Flemming, Paracetamollen: its last word on a line of its own came twice; Mark, 2026-12-26).
+                    restOf[s]?.let { rest ->
+                        catchUp(rest)
+                        rows += Row(sheet.lines[rest], joins = true)
+                        next = rest + 1
+                    }
                 } else if (source != null) {
                     // Under its part's name when it is the part's first line.
                     val head = (source - 1 downTo 0).firstOrNull { sheet.lines[it].kind != ChordKind.Blank }

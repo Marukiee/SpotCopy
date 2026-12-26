@@ -37,6 +37,37 @@ class ChordLyricsTest {
         assertEquals(listOf("G@Slow"), c.on(2, words.lines[2].text))
     }
 
+    @Test fun aLongLineFromTheLineBeforeWithItsLastWordOnALineOfItsOwn() {
+        // Flemming, Paracetamollen (Mark, 2026-12-26): the sheet line starts at the end of the lyric line before it and
+        // leaves its last word for a line of its own. Each chord on its own word, and the word not shown twice.
+        val words = lrc("Paper boats along the harbour wall and neon fading into blue", "Slow down, the road will wait for us tonight, my love", "Your coat still on the chair")
+        val c = make("[Am]Paper boats along the harbour wall\nAnd neon [F]fading into blue, slow down, the road will [C]wait for us tonight, my\nLove\n[G]Your coat still on the chair", words)
+        assertEquals(listOf("Am@Paper", "F@fading"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("C@wait"), c.on(1, words.lines[1].text))
+        assertTrue(c[1]!!.before.isEmpty() && c[2]!!.before.isEmpty())
+    }
+
+    @Test fun aFirstWordOnALineOfItsOwn() {
+        val words = lrc("Your coat still on the chair", "Where did the summer go, the harbour lights are out")
+        val c = make("[G]Your coat still on the chair\n[C]Where\nDid the [Am]summer go\nThe harbour [F]lights are out", words)
+        assertEquals(listOf("C@Where", "Am@summer", "F@lights"), c.on(1, words.lines[1].text))
+        assertTrue(c[1]!!.before.isEmpty())
+    }
+
+    @Test fun oneSheetLineForTwoLyricLinesAroundAPause() {
+        val words = lrc("Paper boats along the harbour wall", "", "Neon fading into blue")
+        val c = make("[Am]Paper boats along the harbour wall, [F]neon fading into [C]blue", words)
+        assertEquals(listOf("Am@Paper"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("F@Neon", "C@blue"), c.on(2, words.lines[2].text))
+    }
+
+    @Test fun theSameWordsStayWithTheirOwnLine() {
+        val words = lrc("Slow down, slow down", "Slow down, the road will wait")
+        val c = make("[C]Slow down, slow [G]down\n[Am]Slow down, the road will [F]wait", words)
+        assertEquals(listOf("C@Slow", "G@down"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("Am@Slow", "F@wait"), c.on(1, words.lines[1].text))
+    }
+
     @Test fun twoSheetLinesForOneLyricLine() {
         val words = lrc("Slow down, the road will wait", "Stay a little longer")
         val c = make("[C]Slow down\nthe [G]road will wait\n[F]Stay a little [C]longer", words)
