@@ -140,5 +140,8 @@ class ChordLibraryTest {
         assertEquals(1, Regex("simplify").findAll(simple).count())
         assertEquals(PlayStates.State(2, 0, 7, simplify = true), PlayStates.decode(simple)["a|b"])
         assertEquals(false, PlayStates.decode(simple)["c|d"]!!.simplify)
+        // Only Simplify on, the sheet's own capo and no transposition: kept through writing, reading and merging.
+        val plain = PlayStates.State(null, 0, 9, simplify = true)
+        assertEquals(plain, PlayStates.merge(listOf(PlayStates.decode(PlayStates.encode(mapOf("e|f" to plain), "X")), mapOf("e|f" to PlayStates.State(null, 0, 3))))["e|f"])
     }
 }

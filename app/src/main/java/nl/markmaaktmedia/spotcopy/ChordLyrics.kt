@@ -46,6 +46,8 @@ data class ChordLyrics(
             val hasWords = lyric.map { foldWords(it.text).isNotEmpty() }
             val taken = BooleanArray(lyric.size)
             val sheetFor = Array(lyric.size) { mutableListOf<ChordLine>() }
+            // Whether a lyric line has a line of the sheet of its own (not only its own words the timeline gave it).
+            val own = BooleanArray(lyric.size)
             val before = Array(lyric.size) { mutableListOf<Extra>() }
             val pending = mutableListOf<Extra>()
             var last = -1
@@ -76,6 +78,7 @@ data class ChordLyrics(
                         before[j] += pending
                         pending.clear()
                         sheetFor[j] += lead + line
+                        if (!row.lyricsOnly) own[j] = true
                         taken[j] = true
                         last = j
                     }
@@ -84,7 +87,7 @@ data class ChordLyrics(
                     // line before: the part name then stands before the next lyric line), or a line only the sheet has, shown
                     // as an extra row.
                     line.kind == ChordKind.Words && last >= 0 && pending.all { it.kind == ChordKind.Section } &&
-                        (row.joins || continues(sheetFor[last], line, reach(last))) -> sheetFor[last] += line
+                        (row.joins || continues(sheetFor[last], line, reach(last))) -> { sheetFor[last] += line; own[last] = true }
                     else -> pending += Extra(line, row.ms)
                 }
             }
@@ -127,6 +130,7 @@ data class ChordLyrics(
                         } else {
                             target.forEach { sheetFor[it].clear() }
                             sheetFor[target.first()] += sheet
+                            own[target.first()] = true
                         }
                     }
                 }
@@ -150,7 +154,10 @@ data class ChordLyrics(
             val run = mutableListOf<Int>()
             fun flush() {
                 if (run.any { i -> sheetFor[i].any { it.chords.isNotEmpty() } }) {
-                    val placed = place(run.map { sheetFor[it] }, run.map { lyric[it].text })
+                    val placed = place(
+                        run.map { sheetFor[it] }, run.map { lyric[it].text }, run.map { own[it] },
+                        run.mapIndexed { n, i -> n == 0 || (run[n - 1] + 1 until i).any { !hasWords[it] } },
+                    )
                     run.forEachIndexed { n, i -> out[i] = out[i].copy(chords = placed[n]) }
                 }
                 run.clear()
@@ -363,9 +370,10 @@ data class ChordLyrics(
          * moved onto those lines: all the sheet's words matched in order to all the lyric words, a word best to one of its
          * own lyric line, else to one of the line before or after it that that line's own sheet lines leave over (the sheet
          * and the lyrics break the lines in other places). A chord goes to the same letter of its word; a word without a
-         * match goes with its nearest matched neighbour's place. One list of chords per text.
+         * match goes with its nearest matched neighbour's place. One list of chords per text. [own]: whether a text has a line
+         * of the sheet of its own (not only its own words); [pause]: whether a pause comes before it.
          */
-        private fun place(groups: List<List<ChordLine>>, texts: List<String>): List<List<Placed>> {
+        private fun place(groups: List<List<ChordLine>>, texts: List<String>, own: List<Boolean> = texts.map { true }, pause: List<Boolean> = texts.map { true }): List<List<Placed>> {
             val a = mutableListOf<SheetWord>()
             val home = mutableListOf<Int>()
             groups.forEachIndexed { g, group -> val words = sheetWords(group); a += words; repeat(words.size) { home += g } }
@@ -401,6 +409,9 @@ data class ChordLyrics(
                     else -> j++
                 }
             }
+            // Two or more chords a sheet line plays after its last word: the lyric line they went to, where, and their places
+            // in its list.
+            val loose = mutableListOf<Triple<Int, Int, List<Int>>>()
             for (s in 0 until n) {
                 val word = a[s]
                 if (word.chords.isEmpty()) continue
@@ -424,16 +435,45 @@ data class ChordLyrics(
                 }
                 val lw = b[target]
                 val length = lw.end - lw.start
+                val after = mutableListOf<Int>()
                 for ((letter, chord) in word.chords) {
                     val at = when {
                         letter >= word.length -> lw.end
                         exact -> lw.start + letter.coerceAtMost(length - 1)
                         else -> lw.start
                     }
+                    if (letter >= word.length) after += result[lw.line].size
                     result[lw.line] += Placed(at, chord, exact)
                 }
+                if (after.size >= 2) loose += Triple(lw.line, lw.end, after)
             }
-            return result.map { list -> list.sortedBy { it.at } }
+            // Those chords play over what is sung after that word: the rest of its line and the sung lines right after it that
+            // the sheet doesn't have (the oh's after a chorus, an echo, an ad-lib). With such lines after it they go there, in
+            // order, evenly over the words, onto no more of those lines than there are chords, and several on one word over its
+            // sounds (oh-oh-oh-oh); without them they stay, and so they do when the sheet goes on on that line (Smallpools,
+            // Lovetap!; Mark, 2026-12-26).
+            // The lyric words a word of the sheet itself went to (not the words the timeline gave a line it doesn't have).
+            val sheetWord = BooleanArray(m)
+            for (s in 0 until n) if (match[s] >= 0 && own[home[s]]) sheetWord[match[s]] = true
+            val drop = texts.map { mutableSetOf<Int>() }
+            val added = texts.map { mutableListOf<Placed>() }
+            for ((line, at, places) in loose) {
+                if (b.indices.any { sheetWord[it] && b[it].line == line && b[it].start >= at }) continue
+                if (result[line].indices.any { it !in places && result[line][it].at > at }) continue
+                val lines = (line + 1 until texts.size)
+                    .takeWhile { t -> !pause[t] && !own[t] && result[t].isEmpty() && added[t].isEmpty() && b.indices.none { sheetWord[it] && b[it].line == t } }
+                    .take(places.size)
+                if (lines.isEmpty()) continue
+                val words = b.filter { (it.line == line && it.start >= at) || it.line in lines }
+                drop[line] += places
+                places.indices.groupBy { k -> k * words.size / places.size }.forEach { (w, ks) ->
+                    val word = words[w]
+                    val text = texts[word.line].substring(word.start, word.end)
+                    val sounds = listOf(0) + (1 until text.length).filter { text[it - 1] == '-' && text[it].isLetter() }
+                    ks.forEachIndexed { j, k -> added[word.line] += Placed(word.start + sounds[j * sounds.size / ks.size], result[line][places[k]].chord, exact = false) }
+                }
+            }
+            return result.mapIndexed { l, list -> (list.filterIndexed { k, _ -> k !in drop[l] } + added[l]).sortedBy { it.at } }
         }
     }
 }

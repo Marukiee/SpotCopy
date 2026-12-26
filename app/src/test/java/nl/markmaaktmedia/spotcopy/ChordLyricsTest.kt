@@ -83,6 +83,34 @@ class ChordLyricsTest {
         assertTrue(c.lines.none { l -> l.before.any { it.kind == ChordKind.Words } })
     }
 
+    @Test fun chordsAfterTheLastWordGoOverTheSoundsSungThen() {
+        // Smallpools, Lovetap! (Mark, 2026-12-26): chords the sheet writes after a line's last word go over what is sung then,
+        // the rest of the line and the line after it that the sheet doesn't have; several on one word over its sounds.
+        val words = lrc("Paper boats along the harbour wall, la-la-la", "La-la-la-la", "Lanterns drifting over snow")
+        val c = make("[C]Paper boats along the harbour [G]wall [Am] [F] [Am]\n[F]Lanterns drifting over [C]snow", words)
+        assertEquals(listOf("C@Paper", "G@wall,", "Am@la-la-la", "F@la-la"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("Am@La-la-la-la"), c.on(1, words.lines[1].text))
+        assertEquals(listOf("F@Lanterns", "C@snow"), c.on(2, words.lines[2].text))
+    }
+
+    @Test fun chordsAfterTheLastWordStayWithoutALineRightAfterThatTheSheetLacks() {
+        val stay = listOf("C@Paper", "G@wall,", "Am@end", "F@end", "Am@end")
+        // A pause before the next sung line.
+        val paused = lrc("Paper boats along the harbour wall, la-la-la", "", "La-la-la-la", "Lanterns drifting over snow")
+        val a = make("[C]Paper boats along the harbour [G]wall [Am] [F] [Am]\n[F]Lanterns drifting over [C]snow", paused)
+        assertEquals(stay, a.on(0, paused.lines[0].text))
+        assertTrue(a[2]!!.chords.isEmpty())
+        // The next line is in the sheet, without chords.
+        val words = lrc("Paper boats along the harbour wall, la-la-la", "La-la-la-la", "Lanterns drifting over snow")
+        val b = make("[C]Paper boats along the harbour [G]wall [Am] [F] [Am]\nLa-la-la-la\n[F]Lanterns drifting over [C]snow", words)
+        assertEquals(stay, b.on(0, words.lines[0].text))
+        assertTrue(b[1]!!.chords.isEmpty())
+        // Only one chord after the last word.
+        val c = make("[C]Paper boats along the harbour [G]wall [Am]\n[F]Lanterns drifting over [C]snow", words)
+        assertEquals(listOf("C@Paper", "G@wall,", "Am@end"), c.on(0, words.lines[0].text))
+        assertTrue(c[1]!!.chords.isEmpty())
+    }
+
     @Test fun otherWordsBesideALineWithoutChordsStay() {
         val words = lrc("Paper boats along the harbour wall", "Neon fading into blue", "Slow down")
         val c = make("[Am]Paper boats along the harbour wall\n[F]Coffee in a paper cup\n[G]Slow down", words)

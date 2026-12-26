@@ -12,9 +12,10 @@ package nl.markmaaktmedia.spotcopy
 data class ChordTimeline(val rows: List<Row>, val synced: Boolean, val matched: Int = 0, val sung: Int = 0) {
     /**
      * [ms]: when the line starts; null for part names, blank lines and every line of an untimed sheet. [joins]: the second
-     * of two sheet lines for one sung line, the rest of the line before it, not a line of its own.
+     * of two sheet lines for one sung line, the rest of the line before it, not a line of its own. [lyricsOnly]: a sung line
+     * the sheet doesn't have, its own words without chords.
      */
-    data class Row(val line: ChordLine, val ms: Long? = null, val estimated: Boolean = false, val joins: Boolean = false)
+    data class Row(val line: ChordLine, val ms: Long? = null, val estimated: Boolean = false, val joins: Boolean = false, val lyricsOnly: Boolean = false)
 
     /** The row played at a moment: the last timed row that has started. -1 before the first and for an untimed sheet. */
     fun index(atMs: Long): Int {
@@ -90,7 +91,7 @@ data class ChordTimeline(val rows: List<Row>, val synced: Boolean, val matched: 
                     rows += Row(sheet.lines[source], entry.ms)
                 } else {
                     // Only in the lyrics (an ad-lib, a part the sheet leaves out): the words at their time, without chords.
-                    rows += Row(ChordLine.words(ChordPart(text = entry.text)), entry.ms)
+                    rows += Row(ChordLine.words(ChordPart(text = entry.text)), entry.ms, lyricsOnly = true)
                 }
             }
             catchUp(sheet.lines.size)
