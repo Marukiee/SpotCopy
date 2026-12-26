@@ -123,8 +123,11 @@ public struct ChordLyrics: Equatable, Sendable {
                 sheetFor[j] += lead + [line]
                 taken[j] = true
                 last = j
-            } else if line.kind == .words, last >= 0, pending.isEmpty, row.joins || continues(sheetFor[last], line, reach(last)) {
-                // The rest of the lyric line before it (the sheet broke one lyric line in two).
+            } else if line.kind == .words, last >= 0, pending.allSatisfy({ $0.kind == .section }),
+                      row.joins || continues(sheetFor[last], line, reach(last)) {
+                // The rest of the lyric line before it (the sheet broke one lyric line in two). Also across a part name:
+                // a part the sheet starts with words the lyrics still sing at the end of the line before (a pickup);
+                // the part name then stands before the next lyric line.
                 sheetFor[last].append(line)
             } else {
                 // A part name, a line of only chords, tab, or a line only the sheet has: an extra row.

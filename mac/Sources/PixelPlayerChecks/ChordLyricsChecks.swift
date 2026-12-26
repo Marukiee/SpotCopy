@@ -84,6 +84,15 @@ func chordLyricsChecks() {
     check(on(c12, 0, w12.lines[0].text) == ["C@Slow", "G@down"], "each line keeps its own words")
     check(on(c12, 1, w12.lines[1].text) == ["Am@Slow", "F@wait"], "also when they are the same words")
 
+    // The sheet starts the chorus with words the lyrics sing at the end of the verse's last line.
+    let w13 = lrc(["The kettle sings on the stove and the morning will", "Open slowly", "Bread and honey"])
+    let c13 = make("{comment: Verse}\n[C]The kettle sings on the [G]stove\n\n{comment: Chorus}\n[Am]And the morning will\n[F]Open slowly\n[C]Bread and honey", w13)
+    check(on(c13, 0, w13.lines[0].text) == ["C@The", "G@stove", "Am@and"], "a part that starts at the end of the line before")
+    check(on(c13, 1, w13.lines[1].text) == ["F@Open"], "the next line keeps its own chords")
+    let before13 = c13?[1]?.before ?? []
+    check(before13.allSatisfy { $0.kind != .words } && before13.contains { $0.kind == .section },
+          "no doubled row, the part name before the next line")
+
     // Part names and lines of only chords come between the lines.
     let w5 = lrc(["Your coat still on the chair", "Stay a little longer"])
     let c5 = make("{comment: Intro}\n[G] [D] [Em]\n\n{comment: Verse}\n[Am]Your coat still on the [F]chair\n\n{comment: Chorus}\n[C]Stay a little [G]longer\n{comment: Outro}\n[G] [D]", w5)
