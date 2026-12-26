@@ -78,8 +78,11 @@ data class ChordLyrics(
                         last = j
                     }
                     // A sheet line without a time of its own: the rest of the line before it (the sheet broke one lyric line in
-                    // two), or a line only the sheet has, shown as an extra row.
-                    line.kind == ChordKind.Words && last >= 0 && pending.isEmpty() && (row.joins || continues(sheetFor[last], line, reach(last))) -> sheetFor[last] += line
+                    // two), also across a part name (a part the sheet starts with words the lyrics still sing at the end of the
+                    // line before: the part name then stands before the next lyric line), or a line only the sheet has, shown
+                    // as an extra row.
+                    line.kind == ChordKind.Words && last >= 0 && pending.all { it.kind == ChordKind.Section } &&
+                        (row.joins || continues(sheetFor[last], line, reach(last))) -> sheetFor[last] += line
                     else -> pending += Extra(line, row.ms)
                 }
             }

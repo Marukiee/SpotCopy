@@ -61,6 +61,16 @@ class ChordLyricsTest {
         assertEquals(listOf("F@Neon", "C@blue"), c.on(2, words.lines[2].text))
     }
 
+    @Test fun aPartThatStartsAtTheEndOfTheLineBefore() {
+        // The sheet starts the chorus with words the lyrics sing at the end of the verse's last line.
+        val words = lrc("The kettle sings on the stove and the morning will", "Open slowly", "Bread and honey")
+        val c = make("{comment: Verse}\n[C]The kettle sings on the [G]stove\n\n{comment: Chorus}\n[Am]And the morning will\n[F]Open slowly\n[C]Bread and honey", words)
+        assertEquals(listOf("C@The", "G@stove", "Am@and"), c.on(0, words.lines[0].text))
+        assertEquals(listOf("F@Open"), c.on(1, words.lines[1].text))
+        assertTrue(c[1]!!.before.none { it.kind == ChordKind.Words })
+        assertTrue(c[1]!!.before.any { it.kind == ChordKind.Section })
+    }
+
     @Test fun theSameWordsStayWithTheirOwnLine() {
         val words = lrc("Slow down, slow down", "Slow down, the road will wait")
         val c = make("[C]Slow down, slow [G]down\n[Am]Slow down, the road will [F]wait", words)
