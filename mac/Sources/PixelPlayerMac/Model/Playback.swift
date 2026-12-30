@@ -313,6 +313,7 @@ final class Playback {
     // MARK: Media keys and Control Center
 
     private func setUpRemoteCommands() {
+        OutsideControl.shared.start()
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { _ in MainActor.assumeIsolated { PlayerModel.shared.setPlaying(true) }; return .success }
         center.pauseCommand.addTarget { _ in MainActor.assumeIsolated { PlayerModel.shared.setPlaying(false) }; return .success }
@@ -379,6 +380,7 @@ final class Playback {
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = model.isPlaying ? .playing : .paused
+        OutsideControl.shared.announce()
     }
 
     /// The queue for macOS Now Playing (Mark, 2026-12-10: "up next" in the notch): the last songs played, the one that
