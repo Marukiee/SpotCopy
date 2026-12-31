@@ -84,6 +84,8 @@ public enum SonosEvent: Sendable, Equatable {
     /// when it ended with a pause, unmute `SonosTiming.unmuteAfterPause` later so the pause reaches the sink.
     case session(SonosSessionState?)
     case message(SonosMessage)
+    /// For the log only.
+    case note(String)
 }
 
 /// How far the speaker is ahead of the local player. The speaker only reports whole seconds, so one reading puts the
@@ -182,6 +184,14 @@ public actor SonosController {
         var appendTask: Task<Void, Never>?
         /// Songs still go onto the speaker one by one: its queue is not ours to compare yet.
         var appending = false
+        /// The speaker put a song at the end although another place was asked.
+        var ignoresPlaces = false
+        var lastQueueEditAt = 0
+        /// A song put in front of the next one near the end of `current`: the speaker may have loaded the one after it.
+        var lateNext: (current: String, next: String)?
+        /// The last poll saw it play.
+        var wasPlaying = false
+        var lastRescueAt = 0
 
         init(group: SonosGroup) { self.group = group }
     }
@@ -795,11 +805,26 @@ public actor SonosController {
             if media == s.group.queueURI && s.queue.indices.contains(index) {
                 if s.queue[index].mediaID != current.mediaID {
                     let found = Self.nearestIndex(of: current.mediaID, in: s.queue.map(\.mediaID), around: index)
+                    if !jump, found >= 0, index == found + 1, Self.left(localState) <= SonosTiming.driftLimit,
+                       now() - s.lastTrackCommandAt > SonosTiming.trackCommandGrace {
+                        // The speaker went on by itself a moment ago and the poll hasn't seen it yet. Going back would
+                        // play the end of the old song again: the local player goes along instead.
+                        if localState.upcoming.first?.id == s.queue[index].mediaID {
+                            await local.sonosMove(toItemID: s.queue[index].mediaID, positionMs: SonosSoapClient.hmsToMs(position["RelTime"]))
+                            scheduleSync(s, jump: false)
+                        } else if await local.sonosSkipToNext() {
+                            scheduleSync(s, jump: true)
+                        }
+                        return
+                    }
                     if found >= 0 {
                         s.lastTrackCommandAt = now()
                         try await avt(s, "Seek", [("Unit", "TRACK_NR"), ("Target", "\(found + 1)")])
                         index = found
-                        if localState.positionMs > SonosTiming.seekMinimum { try await seekSonos(s, localState.positionMs) }
+                        if localState.positionMs > SonosTiming.seekMinimum {
+                            // Some speakers refuse a time seek while stopped; it follows on the next play then.
+                            do { try await seekSonos(s, localState.positionMs) } catch let error as SonosError where error.upnpCode != nil { s.alignOnPlay = true }
+                        }
                     } else {
                         index = -1
                     }
@@ -809,7 +834,7 @@ public actor SonosController {
                 }
                 if index >= 0 {
                     try await applyPlayState(s)
-                    try await replaceUpcoming(s, index: index, wanted: upcoming)
+                    try await replaceUpcoming(s, index: index, wanted: upcoming, localState: localState)
                     return
                 }
             }
@@ -824,7 +849,7 @@ public actor SonosController {
         try await avt(s, "RemoveAllTracksFromQueue")
         s.queue.removeAll()
         do {
-            try await addToQueue(s, current)
+            try await addToQueue(s, current, at: 0)
         } catch is SonosError where SonosTracks.isSpotify(current.uri) {
             // Like the phone: say why, and go on with the next song instead of stopping.
             emit(.message(.spotifyRefused(title: localState.current.title)))
@@ -853,7 +878,7 @@ public actor SonosController {
             // Some speakers refuse a time seek before playing; align on the next play then.
             s.alignOnPlay = localAt > SonosTiming.seekMinimum && !preSeeked
         }
-        try await appendTracks(s, upcoming)
+        try await run(s, upcoming.indices.map { .insert(at: $0) }, base: s.queue.count, wanted: upcoming)
     }
 
     /// Spotify Connect grabs a speaker back half a second after losing it, also when it was on pause, unless it got a
@@ -908,58 +933,95 @@ public actor SonosController {
         s.lastTrackCommandAt = now()
     }
 
-    private func replaceUpcoming(_ s: ActiveSession, index: Int, wanted: [SonosQueuedTrack]) async throws {
-        let existing = s.queue[(index + 1)...].map(\.mediaID)
-        var same = 0
-        while same < existing.count && same < wanted.count && existing[same] == wanted[same].mediaID { same += 1 }
-        if same == existing.count && same == wanted.count { return }
-        if same < existing.count {
-            try await avt(s, "RemoveTrackRangeFromQueue",
-                          [("UpdateID", "0"), ("StartingIndex", "\(index + 2 + same)"), ("NumberOfTracks", "\(existing.count - same)")])
-            s.queue.removeSubrange((index + 1 + same)...)
+    /// Changes only what differs in the songs after the current one, so the speaker always has a song to go on with.
+    private func replaceUpcoming(_ s: ActiveSession, index: Int, wanted: [SonosQueuedTrack], localState: SonosLocalSnapshot) async throws {
+        let existing = s.queue[(index + 1)...].map(\.mediaID), ids = wanted.map(\.mediaID)
+        let steps = s.ignoresPlaces ? SonosQueue.tailSteps(from: existing, to: ids) : SonosQueue.steps(from: existing, to: ids)
+        if steps.isEmpty { return }
+        let left = Self.left(localState)
+        if steps.contains(.insert(at: 0)), !existing.isEmpty, left <= SonosTiming.lateInsert {
+            s.lateNext = (localState.current.id, ids[0])
         }
-        try await appendTracks(s, Array(wanted.dropFirst(same)))
+        let added = steps.count { if case .insert = $0 { true } else { false } }
+        emit(.note("queue on the speaker: \(added) added, \(existing.count + added - ids.count) taken off, "
+                   + "at \(localState.positionMs / 1000) of \(localState.current.durationMs / 1000) s"))
+        s.lastQueueEditAt = now()
+        try await run(s, steps, base: index + 1, wanted: wanted)
+        s.lastQueueEditAt = now()
     }
 
-    /// Adds the next two songs right away and the rest in the background, one per turn of the lock.
-    private func appendTracks(_ s: ActiveSession, _ tracks: [SonosQueuedTrack]) async throws {
-        for track in tracks.prefix(2) { try await addOrLeaveOut(s, track) }
-        let rest = Array(tracks.dropFirst(2))
-        if rest.isEmpty { return }
+    /// Carries out the steps: what goes off and the first two songs right away, the rest in the background, one per turn
+    /// of the lock. `base` is where the upcoming songs start in our copy of the queue.
+    private func run(_ s: ActiveSession, _ steps: [SonosQueueStep], base: Int, wanted: [SonosQueuedTrack]) async throws {
+        // Songs the speaker refused: everything after them sits one place earlier.
+        var refused = 0
+        var added = 0
+        for (number, step) in steps.enumerated() {
+            switch step {
+            case let .remove(at, count):
+                let place = base + at - refused
+                try await avt(s, "RemoveTrackRangeFromQueue",
+                              [("UpdateID", "0"), ("StartingIndex", "\(place + 1)"), ("NumberOfTracks", "\(count)")])
+                s.queue.removeSubrange(place..<(place + count))
+            case let .insert(at):
+                // What goes off always comes before the second song that goes on, so only songs to add are left here.
+                if added == 2 { return addLater(s, Array(steps[number...]), base: base - refused, wanted: wanted) }
+                added += 1
+                if try await !addOrLeaveOut(s, wanted[at], at: base + at - refused) { refused += 1 }
+            }
+        }
+    }
+
+    private func addLater(_ s: ActiveSession, _ steps: [SonosQueueStep], base: Int, wanted: [SonosQueuedTrack]) {
         s.appending = true
         s.appendTask = Task {
             defer { s.appending = false }
-            for track in rest {
+            var refused = 0
+            for case let .insert(at) in steps {
                 if Task.isCancelled || active !== s { break }
-                let ok = await withLock { () -> Bool in
+                let place = base + at - refused
+                let taken = await withLock { () -> Bool? in
                     // A sync that ran meanwhile cancelled this; on the phone the lock wait itself would throw.
-                    if Task.isCancelled || active !== s { return false }
+                    if Task.isCancelled || active !== s || place > s.queue.count { return nil }
                     do {
-                        try await addOrLeaveOut(s, track)
-                        return true
+                        return try await addOrLeaveOut(s, wanted[at], at: place)
                     } catch {
                         report(error)
-                        return false
+                        return nil
                     }
                 }
-                if !ok { break }
+                guard let taken else { break }
+                if !taken { refused += 1 }
             }
         }
     }
 
     /// A Spotify song the speaker refuses stays out of its queue, so the songs after it still go on (as on the phone).
-    /// When the Mac gets to it, the sync finds it missing and moves on.
-    private func addOrLeaveOut(_ s: ActiveSession, _ track: SonosQueuedTrack) async throws {
+    /// When the Mac gets to it, the sync finds it missing and moves on. False when it was refused.
+    private func addOrLeaveOut(_ s: ActiveSession, _ track: SonosQueuedTrack, at place: Int) async throws -> Bool {
         do {
-            try await addToQueue(s, track)
+            try await addToQueue(s, track, at: place)
+            return true
         } catch is SonosError where SonosTracks.isSpotify(track.uri) {
+            return false
         }
     }
 
-    private func addToQueue(_ s: ActiveSession, _ track: SonosQueuedTrack) async throws {
-        try await avt(s, "AddURIToQueue", [("EnqueuedURI", track.uri), ("EnqueuedURIMetaData", track.metadata),
-                                           ("DesiredFirstTrackNumberEnqueued", "0"), ("EnqueueAsNext", "0")])
-        s.queue.append(track)
+    /// Puts a song at a place in the speaker's queue (counted from 0). At the end Sonos wants 0, else the track number.
+    private func addToQueue(_ s: ActiveSession, _ track: SonosQueuedTrack, at place: Int) async throws {
+        let answer = try await avt(s, "AddURIToQueue", [("EnqueuedURI", track.uri), ("EnqueuedURIMetaData", track.metadata),
+                                                        ("DesiredFirstTrackNumberEnqueued", "\(place < s.queue.count ? place + 1 : 0)"), ("EnqueueAsNext", "0")])
+        let landed = SonosSoapClient.trackIndex(answer["FirstTrackNumberEnqueued"])
+        guard landed != place, (0...s.queue.count).contains(landed) else {
+            s.queue.insert(track, at: place)
+            return
+        }
+        // Somewhere else than asked: our copy follows the speaker, and a new sync goes about it the old way.
+        s.queue.insert(track, at: landed)
+        s.ignoresPlaces = true
+        emit(.note("the speaker put a song at \(landed + 1) instead of \(place + 1)"))
+        scheduleSync(s, jump: false)
+        throw CancellationError()
     }
 
     /// Puts the speaker in the play state the local player is in now, not the one it had when a sync started.
@@ -967,11 +1029,12 @@ public actor SonosController {
         let state = try await avt(s, "GetTransportInfo")["CurrentTransportState"] ?? ""
         s.lastPlayPauseCommandAt = now()
         s.quietForSkips = false
-        let wantPlaying = await local.sonosSnapshot()?.playWhenReady ?? false
-        switch Self.playStateCommand(wantPlaying: wantPlaying, transport: state) {
+        let localState = await local.sonosSnapshot()
+        switch Self.playStateCommand(wantPlaying: localState?.playWhenReady ?? false, transport: state) {
         case "Play"?:
             try await avt(s, "Play", [("Speed", "1")])
-            if s.alignOnPlay { try await alignWithLocal(s) }
+            // A stopped speaker starts the song from the beginning.
+            if s.alignOnPlay || (state == "STOPPED" && (localState?.positionMs ?? 0) >= SonosTiming.seekMinimum) { try await alignWithLocal(s) }
         case "Pause"?:
             try await pauseSonos(s)
         default:
@@ -1066,6 +1129,9 @@ public actor SonosController {
         guard active === s else { return }
         let stallBusy = now() - s.lastTrackCommandAt < SonosTiming.trackCommandGrace || s.syncBusy
         if await handleStalledSpeaker(s, transport: transport, relMs: relMs, index: index, busy: stallBusy) { return }
+        let stopped = s.wasPlaying && transport == "STOPPED"
+        s.wasPlaying = transport == "PLAYING" || transport == "TRANSITIONING"
+        if stopped, await goOnAfterStop(s) { return }
 
         guard s.queue.indices.contains(index) else { return }
         let busy = now() - s.lastTrackCommandAt < SonosTiming.trackCommandGrace || s.syncBusy
@@ -1085,6 +1151,14 @@ public actor SonosController {
         let speakerID = s.queue[index].mediaID
         if localState.current.id != speakerID {
             if busy { return }
+            if let late = s.lateNext, late.current == localState.current.id, late.next == localState.upcoming.first?.id,
+               index > 0, s.queue[index - 1].mediaID == late.next {
+                // The speaker had already loaded the song after the one put in front of it, and passed that one by.
+                s.lateNext = nil
+                emit(.note("the speaker passed by the song added last, going back to it"))
+                if await local.sonosSkipToNext() { scheduleSync(s, jump: true) }
+                return
+            }
             let localIndex = s.queue.firstIndex { $0.mediaID == localState.current.id } ?? -1
             let autoAdvancedRecently = now() - s.lastLocalAutoTransitionAt < SonosTiming.autoAdvanceGrace
             if autoAdvancedRecently && localIndex == index + 1 && transport == "PLAYING" {
@@ -1136,6 +1210,28 @@ public actor SonosController {
         let order = adopted[(index + 1)...].map(\.mediaID)
         s.queue = adopted
         await local.sonosAdoptUpcoming(sent: sent, order: order)
+        return true
+    }
+
+    /// The speaker stopped while nobody asked for it: near the end of a song, or just after a change to its queue, it lost
+    /// the song it was about to play and went to the start of its queue. Without this the app followed it there and stopped
+    /// too. True when the music goes on.
+    private func goOnAfterStop(_ s: ActiveSession) async -> Bool {
+        guard now() - s.lastRescueAt > SonosTiming.rescueInterval, let localState = await local.sonosSnapshot(), active === s,
+              localState.playWhenReady else { return false }
+        let left = Self.left(localState)
+        let edited = now() - s.lastQueueEditAt < SonosTiming.queueEditGrace
+        guard edited || (left <= SonosTiming.songEnd && !localState.upcoming.isEmpty) else { return false }
+        if left <= SonosTiming.songEndNext {
+            // The end of the queue is just that.
+            guard await local.sonosSkipToNext() else { return false }
+            scheduleSync(s, jump: true)
+        } else {
+            s.alignOnPlay = true
+            scheduleSync(s, jump: false)
+        }
+        s.lastRescueAt = now()
+        emit(.note("the speaker stopped by itself with \(left / 1000) s to go\(edited ? ", just after a queue change" : ""): going on"))
         return true
     }
 
@@ -1228,6 +1324,11 @@ public actor SonosController {
             }
             return Int(min(max(value, 0), 100).rounded())
         }
+    }
+
+    /// How much of the current song is left; a lot when its length isn't known.
+    static func left(_ state: SonosLocalSnapshot) -> Int {
+        state.current.durationMs > 0 ? max(state.current.durationMs - state.positionMs, 0) : .max
     }
 
     /// Index of `id` in `ids` closest to `around`, or -1.

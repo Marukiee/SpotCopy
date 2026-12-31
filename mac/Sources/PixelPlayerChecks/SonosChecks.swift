@@ -10,7 +10,11 @@ func sonosChecks() async {
     sonosPureChecks()
     if ProcessInfo.processInfo.environment["PP_FAKE_SONOS"] != nil {
         // A fake on other ports (PP_FAKE_SONOS_BASE) runs only the Spotify part: the rest expects 1400.
-        if fakeBase == 1400 { await sonosLiveChecks() }
+        if fakeBase == 1400 {
+            // A fake that stops when its loaded next song goes (FAKE_SONOS_PREFETCH) runs only the edits near a song's end.
+            if ProcessInfo.processInfo.environment["PP_FAKE_SONOS_PREFETCH"] != nil { await sonosLateEditChecks(); return }
+            await sonosLiveChecks()
+        }
         await sonosSpotifyLiveChecks()
     }
 }
@@ -44,6 +48,8 @@ private func sonosSpotifyLiveChecks() async {
 // MARK: Pure
 
 private func sonosPureChecks() {
+    sonosStepChecks()
+
     // Escaping and the SOAP envelope (spec 5.2)
     check(SonosSoapClient.xmlEscape("a&b<c>\"d\"'e'") == "a&amp;b&lt;c&gt;&quot;d&quot;&apos;e&apos;", "sonos: xml escape of all five")
     check(SonosService.avTransport.soapAction("Play") == "\"urn:schemas-upnp-org:service:AVTransport:1#Play\"", "sonos: SOAPACTION with quotes")
@@ -396,6 +402,149 @@ private func waitFor(_ timeoutMs: Int = 6_000, _ condition: () async -> Bool) as
 
 private func waitForFake(_ timeoutMs: Int = 6_000, base: Int = 1400, _ condition: @escaping ([String: FakeSpeaker]) -> Bool) async -> Bool {
     await waitFor(timeoutMs) { await fakeState(base: base).map(condition) ?? false }
+}
+
+/// The changes to the songs that follow on the speaker: carried out in order they give the wanted queue, a song that stays
+/// is never gone, and there is always a song to go on with.
+private func sonosStepChecks() {
+    func carryOut(_ steps: [SonosQueueStep], on old: [String], to new: [String]) -> (result: [String], alwaysNext: Bool, kept: Bool) {
+        var list = old, alwaysNext = true, kept = true
+        let staying = old.first.map { first in new.contains(first) && Set(new).count == new.count } ?? false
+        for step in steps {
+            switch step {
+            case let .remove(at, count): list.removeSubrange(at..<(at + count))
+            case let .insert(at): list.insert(new[at], at: at)
+            }
+            if list.isEmpty && !old.isEmpty && !new.isEmpty { alwaysNext = false }
+            if staying, let first = old.first, new.firstIndex(of: first) == 0, list.first != first { kept = false }
+        }
+        return (list, alwaysNext, kept)
+    }
+    let songs = (1...100).map { "s\($0)" }
+    check(SonosQueue.steps(from: songs, to: ["new"] + songs.dropLast()) == [.remove(at: 99, count: 1), .insert(at: 0)],
+          "queue steps: a song added in front is one song on, and the hundred-and-first off")
+    check(SonosQueue.steps(from: songs, to: songs).isEmpty, "queue steps: nothing changed, nothing sent")
+    check(SonosQueue.steps(from: ["a", "b", "c"], to: ["a", "c"]) == [.remove(at: 1, count: 1)], "queue steps: one song taken out")
+    check(SonosQueue.steps(from: ["a", "b"], to: ["x", "b"]) == [.insert(at: 0), .remove(at: 1, count: 1)], "queue steps: the new next song goes on before the old one goes off")
+    let shuffled = songs.sorted { $0.hashValue < $1.hashValue }
+    check(SonosQueue.steps(from: songs, to: shuffled).filter { if case .remove = $0 { true } else { false } }.count == 1, "queue steps: a shuffle takes the old songs off in one go")
+    check(SonosQueue.tailSteps(from: ["a", "b", "c"], to: ["a", "x", "b", "c"]) == [.remove(at: 1, count: 2), .insert(at: 1), .insert(at: 2), .insert(at: 3)],
+          "queue steps: the old way for a speaker that ignores places")
+    var right = true, always = true, stays = true, tail = true
+    for round in 0..<4_000 {
+        // Also with the same song more than once, and with nothing before or after.
+        let pool = round % 2 == 0 ? 6 : 40
+        let old = (0..<Int.random(in: 0...24)).map { _ in "s\(Int.random(in: 0..<pool))" }
+        var new = old
+        for _ in 0..<Int.random(in: 0...12) {
+            switch Int.random(in: 0..<3) {
+            case 0: new.insert("s\(Int.random(in: 0..<pool))", at: Int.random(in: 0...new.count))
+            case 1: if !new.isEmpty { new.remove(at: Int.random(in: 0..<new.count)) }
+            default: if new.count > 1 { new.insert(new.remove(at: Int.random(in: 0..<new.count)), at: Int.random(in: 0..<new.count)) }
+            }
+        }
+        if round % 10 == 0 { new.shuffle() }
+        let done = carryOut(SonosQueue.steps(from: old, to: new), on: old, to: new)
+        if done.result != new { right = false }
+        if !done.alwaysNext && !new.isEmpty { always = false }
+        if !done.kept { stays = false }
+        if carryOut(SonosQueue.tailSteps(from: old, to: new), on: old, to: new).result != new { tail = false }
+    }
+    check(right, "queue steps: always end at the wanted queue")
+    check(always, "queue steps: never an empty queue on the way")
+    check(stays, "queue steps: a next song that stays is never taken off")
+    check(tail, "queue steps: the old way ends there too")
+}
+
+/// The queue changes in the last seconds of a song, on a speaker that has already loaded the next one and stops when that
+/// song is taken off its queue (Mark, 2026-12-31: "soms als ik wat aan de wachtrij toevoeg, dan stopt opeens de muziek").
+/// Start the fake with FAKE_SONOS_PREFETCH=12. Songs of 20 s; takes about a minute and a half.
+private func sonosLateEditChecks() async {
+    let soap = SonosSoapClient()
+    guard await fakeState() != nil else { check(false, "sonos late: fake household answers on 127.0.0.1:1400"); return }
+    let discovery = SonosDiscovery(manualHosts: fakeHosts, allowSSDP: false, soap: soap)
+    let player = SonosVirtualPlayer()
+    let controller = SonosController(local: player, discovery: discovery, settings: SonosAddressSettings(loginAddress: "http://127.0.0.1:4533"), soap: soap)
+    let log = SonosEventLog()
+    await controller.setEventHandler { log.add($0) }
+    func song(_ id: String) -> SonosTrackInput {
+        SonosTrackInput(id: id, title: id, artist: "A", album: "B", durationMs: 20_000,
+                        streamURL: URL(string: "http://127.0.0.1:4533/rest/stream?u=test&t=abc&s=def&id=\(id)"), mimeType: "audio/flac")
+    }
+    /// Changes what follows the current song, as the queue of the app does.
+    func upcoming(_ change: ([SonosTrackInput]) -> [SonosTrackInput]) async {
+        let tracks = await player.tracks, at = await player.currentIndex
+        let next = change(Array(tracks[(at + 1)...]))
+        await player.sonosReplaceQueue(Array(tracks[...at]) + next, startAt: at, positionMs: await player.positionMs, playing: await player.playWhenReady)
+        await controller.localQueueChanged()
+    }
+    func room() async -> FakeSpeaker? { await fakeState()?["Living room"] }
+    /// The speaker's song by title, only while it really plays.
+    func plays() async -> String? {
+        guard let room = await room(), room.state == "PLAYING", room.queue.indices.contains(room.track - 1) else { return nil }
+        return room.queue[room.track - 1]
+    }
+    func start(_ ids: [String]) async {
+        await player.sonosReplaceQueue(ids.map(song), startAt: 0, positionMs: 0, playing: true)
+        await controller.localItemChanged(automatic: false)
+        _ = await waitFor { await room()?.queue == ids }
+        _ = await waitFor { await plays() == ids[0] }
+    }
+
+    guard let living = await controller.refresh().first(where: { $0.coordinator.name == "Living room" }) else {
+        check(false, "sonos late: Living room found"); return
+    }
+    await player.sonosReplaceQueue(["a1", "a2", "a3", "a4", "a5"].map(song), startAt: 0, positionMs: 0, playing: true)
+    let connected = await controller.connect(groupID: living.id)
+    check(connected, "sonos late: connect")
+    _ = await waitFor { await room()?.queue.count == 5 }
+
+    // Added with 8 s to go: the song plays on, and the new one is next.
+    _ = await waitFor(20_000) { await player.positionMs >= 12_000 }
+    await upcoming { [song("new")] + $0 }
+    let queued = await waitForFake { $0["Living room"]?.queue == ["a1", "new", "a2", "a3", "a4", "a5"] }
+    check(queued, "sonos late: the added song is next on the speaker (\(await room()?.queue ?? []))")
+    let still = await plays()
+    check(still == "a1", "sonos late: the song that plays goes on after adding (\(still ?? "nothing"), \(await room()?.state ?? ""))")
+    let went = await waitFor(14_000) { await plays() == "new" }
+    check(went, "sonos late: the added song plays after it (\(await plays() ?? "nothing"))")
+    let here = await waitFor(4_000) { await player.current?.id == "new" }
+    let on = await player.playWhenReady
+    check(here && on, "sonos late: the app is on the added song and still plays")
+
+    // The next song taken out with 8 s to go: this speaker stops, and the app gets it going again.
+    await start(["b1", "b2", "b3"])
+    _ = await waitFor(20_000) { await player.positionMs >= 12_000 }
+    await upcoming { Array($0.dropFirst()) }
+    let again = await waitFor(5_000) { let song = await plays(); let count = await room()?.queue.count; return song != nil && count == 2 }
+    check(again, "sonos late: plays again after the loaded song was taken out (\(await room()?.state ?? ""))")
+    let third = await waitFor(14_000) { await plays() == "b3" }
+    let onThird = await waitFor(4_000) { await player.current?.id == "b3" }
+    check(third && onThird, "sonos late: then the song that is next now (\(await plays() ?? "nothing"))")
+
+    // Added right after the speaker went on to the next song, before the app saw it: the old song doesn't come back.
+    await start(["c1", "c2", "c3"])
+    _ = await waitFor(24_000) { await plays() == "c2" }
+    await upcoming { $0 + [song("c4")] }
+    let since = ContinuousClock.now
+    try? await Task.sleep(for: .milliseconds(3_000))
+    let ran = await room()?.pos ?? 0, second = await player.current?.id
+    let real = Double((ContinuousClock.now - since).components.seconds)
+    check(second == "c2" && ran >= real - 0.2, "sonos late: adding just after a song change leaves the new song alone (\(second ?? "none") at \(ran) s after \(real) s)")
+    let four = await waitForFake { $0["Living room"]?.queue.last == "c4" }
+    check(four, "sonos late: and the added song is on the speaker")
+
+    // The end of the queue stays the end: nothing starts again by itself.
+    await start(["d1"])
+    let ended = await waitFor(24_000) { await room()?.state == "STOPPED" }
+    let quiet = await waitFor(6_000) { await player.playWhenReady == false }
+    try? await Task.sleep(for: .milliseconds(3_000))
+    let stopped = await room()?.state
+    check(ended && quiet && stopped == "STOPPED", "sonos late: the last song ends and it stays quiet")
+
+    let failures = log.messages.filter { if case .failed = $0 { true } else { false } }
+    check(failures.isEmpty, "sonos late: no failed commands (\(failures))")
+    await controller.switchToLocal()
 }
 
 private func sonosLiveChecks() async {
