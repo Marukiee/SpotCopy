@@ -24,6 +24,14 @@ func lrclibChecks() {
           "a synced entry of another length is passed over, plain of the right length used")
     check(LRCLib.best(entries, title: "Hjälp!", artist: "Thomas Stenström, Veronica Maggio", seconds: 212)?.id == 3, "the first of several artists is enough")
     check(LRCLib.best(entries, title: "Hjälp", artist: "Nobody", seconds: 212) == nil, "another artist is not used")
+    let releases = [
+        LRCLib.Entry(id: 1, trackName: "Blue Hour", artistName: "Odile Brandt", albumName: "Odile Brandt", duration: 185, syncedLyrics: lines),
+        LRCLib.Entry(id: 2, trackName: "Blue Hour", artistName: "Odile Brandt", albumName: "All Singles 1996 - 2013 (CD1)", duration: 183, syncedLyrics: lines),
+        LRCLib.Entry(id: 3, trackName: "Blue Hour", artistName: "Odile Brandt", albumName: "All singles 1996 - 2013", duration: 240, syncedLyrics: lines),
+    ]
+    check(LRCLib.best(releases, title: "Blue Hour", artist: "Odile Brandt", album: "All singles 1996 - 2013", seconds: 185)?.id == 2, "the song's own album comes before the closest length")
+    check(LRCLib.best(releases, title: "Blue Hour", artist: "Odile Brandt", album: "Elsewhere", seconds: 185)?.id == 1, "without its album the closest length counts")
+    check(LRCLib.best([releases[2]], title: "Blue Hour", artist: "Odile Brandt", album: "All singles 1996 - 2013", seconds: 185) == nil, "its album doesn't stretch the length")
 
     if let entry = LRCLib.best(entries, title: "Hjälp!", artist: "Thomas Stenström", seconds: 212), let lyrics = Lyrics(lrclib: entry) {
         check(lyrics.index(at: 18.9) == 0 && lyrics.index(at: 19.1) == 1, "the second half of the sentence starts at 0:19.08")

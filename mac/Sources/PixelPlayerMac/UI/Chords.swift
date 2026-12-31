@@ -41,15 +41,6 @@ final class ChordsModel {
             if t >= 1 { self.switching = false }
         }
     }
-    /// Every chord as its plain chord (Ultimate Guitar's Simplify), on this Mac; the sheet itself stays as written. In the
-    /// lyrics' menu, not a button (Mark, 2026-12-01).
-    var simplify: Bool {
-        didSet {
-            if !Debug.active { UserDefaults.standard.set(simplify, forKey: "chords.simplify") }
-            timelines.removeAll()
-            laidOut.removeAll()
-        }
-    }
     /// Every chord in Spotify's green; off (the default), the chords take the colour of the words and the line playing
     /// now has them green.
     var allGreen: Bool { didSet { if !Debug.active { UserDefaults.standard.set(allGreen, forKey: "chords.allGreen") } } }
@@ -57,7 +48,7 @@ final class ChordsModel {
     private(set) var chosenFolder: URL?
     private(set) var entries: [ChordLibrary.Entry] = []
     /// Per song (by artist and title), remembered on this Mac.
-    /// Your own capo and transposition per song as set on this Mac (with when), and as set on any device (from the
+    /// Your own capo, transposition and Simplify per song as set on this Mac (with when), and as set on any device (from the
     /// speelstand files in the chords folder). The newest per song counts.
     private var plays: [String: PlayStates.State]
     private var sharedPlays: [String: PlayStates.State] = [:]
@@ -104,7 +95,6 @@ final class ChordsModel {
         // Opening the lyrics with chords on shows them at once; only switching animates.
         reveal = startOn ? 1 : 0
         allGreen = Self.env["PP_CHORD_COLOR"].map { $0 == "green" } ?? (Debug.active ? false : defaults.bool(forKey: "chords.allGreen"))
-        simplify = Self.env["PP_CHORD_SIMPLIFY"] != nil || (!Debug.active && defaults.bool(forKey: "chords.simplify"))
         if Debug.active {
             plays = [:]
         } else if let data = defaults.data(forKey: "chords.play") {
@@ -292,7 +282,7 @@ final class ChordsModel {
         return (Host.current().localizedName ?? "Mac", id)
     }()
 
-    /// Keeps this Mac's capo and transposition: in its settings, and in its own file in a chosen chords folder.
+    /// Keeps this Mac's capo, transposition and Simplify: in its settings, and in its own file in a chosen chords folder.
     private func writePlays() {
         guard !Debug.active || Self.env["PP_CHORDS_FOLDER"] != nil else { return }
         if !Debug.active { UserDefaults.standard.set(PlayStates.encode(plays, device: Self.device.name), forKey: "chords.play") }
@@ -301,16 +291,16 @@ final class ChordsModel {
         Task.detached(priority: .utility) { try? PlayStates.write(states, device: device.name, id: device.id, folder: folder) }
     }
 
-    /// The newest capo and transposition for a song, of this Mac and the other devices.
+    /// The newest capo, transposition and Simplify for a song, of this Mac and the other devices.
     private func play(for song: Song) -> PlayStates.State? {
         let key = Self.songKey(song)
         return PlayStates.merge([plays[key].map { [key: $0] } ?? [:], sharedPlays[key].map { [key: $0] } ?? [:]])[key]
     }
 
-    private func setPlay(_ song: Song, capo: Int?, transpose: Int) {
+    private func setPlay(_ song: Song, capo: Int?, transpose: Int, simplify: Bool) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         withAnimation(Self.nameChange) {
-            plays[Self.songKey(song)] = PlayStates.State(capo: capo, transpose: transpose, changed: max(now, (play(for: song)?.changed ?? 0) + 1))
+            plays[Self.songKey(song)] = PlayStates.State(capo: capo, transpose: transpose, simplify: simplify, changed: max(now, (play(for: song)?.changed ?? 0) + 1))
             timelines.removeAll()
             laidOut.removeAll()
         }
@@ -321,9 +311,6 @@ final class ChordsModel {
     /// 2026-12-01).
     static var nameChange: Animation { .easeInOut(duration: 0.24 * Motion.slow) }
 
-    func setSimplify(_ value: Bool) {
-        withAnimation(Self.nameChange) { simplify = value }
-    }
 
     private var found: [String: ChordLibrary.Entry?] = [:]
 
@@ -417,11 +404,17 @@ final class ChordsModel {
 
     func capo(for song: Song, sheet: ChordSheet) -> Int { play(for: song)?.capo ?? sheet.capo }
     func transpose(for song: Song) -> Int { play(for: song)?.transpose ?? 0 }
+    /// Every chord of the song as its plain chord (Ultimate Guitar's Simplify); the sheet itself stays as written. In the
+    /// lyrics' menu, not a button (Mark, 2026-12-01), and kept per song, not for all (Mark, 2026-12-26).
+    func simplify(for song: Song) -> Bool { play(for: song)?.simplify ?? (Self.env["PP_CHORD_SIMPLIFY"] != nil) }
     func setCapo(_ value: Int, for song: Song) {
-        setPlay(song, capo: min(max(value, 0), 11), transpose: transpose(for: song))
+        setPlay(song, capo: min(max(value, 0), 11), transpose: transpose(for: song), simplify: simplify(for: song))
     }
     func setTranspose(_ value: Int, for song: Song) {
-        setPlay(song, capo: play(for: song)?.capo, transpose: min(max(value, -11), 11))
+        setPlay(song, capo: play(for: song)?.capo, transpose: min(max(value, -11), 11), simplify: simplify(for: song))
+    }
+    func setSimplify(_ value: Bool, for song: Song) {
+        setPlay(song, capo: play(for: song)?.capo, transpose: transpose(for: song), simplify: value)
     }
 
     func variant(for chord: String) -> Int {
@@ -439,7 +432,7 @@ final class ChordsModel {
     func shapes(for song: Song) -> ChordSheet? {
         guard let sheet = sheet(for: song) else { return nil }
         let shaped = sheet.shapes(capo: capo(for: song, sheet: sheet), transpose: transpose(for: song))
-        return simplify ? shaped.simplified() : shaped
+        return simplify(for: song) ? shaped.simplified() : shaped
     }
 
     private var timelines: [String: ChordTimeline] = [:]
@@ -456,7 +449,7 @@ final class ChordsModel {
     }
 
     private func timelineKey(_ song: Song, sheet: ChordSheet, lyrics: Lyrics?) -> String {
-        "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(simplify)|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
+        "\(song.id)|\(capo(for: song, sheet: sheet))|\(transpose(for: song))|\(simplify(for: song))|\(lyrics?.lines.count ?? -1)|\(lyrics?.lines.first?.time ?? -1)"
     }
 
     /// The song's chords laid on the lyrics' own lines, for synced lyrics; nil when there are none or the sheet doesn't
@@ -676,6 +669,8 @@ struct ChordRow: View {
     @LocalState private var hovering = false
 
     private var chordSize: CGFloat { ChordLyricStyle.chordSize(size) }
+    /// The line as shown: the same chord one after another stands there once.
+    private var shown: ChordSheet.Line { line.withoutRepeats() }
 
     var body: some View {
         content
@@ -720,7 +715,7 @@ struct ChordRow: View {
             // not as words (Mark, 2026-12-02: "x2" stood big under the chords).
             let mark = line.repeatMark
             FlowLayout(spacing: chordSize * 0.9, lineSpacing: 4) {
-                ForEach(Array(line.parts.enumerated()), id: \.offset) { n, part in
+                ForEach(Array(shown.parts.enumerated()), id: \.offset) { n, part in
                     if let chord = part.chord {
                         ChordName(name: chord, font: .mix(chordSize, .bold), style: chordStyle)
                     }
@@ -753,7 +748,7 @@ struct ChordRow: View {
     private var wordsLine: some View {
         let hasChords = !line.chords.isEmpty
         return FlowLayout(spacing: size * 0.26, lineSpacing: size * 0.12) {
-            ForEach(Array(ChordWords.split(line.parts).enumerated()), id: \.offset) { _, word in
+            ForEach(Array(ChordWords.split(shown.parts).enumerated()), id: \.offset) { _, word in
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(Array(word.enumerated()), id: \.offset) { _, piece in
                         VStack(alignment: .leading, spacing: 0) {

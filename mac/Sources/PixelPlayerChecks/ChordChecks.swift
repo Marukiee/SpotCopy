@@ -119,6 +119,13 @@ func chordChecks() {
     let plainSheet = ChordPro.parse("[Cmaj7]Paper boats [G/B]along the [Am7]wall").simplified()
     check(plainSheet.lines.first?.chords == ["C", "G", "Am"], "a simplified sheet has the plain chords")
     check(plainSheet.lines.first?.text == "Paper boats along the wall", "and keeps its words")
+    // The same chord one after another shows once (Mark, 2026-12-26).
+    func once(_ text: String) -> ChordSheet.Line? { ChordPro.parse(text).lines.first?.withoutRepeats() }
+    check(once("[Am]Paper [Am]boats a[Am]long [F]the wall [F]")?.chords == ["Am", "F"], "a repeated chord over words shows once")
+    check(once("[Am]Paper [Am]boats a[Am]long [F]the wall [F]")?.text.trimmingCharacters(in: .whitespaces) == "Paper boats along the wall", "the words stay")
+    check(once("[Am] [Am] [G] [G] [F] [C] [C] x2")?.chords == ["Am", "G", "F", "C"], "also in a line of only chords")
+    check(once("[Am] [Am] [G] [G] [F] [C] [C] x2")?.repeatMark == "\u{00D7}2", "its repeat stays")
+    check(once("[G] | [G] | [D]")?.chords == ["G", "G", "D"], "with a bar between them each counts")
 
     // The capo field of Edit chords: the text gets the line, of its own kind.
     let capoPro = "{title: Blue Hour}\n{artist: Odile Brandt Trio}\n\n{comment: Verse}\n[G]The streetlights hum"

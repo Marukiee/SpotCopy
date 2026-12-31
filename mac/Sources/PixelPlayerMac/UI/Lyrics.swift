@@ -33,7 +33,7 @@ enum LyricsLoader {
     static func lyrics(for song: Song) async -> Lyrics? {
         if let lyrics = known[song.id] { return lyrics }
         var found: Lyrics?
-        let online = Self.online ? await LRCLib.lookup(title: song.title, artist: song.artist, seconds: Double(song.seconds)) : nil
+        let online = Self.online ? await LRCLib.lookup(title: song.title, artist: song.artist, album: song.album.title, seconds: Double(song.seconds)) : nil
         if let online, let lyrics = Lyrics(lrclib: online), lyrics.isSynced { found = lyrics }
         if found == nil, let file = song.source.localURL { found = await LocalLyrics.lyrics(for: file) }
         if found == nil, let id = song.source.serverID, let client = Library.shared.client {

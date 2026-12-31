@@ -44,6 +44,23 @@ public struct ChordSheet: Equatable, Sendable {
         public var text: String { parts.map(\.text).joined() }
         public var chords: [String] { parts.compactMap(\.chord) }
 
+        /// The line as it is shown: a chord right after the same chord goes, its words stay (Mark, 2026-12-26: "1 keer is
+        /// goed"; with Simplify, E E7 E E7 read E E E E). In a line of only chords a chord stays when something stands
+        /// between the two (a bar, N.C., "x2"): there it counts. The sheet itself stays as written. As on Android.
+        public func withoutRepeats() -> Line {
+            guard kind == .words || kind == .chords else { return self }
+            var line = self
+            var last: String?
+            for (n, part) in parts.enumerated() {
+                if let chord = part.chord {
+                    if chord == last { line.parts[n].chord = nil }
+                    last = chord
+                }
+                if kind == .chords, part.text.contains(where: { !$0.isWhitespace }) { last = nil }
+            }
+            return line
+        }
+
         /// How many times a line of only chords is played, from the repeat at its end ("x2", "(x2)", "2x"), as "×2"; nil
         /// when it has none. Shown small after the chords, not as words (Mark, 2026-12-02: "x2" stood big under them).
         public var repeatMark: String? {

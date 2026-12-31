@@ -446,7 +446,7 @@ public struct ChordVersions: Sendable {
     }
 }
 
-/// Your own capo and transposition per song, the same on every device: each device writes its own file
+/// Your own capo, transposition and Simplify per song, the same on every device: each device writes its own file
 /// `.spotcopy/speelstand-<device>.json` in the chords folder and reads those of the others; per song the newest change
 /// wins. One file per device, so Syncthing never has two devices writing the same file (no conflict copies). The folder
 /// starts with a dot, so readers of the chords folder pass it by.
@@ -455,12 +455,15 @@ public enum PlayStates {
         /// The capo you play with; nil is the sheet's own.
         public var capo: Int?
         public var transpose: Int
+        /// Every chord as its plain chord.
+        public var simplify: Bool
         /// When it was changed, in milliseconds since 1970.
         public var changed: Int64
 
-        public init(capo: Int?, transpose: Int, changed: Int64) {
+        public init(capo: Int?, transpose: Int, simplify: Bool = false, changed: Int64) {
             self.capo = capo
             self.transpose = transpose
+            self.simplify = simplify
             self.changed = changed
         }
     }
@@ -478,12 +481,14 @@ public enum PlayStates {
         return prefix + (name.isEmpty ? "device" : String(name.prefix(40))) + "-" + id + ".json"
     }
 
-    /// {"device": "...", "songs": {"artist|title": {"capo": 2, "transpose": -1, "changed": 1764500000000}}}
+    /// {"device": "...", "songs": {"artist|title": {"capo": 2, "transpose": -1, "simplify": true, "changed": 1764500000000}}};
+    /// without "simplify" it is off.
     public static func encode(_ states: [String: State], device: String) -> Data {
         var songs: [String: Any] = [:]
         for (key, state) in states {
             var entry: [String: Any] = ["transpose": state.transpose, "changed": state.changed]
             if let capo = state.capo { entry["capo"] = capo }
+            if state.simplify { entry["simplify"] = true }
             songs[key] = entry
         }
         return (try? JSONSerialization.data(withJSONObject: ["device": device, "songs": songs], options: [.sortedKeys, .prettyPrinted])) ?? Data()
@@ -495,7 +500,8 @@ public enum PlayStates {
         for (key, value) in songs {
             guard let entry = value as? [String: Any] else { continue }
             let changed = (entry["changed"] as? NSNumber)?.int64Value ?? 0
-            out[key] = State(capo: (entry["capo"] as? NSNumber)?.intValue, transpose: (entry["transpose"] as? NSNumber)?.intValue ?? 0, changed: changed)
+            out[key] = State(capo: (entry["capo"] as? NSNumber)?.intValue, transpose: (entry["transpose"] as? NSNumber)?.intValue ?? 0,
+                             simplify: (entry["simplify"] as? NSNumber)?.boolValue ?? false, changed: changed)
         }
         return out
     }

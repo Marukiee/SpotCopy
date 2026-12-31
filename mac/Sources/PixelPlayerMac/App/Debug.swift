@@ -133,7 +133,7 @@ enum Debug {
             if value.hasPrefix("capo=") { ChordsModel.shared.setCapo(Int(value.dropFirst(5)) ?? 0, for: model.current) }
             else if value.hasPrefix("transpose=") { ChordsModel.shared.setTranspose(Int(value.dropFirst(10)) ?? 0, for: model.current) }
             else if value == "anim1" || value == "anim0" { ChordsModel.shared.setOn(value == "anim1") }
-            else if value.hasPrefix("simple=") { ChordsModel.shared.setSimplify(value.hasSuffix("1")) }
+            else if value.hasPrefix("simple=") { ChordsModel.shared.setSimplify(value.hasSuffix("1"), for: model.current) }
             else { ChordsModel.shared.setOn(value == "1", animated: false) }
         case "chordfake":
             // `chordfake:<title>:<0 to 1>[:<waiting title>]` shows that song's chords being made, without the chord tool.

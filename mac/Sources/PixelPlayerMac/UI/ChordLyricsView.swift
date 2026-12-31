@@ -148,11 +148,10 @@ struct ChordLyricText: View {
                     .layoutValue(key: ChordFlowKey.self, value: .piece(word: piece.word, start: piece.start, end: piece.start + piece.text.count))
             }
             if k > 0 {
-                ForEach(flow.spots.indices, id: \.self) { s in
-                    ChordName(name: flow.spots[s].chord, font: .mix(chordSize, .bold), style: chordStyle)
+                ForEach(flow.spots, id: \.id) { spot in
+                    ChordName(name: spot.chord, font: .mix(chordSize, .bold), style: chordStyle)
                         .opacity(k * k)
-                        .layoutValue(key: ChordFlowKey.self,
-                                     value: .chord(piece: flow.spots[s].piece, end: flow.spots[s].end, last: flow.spots[s].last))
+                        .layoutValue(key: ChordFlowKey.self, value: .chord(piece: spot.piece, end: spot.end, last: spot.last))
                 }
             }
         }
@@ -183,8 +182,8 @@ struct ChordLyricText: View {
 /// Lays out a lyric line's words as text wraps (a word goes to the next row when it doesn't fit), at the places the line
 /// set as one text gives them (`offsets`, per character), with `room` above every row but the first, and its chords in
 /// the upper part of the room above their row (`full` is the room when open, so a chord comes down with its words while
-/// the room grows). Two chords never overlap: the later one moves right; the words never move for them. The chords take
-/// no room of their own.
+/// the room grows). Two chords never overlap: the later one moves right, and what would run off the edge moves back left
+/// (`ChordPlaces`); the words never move for them. The chords take no room of their own.
 struct ChordLineLayout: Layout {
     var room: CGFloat
     var full: CGFloat
@@ -207,8 +206,8 @@ struct ChordLineLayout: Layout {
         // Wrapped at the width offered, as in sizeThatFits, so the rows are the same.
         let arranged = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         var piece = 0
-        var lastRow = -1
-        var right = -CGFloat.infinity
+        // The chords of each row, placed together once all are known.
+        var chords: [Int: [(subview: LayoutSubview, x: CGFloat, size: CGSize)]] = [:]
         for subview in subviews {
             switch subview[ChordFlowKey.self] {
             case .piece:
@@ -222,17 +221,15 @@ struct ChordLineLayout: Layout {
                 }
                 let frame = arranged.frames[over]
                 let row = arranged.rowOf[over]
-                let size = subview.sizeThatFits(.unspecified)
-                var x = end ? frame.maxX + (last ? gap : 0) : frame.minX
-                if row != lastRow {
-                    lastRow = row
-                    right = -.infinity
-                }
-                x = max(x, right + gap)
-                right = x + size.width
+                chords[row, default: []].append((subview, end ? frame.maxX + (last ? gap : 0) : frame.minX, subview.sizeThatFits(.unspecified)))
+            }
+        }
+        for (row, list) in chords {
+            let places = ChordPlaces.row(list.map { ($0.x, $0.size.width) }, gap: gap, width: proposal.width ?? .infinity)
+            for (chord, x) in zip(list, places) {
                 // In the upper part of its room, so there is air between a chord and its word.
-                let y = arranged.rowTops[row] - full + (full - size.height) * 0.25
-                subview.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .topLeading, proposal: ProposedViewSize(size))
+                let y = arranged.rowTops[row] - full + (full - chord.size.height) * 0.25
+                chord.subview.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .topLeading, proposal: ProposedViewSize(chord.size))
             }
         }
     }

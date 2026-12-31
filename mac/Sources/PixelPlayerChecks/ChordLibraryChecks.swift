@@ -132,6 +132,10 @@ func chordLibraryChecks() {
     let files = (try? FileManager.default.contentsOfDirectory(atPath: shared.appendingPathComponent(".spotcopy").path)) ?? []
     check(files.count == 2, "one file per device, in .spotcopy")
     check(ChordLibrary(folder: shared).load().isEmpty, "the reader of the chords folder passes them by")
+    let simple: [String: PlayStates.State] = ["a|b": .init(capo: 2, transpose: 0, simplify: true, changed: 5), "c|d": .init(capo: nil, transpose: 1, changed: 6)]
+    check(PlayStates.decode(PlayStates.encode(simple, device: "X")) == simple, "Simplify is kept per song")
+    let older = Data("{\"songs\": {\"a|b\": {\"transpose\": 1, \"changed\": 5}}}".utf8)
+    check(PlayStates.decode(older)["a|b"]?.simplify == false, "a file from before has it off")
     let roundTrip = PlayStates.decode(PlayStates.encode(["a|b": .init(capo: nil, transpose: 4, changed: 5)], device: "X"))
     check(roundTrip["a|b"] == .init(capo: nil, transpose: 4, changed: 5), "a song without its own capo keeps none")
     toolMadeChecks()
