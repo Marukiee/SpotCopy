@@ -57,6 +57,71 @@ func chordLyricsChecks() {
     check(on(c7, 1, w7.lines[1].text) == ["C@blue"], "its last word on a line of its own ends the second lyric line")
     check(c7?[1]?.before.isEmpty == true && c7?[2]?.before.isEmpty == true, "and is not shown again as an extra row")
 
+    // A long sheet line that starts at the end of the lyric line before it and leaves its last word for a line of its own
+    // (Flemming, Paracetamollen; Mark, 2026-12-26): each chord on its own word, also in the line before, and the last
+    // word not shown again as a row of its own.
+    let w9 = lrc(["Paper boats along the harbour wall and neon fading into blue", "Slow down, the road will wait for us tonight, my love", "Your coat still on the chair"])
+    let c9 = make("[Am]Paper boats along the harbour wall\nAnd neon [F]fading into blue, slow down, the road will [C]wait for us tonight, my\nLove\n[G]Your coat still on the chair", w9)
+    check(on(c9, 0, w9.lines[0].text) == ["Am@Paper", "F@fading"], "a chord on a word of the lyric line before stays on that word")
+    check(on(c9, 1, w9.lines[1].text) == ["C@wait"], "and the rest of the sheet line's chords on their own line")
+    check(c9?[1]?.before.isEmpty == true && c9?[2]?.before.isEmpty == true, "a last word on a line of its own is not shown twice")
+
+    // The sheet puts the first word of a lyric line on a line of its own: it goes with that lyric line.
+    let w10 = lrc(["Your coat still on the chair", "Where did the summer go, the harbour lights are out"])
+    let c10 = make("[G]Your coat still on the chair\n[C]Where\nDid the [Am]summer go\nThe harbour [F]lights are out", w10)
+    check(on(c10, 1, w10.lines[1].text) == ["C@Where", "Am@summer", "F@lights"], "a first word on a line of its own goes with its lyric line")
+    check(c10?[1]?.before.isEmpty == true, "and is not an extra row")
+
+    // One sheet line for two lyric lines with a pause between them: the second still shares it.
+    let w11 = lrc(["Paper boats along the harbour wall", "", "Neon fading into blue"])
+    let c11 = make("[Am]Paper boats along the harbour wall, [F]neon fading into [C]blue", w11)
+    check(on(c11, 0, w11.lines[0].text) == ["Am@Paper"], "a sheet line for two lyric lines around a pause: the first")
+    check(on(c11, 2, w11.lines[2].text) == ["F@Neon", "C@blue"], "and the second after the pause")
+
+    // A word the next lyric line starts with, that its own sheet line has too, stays with that line.
+    let w12 = lrc(["Slow down, slow down", "Slow down, the road will wait"])
+    let c12 = make("[C]Slow down, slow [G]down\n[Am]Slow down, the road will [F]wait", w12)
+    check(on(c12, 0, w12.lines[0].text) == ["C@Slow", "G@down"], "each line keeps its own words")
+    check(on(c12, 1, w12.lines[1].text) == ["Am@Slow", "F@wait"], "also when they are the same words")
+
+    // A sung intro the sheet writes as one line in other sounds (Train, Hey, Soul Sister; Mark, 2026-12-26): its chords
+    // go over the lyric lines in order, and it is not shown again as an extra row.
+    let w14 = lrc(["La, la", "La-la, la-la", "La-la, la-la", "Paper boats along the harbour wall", "Neon fading into blue"])
+    let c14 = make("{comment: Intro}\n[C]La-[G]ay, la-ay-ay-ay-[Am]ay, la-ay-ay-ay-[F]ay\n\n{comment: Verse}\n[C]Paper boats along the harbour [G]wall\n[F]Neon fading into [C]blue", w14)
+    check(on(c14, 0, w14.lines[0].text) == ["C@La,", "G@la"], "a sung intro in other sounds: its chords in order")
+    check(on(c14, 1, w14.lines[1].text) == ["Am@la-la"] && on(c14, 2, w14.lines[2].text) == ["F@la-la"], "over all its lines")
+    check(on(c14, 3, w14.lines[3].text) == ["C@Paper", "G@wall"], "the verse keeps its own chords")
+    check(c14?.lines.allSatisfy { !$0.before.contains { $0.kind == .words } } == true, "the intro is not shown again as a row")
+    let w15 = lrc(["Paper boats along the harbour wall", "Neon fading into blue", "Slow down"])
+    let c15 = make("[Am]Paper boats along the harbour wall\n[F]Coffee in a paper cup\n[G]Slow down", w15)
+    check(c15?[1]?.chords.isEmpty == true, "other words beside a line without chords don't go onto it")
+    check(c15?.lines.contains { $0.before.contains { $0.kind == .words && $0.text.hasPrefix("Coffee") } } == true, "they stay a row")
+
+    // Chords the sheet writes after a line's last word go over what is sung then (Smallpools, Lovetap!; Mark, 2026-12-26).
+    let w16 = lrc(["Paper boats along the harbour wall, la-la-la", "La-la-la-la", "Lanterns drifting over snow"])
+    let sheet16 = "[C]Paper boats along the harbour [G]wall [Am] [F] [Am]\n[F]Lanterns drifting over [C]snow"
+    let c16 = make(sheet16, w16)
+    check(on(c16, 0, w16.lines[0].text) == ["C@Paper", "G@wall,", "Am@la-la-la", "F@la-la"], "chords after the last word: over the rest of the line")
+    check(on(c16, 1, w16.lines[1].text) == ["Am@La-la-la-la"], "and the line after it the sheet doesn't have")
+    check(on(c16, 2, w16.lines[2].text) == ["F@Lanterns", "C@snow"], "the next sheet line keeps its own")
+    let stay16 = ["C@Paper", "G@wall,", "Am@end", "F@end", "Am@end"]
+    let w17 = lrc(["Paper boats along the harbour wall, la-la-la", "", "La-la-la-la", "Lanterns drifting over snow"])
+    let c17 = make(sheet16, w17)
+    check(on(c17, 0, w17.lines[0].text) == stay16 && c17?[2]?.chords.isEmpty == true, "they stay with a pause before the next line")
+    let c18 = make("[C]Paper boats along the harbour [G]wall [Am] [F] [Am]\nLa-la-la-la\n[F]Lanterns drifting over [C]snow", w16)
+    check(on(c18, 0, w16.lines[0].text) == stay16 && c18?[1]?.chords.isEmpty == true, "and when the next line is in the sheet")
+    let c19 = make("[C]Paper boats along the harbour [G]wall [Am]\n[F]Lanterns drifting over [C]snow", w16)
+    check(on(c19, 0, w16.lines[0].text) == ["C@Paper", "G@wall,", "Am@end"] && c19?[1]?.chords.isEmpty == true, "one chord after the last word stays")
+
+    // The sheet starts the chorus with words the lyrics sing at the end of the verse's last line.
+    let w13 = lrc(["The kettle sings on the stove and the morning will", "Open slowly", "Bread and honey"])
+    let c13 = make("{comment: Verse}\n[C]The kettle sings on the [G]stove\n\n{comment: Chorus}\n[Am]And the morning will\n[F]Open slowly\n[C]Bread and honey", w13)
+    check(on(c13, 0, w13.lines[0].text) == ["C@The", "G@stove", "Am@and"], "a part that starts at the end of the line before")
+    check(on(c13, 1, w13.lines[1].text) == ["F@Open"], "the next line keeps its own chords")
+    let before13 = c13?[1]?.before ?? []
+    check(before13.allSatisfy { $0.kind != .words } && before13.contains { $0.kind == .section },
+          "no doubled row, the part name before the next line")
+
     // Part names and lines of only chords come between the lines.
     let w5 = lrc(["Your coat still on the chair", "Stay a little longer"])
     let c5 = make("{comment: Intro}\n[G] [D] [Em]\n\n{comment: Verse}\n[Am]Your coat still on the [F]chair\n\n{comment: Chorus}\n[C]Stay a little [G]longer\n{comment: Outro}\n[G] [D]", w5)
