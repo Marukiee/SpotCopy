@@ -53,6 +53,15 @@ public enum SonosTiming {
     public static let maxUpcoming = 100
     /// Every this many polls the speaker's queue is compared with ours, for songs another app moved or removed.
     public static let adoptPollTicks = 4
+    /// A speaker that stops this close to the end of a song, or this soon after a change to its queue, did so by itself.
+    public static let songEnd = 15_000
+    public static let queueEditGrace = 6_000
+    /// With less than this left of the song the next one starts; with more the song goes on where it was.
+    public static let songEndNext = 5_000
+    /// Not twice this soon: a speaker that keeps stopping is left alone.
+    public static let rescueInterval = 10_000
+    /// A song put in front of the next one this close to the end may come too late for the speaker.
+    public static let lateInsert = 60_000
     public static let maxSkipStreak = 25
     public static let maxPollFailures = 8
     /// SOAP transport (5.2). URLSession has no separate connect timeout, so the read timeout covers both.

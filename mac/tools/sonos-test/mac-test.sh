@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The Mac on the fake Sonos household of the Android repo (three rooms on 127.0.0.1:1400 to 1402, no SSDP).
 # Needs the fake Navidrome on 127.0.0.1:4533 and a built dist app (scripts/build-app.sh).
-#   tools/sonos-test/mac-test.sh <out-dir>     (FAKE_SONOS=<path to fake_sonos.py>, default the Android repo next door)
+#   tools/sonos-test/mac-test.sh <out-dir>     (FAKE_SONOS=<path to another fake_sonos.py>)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT="$1"; mkdir -p "$OUT"; rm -f "$OUT/sonos.txt" "$OUT/fake.log" "$OUT/speaker-states.txt"
-FAKE="${FAKE_SONOS:-../broncode-oss/tools/sonos-test/fake_sonos.py}"
+FAKE="${FAKE_SONOS:-tools/sonos-test/fake_sonos.py}"
 mkdir -p "$OUT/fake"; cp "$FAKE" "$OUT/fake/fake_sonos.py"
 python3 -I "$OUT/fake/fake_sonos.py" "$OUT/fake.log" >"$OUT/fake.out" 2>&1 &
 FAKEPID=$!

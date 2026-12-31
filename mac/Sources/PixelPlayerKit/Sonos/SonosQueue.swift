@@ -136,6 +136,54 @@ extension SonosQueue {
     }
 }
 
+/// One change to the songs that follow on the speaker's queue. Places count from 0, the first song after the one that plays.
+public enum SonosQueueStep: Sendable, Equatable {
+    case remove(at: Int, count: Int)
+    /// The wanted song of that place goes there.
+    case insert(at: Int)
+}
+
+extension SonosQueue {
+    /// The fewest changes that turn the upcoming songs `old` into `new`, in the order they have to happen. A song that
+    /// stays is never taken off, not even for a moment: a speaker loads the next song in the last seconds of the current
+    /// one, and stops when that song goes (Mark, 2026-12-31: the music stopped after adding a song to the queue). Is the
+    /// next song itself replaced, then the new one goes on before the old one goes off. More than `scattered` separate
+    /// pieces to take off (a shuffle, say) go in one go, and the rest is added again.
+    public static func steps(from old: [String], to new: [String], scattered: Int = 8) -> [SonosQueueStep] {
+        var gone: [Int] = [], added: [Int] = []
+        for change in new.difference(from: old) {
+            switch change {
+            case let .remove(offset, _, _): gone.append(offset)
+            case let .insert(offset, _, _): added.append(offset)
+            }
+        }
+        var pieces = runs(gone.sorted())
+        added.sort()
+        if pieces.count > scattered {
+            let first = old.first == new.first ? 1 : 0
+            pieces = [first..<old.count]
+            added = Array(min(first, new.count)..<new.count)
+        }
+        let swap = pieces.first?.lowerBound == 0 && added.first == 0 ? 1 : 0
+        return (swap == 1 ? [.insert(at: 0)] : [])
+            + pieces.reversed().map { .remove(at: $0.lowerBound + swap, count: $0.count) }
+            + added.dropFirst(swap).map { .insert(at: $0) }
+    }
+
+    /// For a speaker that puts every song at the end, whatever place is asked: all from the first difference on goes off
+    /// and on again.
+    public static func tailSteps(from old: [String], to new: [String]) -> [SonosQueueStep] {
+        let same = zip(old, new).prefix { $0 == $1 }.count
+        return (same < old.count ? [.remove(at: same, count: old.count - same)] : []) + (same..<new.count).map { .insert(at: $0) }
+    }
+
+    private static func runs(_ sorted: [Int]) -> [Range<Int>] {
+        sorted.reduce(into: []) { out, at in
+            if let last = out.last, last.upperBound == at { out[out.count - 1] = last.lowerBound..<(at + 1) } else { out.append(at..<(at + 1)) }
+        }
+    }
+}
+
 /// Shuffle and repeat as a speaker has them (GetTransportSettings, PlayMode).
 public struct SonosPlayMode: Sendable, Equatable {
     public enum Repeat: Sendable, Equatable { case off, all, one }

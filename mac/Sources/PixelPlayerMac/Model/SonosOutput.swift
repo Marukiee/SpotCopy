@@ -634,6 +634,8 @@ final class SonosOutput {
             SonosLog.write("message \(message)")
         case .groups(let found):
             SonosLog.write("groups \(found.count)")
+        case .note(let text):
+            SonosLog.write(text)
         }
         switch event {
         case .groups(let found):
@@ -651,6 +653,8 @@ final class SonosOutput {
             settlePending()
         case .message(let message):
             note = Self.text(message)
+        case .note:
+            break
         }
         if case .groups = event { settlePending() }
     }
